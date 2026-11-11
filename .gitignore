@@ -1,0 +1,15 @@
+/vendor/
+/node_modules/
+/.env
+/.env.*
+!.env.example
+*.log
+/storage/*.key
+/backend/storage/
+/backend/bootstrap/cache/
+/backend/database/*.sqlite
+.idea/
+.vscode/
+*.iml
+.DS_Store
+/.hermes/
