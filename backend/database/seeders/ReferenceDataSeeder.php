@@ -3,7 +3,13 @@
 namespace Database\Seeders;
 
 use App\Models\License;
+use App\Models\Product;
+use App\Models\ProductCategory;
+use App\Models\ProductPrice;
+use App\Models\ProductSector;
+use App\Models\GateSector;
 use App\Models\Merchant;
+use App\Models\Terminal;
 use App\Models\Outlet;
 use App\Models\OutletType;
 use App\Models\Permission;
@@ -172,6 +178,116 @@ class ReferenceDataSeeder extends Seeder
                 ['user_id' => $admin->id, 'outlet_id' => $outlet->id],
                 []
             );
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        // ⭐ F1 — Terminal gate, kredensial device, produk, sektor & tiket sampel
+        // ═══════════════════════════════════════════════════════════
+        // ⭐ Kode terminal type di sistem existing = ANGKA ('2' = Gate), bukan teks.
+        $gateType = TerminalType::where('code', '2')->first();
+        if (! $gateType) {
+            throw new \RuntimeException('Terminal type Gate (code 2) belum ada di seed referensi.');
+        }
+        $terminal = Terminal::updateOrCreate(
+            ['merchant_id' => $merchant->id, 'terminal_code' => 'GATE01'],
+            [
+                'outlet_id'        => $outlet->id,
+                'terminal_type_id' => $gateType->id,
+                'name'             => 'Gerbang Utama',
+                'bank_code'        => 'BCA',
+                'bank_mid'         => 'ID_TEST_MID',
+                'bank_tid'         => 'ID_TEST_TID',
+                'online'           => false,
+                'active'           => true,
+            ]
+        );
+
+        // Kredensial device — token disimpan HASH, debug_token plaintext
+        // (device membutuhkannya saat provisioning & key ceremony).
+        $deviceToken = env('SEED_DEVICE_TOKEN');
+        if ($deviceToken === null || $deviceToken === '') {
+            $deviceToken = Str::password(32);
+            $secretPath = storage_path('app/private/seed-device-token.txt');
+            @mkdir(dirname($secretPath), 0700, true);
+            file_put_contents($secretPath, $deviceToken.PHP_EOL);
+            @chmod($secretPath, 0600);
+            $this->command?->warn("SEED_DEVICE_TOKEN tidak diset -> dibuat acak, disimpan di: {$secretPath}");
+        }
+
+        DB::table('device_credentials')->updateOrInsert(
+            ['merchant_id' => $merchant->id, 'terminal_code' => 'GATE01'],
+            [
+                'terminal_id'      => $terminal->id,
+                'token_hash'       => Hash::make($deviceToken),
+                'debug_token'      => $deviceToken,
+                'sn'               => 'SN-GATE01-0001',
+                'imei'             => '000000000000000',
+                'enable_mdd_card'  => true,
+                'created_at'       => now(),
+                'updated_at'       => now(),
+            ]
+        );
+
+        // Produk + sektor (sesi/kapasitas) + mapping ke terminal.
+        $category = ProductCategory::where('merchant_id', $merchant->id)->first();
+        if (! $category) {
+            $category = ProductCategory::updateOrCreate(
+                ['merchant_id' => $merchant->id, 'code' => 'wahana'],
+                ['name' => 'Wahana']
+            );
+        }
+
+        $product = Product::updateOrCreate(
+            ['merchant_id' => $merchant->id, 'code' => 'WHA-001'],
+            [
+                'category_id'      => $category->id,
+                'name'             => 'Wahana Utama',
+                'product_type'     => 'ticket',
+                'price'            => 50000,
+                'rental_deposit'   => 0,
+                'duration_minutes' => 10,
+                'active'           => true,
+            ]
+        );
+
+        ProductPrice::updateOrCreate(
+            ['merchant_id' => $merchant->id, 'product_id' => $product->id, 'price_type' => 'default'],
+            ['price' => 50000, 'effective_from' => now()->subDay(), 'effective_to' => null]
+        );
+
+        $sector = ProductSector::updateOrCreate(
+            ['merchant_id' => $merchant->id, 'product_id' => $product->id, 'kode_gate' => 1],
+            ['quota_number' => 100, 'sector_name' => 'Sektor 1', 'active' => true]
+        );
+
+        GateSector::updateOrCreate(
+            ['merchant_id' => $merchant->id, 'terminal_id' => $terminal->id, 'product_sector_id' => $sector->id],
+            ['quota_number' => 100]
+        );
+
+        // Tiket sampel untuk uji alur gate (dev/seed saja).
+        foreach ([
+            ['TKT-ACTIVE-001', 'active',   now()->addHours(6)],
+            ['TKT-EXPIRED-001','expired', now()->subHour()],
+        ] as [$no, $status, $expiredAt]) {
+            $exists = DB::table('tickets')->where('merchant_id', $merchant->id)->where('ticket_no', $no)->exists();
+            if ($exists) {
+                continue;
+            }
+            DB::table('tickets')->insert([
+                'merchant_id'       => $merchant->id,
+                'product_id'        => $product->id,
+                'product_sector_id' => $sector->id,
+                'outlet_id'         => $outlet->id,
+                'terminal_id'       => $terminal->id,
+                'ticket_no'         => $no,
+                'amount'            => 50000,
+                'purchased_at'      => now(),
+                'expired_at'        => $expiredAt,
+                'status'            => $status,
+                'created_at'        => now(),
+                'updated_at'        => now(),
+            ]);
         }
     }
 }

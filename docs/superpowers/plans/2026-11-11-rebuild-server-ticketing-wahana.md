@@ -92,7 +92,7 @@ Envelope: `{response:{code,message},data:{}}` · Error 600/601/602.
 | F0.8 | Auth + RBAC | ✅ | login `username`, throttling, RBAC — 31 test lulus |
 | F0.9 | License guard service + 3 state | ✅ | 11 unit test |
 | F0.10 | Skeleton admin panel (shell + login + dashboard) | ✅ | terverifikasi di browser (screenshot) |
-| F0.11 | ⭐ Verifikasi otomatis `tools/verify_f0.php` | ✅ | **38 check lolos, 0 gagal** |
+| F0.11 | ⭐ Verifikasi otomatis `tools/verify_f0.php` | ✅ | **46 check lolos, 0 gagal** |
 | F0.12 | ⭐ Validator skema hidup `tools/validate_live_schema.py` | ✅ | 421 stmt, 13/13 aturan bisnis |
 | F0.13 | ⭐ Halaman Pengaturan (route write nyata) + API health | ✅ | HTTP 200 di browser |
 

@@ -11,14 +11,21 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
  */
 class Role extends Model
 {
-    /** Tabel punya created_at saja (tanpa updated_at). */
-    public const UPDATED_AT = null;
-    /** Tabel ini tidak memiliki created_at/updated_at. */
     protected $table = 'roles';
-    protected $fillable = ['merchant_id','code','name','landing_route','is_system'];
-    protected function casts(): array { return ['is_system' => 'boolean']; }
+
+    /** ⭐ Tabel `roles` hanya punya created_at (tanpa updated_at). */
+    public const UPDATED_AT = null;
+
+    protected $fillable = ['merchant_id', 'code', 'name', 'landing_route', 'is_system'];
+
+    protected function casts(): array
+    {
+        return ['is_system' => 'boolean'];
+    }
+
     public function merchant() { return $this->belongsTo(Merchant::class); }
     public function users() { return $this->hasMany(User::class); }
+
     public function permissions(): BelongsToMany
     {
         return $this->belongsToMany(Permission::class, 'role_permissions', 'role_id', 'permission_id');

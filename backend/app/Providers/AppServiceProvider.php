@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -19,6 +22,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        // ⭐ Rate limiter device gate: 120 request/menit per terminal.
+        RateLimiter::for('device', function (Request $request) {
+            $key = 'device:'.($request->input('terminal') ?: $request->ip());
+
+            return Limit::perMinute(120)->by($key);
+        });
     }
 }

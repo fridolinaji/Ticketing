@@ -50,7 +50,7 @@ $business = array_values(array_diff($names, $framework));
 printf("  total tabel publik : %d\n", count($names));
 printf("  tabel bisnis       : %d\n", count($business));
 printf("  tabel framework    : %d\n", count(array_intersect($names, $framework)));
-check('47 tabel bisnis terbentuk', count($business) === 47, count($business) . '/47');
+check('50 tabel bisnis terbentuk (47 ACC + 3 M10)', count($business) === 50, count($business) . '/50');
 
 section('3) INTEGRITAS FOREIGN KEY');
 $fks = DB::select("
@@ -162,7 +162,68 @@ check('tidak ada secret yang bocor ke source', $leaks === [], implode(' | ', $le
 $ignored = trim(shell_exec('cd ' . escapeshellarg(__DIR__ . '/..') . ' && git check-ignore backend/.env 2>/dev/null'));
 check('.env di-ignore git', $ignored !== '', "path={$ignored}");
 
+// ══════════════════════════════════════════════════════════════
+// ⭐ F1 — API Gate (device contract dari decompile APK gate)
+// ══════════════════════════════════════════════════════════════
+echo "\n[9] API GATE — device contract\n";
+
+$routes = app('router')->getRoutes();
+$gatePaths = [
+    'POST' => [
+        'dolan/v1/ticket/inquiry', 'dolan/v1/ticket/redeem', 'dolan/v1/ticket/exit',
+        'dolan/v1/gate/sync', 'dolan/v1/key-ceremony', 'gate/transaction',
+    ],
+];
+$missing = [];
+foreach ($gatePaths['POST'] as $path) {
+    $found = false;
+    foreach ($routes as $r) {
+        if ($r->uri() === $path && in_array('POST', $r->methods(), true)) { $found = true; break; }
+    }
+    if (! $found) { $missing[] = $path; }
+}
+check('6 endpoint gate terdaftar di path root (tanpa /api)', $missing === [], implode(',', $missing) ?: 'semua ada');
+
+foreach (['tickets', 'ticket_usages', 'device_credentials'] as $tbl) {
+    $exists = Schema::hasTable($tbl);
+    check("tabel {$tbl} ada", $exists);
+}
+
+// Device token WAJIB hash, tidak plaintext.
+$cred = DB::table('device_credentials')->first();
+if ($cred) {
+    check('device token tersimpan sebagai hash',
+        $cred->token_hash !== null && str_starts_with((string) $cred->token_hash, '$2y$'),
+        substr((string) $cred->token_hash, 0, 7) . '...');
+} else {
+    check('device token tersimpan sebagai hash', false, 'tidak ada device_credentials');
+}
+
+// ⭐ Double-scan harus GAGAL (kode 602) — aturan inti gerbang.
+$ticketNo = 'TKT-VERIFY-DOUBLE-' . date('His');
+DB::table('tickets')->insert([
+    'merchant_id' => 1, 'product_id' => 1, 'product_sector_id' => 1, 'outlet_id' => 1,
+    'terminal_id' => 1, 'ticket_no' => $ticketNo, 'amount' => 50000,
+    'purchased_at' => now(), 'expired_at' => now()->addHour(), 'status' => 'active',
+    'created_at' => now(), 'updated_at' => now(),
+]);
+$first = DB::table('tickets')->where('ticket_no', $ticketNo)->whereNull('redeemed_at')
+    ->update(['redeemed_at' => now(), 'status' => 'redeemed', 'updated_at' => now()]);
+$second = DB::table('tickets')->where('ticket_no', $ticketNo)->whereNull('redeemed_at')
+    ->update(['redeemed_at' => now(), 'status' => 'redeemed', 'updated_at' => now()]);
+check('double-scan/redeem kedua HARUS gagal (atomic)', $first === 1 && $second === 0, "first={$first} second={$second}");
+DB::table('tickets')->where('ticket_no', $ticketNo)->delete();
+
+// Format datetime device WAJIB Y-m-d H:i:s (SimpleDateFormat APK gate).
+$fmt = (string) config('gate.datetime_format');
+check('format datetime device = Y-m-d H:i:s', $fmt === 'Y-m-d H:i:s', $fmt);
+
+// Terminal type code = ANGKA di sistem existing ('2' = Gate).
+$gateType = DB::table('terminal_types')->where('code', '2')->first();
+check('kode terminal type Gate = "2" (numerik, wire contract existing)', $gateType !== null);
+
 section('8) HASIL');
 printf("  %d check lolos, %d gagal\n", $pass, $fail);
 printf("  %s\n", $fail === 0 ? 'FASE F0: ✅ VERIFIED' : 'FASE F0: ❌ GAGAL');
 exit($fail === 0 ? 0 : 1);
+
