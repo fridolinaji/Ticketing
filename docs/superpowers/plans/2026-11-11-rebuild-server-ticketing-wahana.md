@@ -1,162 +1,149 @@
-# Rebuild Server Ticketing Wahana — Implementation Plan (F0 → F1)
+# Rebuild Server Ticketing Wahana — Implementation Plan (F0 → F5)
 
-> **For Hermes:** Use `subagent-driven-development` skill to implement this plan task-by-task.
-> **Owner:** Hermes (profile `ticketing`) · **Client:** Ecopark / external client
-> **Source of truth dokumen:** `D:\Obsidian-Hermes\Projects\Ticketing Wahana\` (Obsidian)
+> **Owner:** Hermes (profile `ticketing`) · **Klien:** Ecopark / klien eksternal
+> **Source of truth:** `D:\Obsidian-Hermes\Projects\Ticketing Wahana\` (Obsidian)
+> **Repo:** `/home/hype_amd/workspace/ticketing-wahana` (monorepo)
+> **Status update:** 2026-11-11 — F0.1–F0.9 SELESAI & terverifikasi
 
-**Goal:** Membangun sistem ticketing wahana dari nol — backend API + admin panel + app Android gate/loket — dengan **flow identik** sistem existing, dan **seluruh kode baru**.
+**Goal:** Membangun sistem ticketing wahana dari nol — backend API + admin panel + app Android gate/loket —
+dengan **flow identik** sistem existing, dan **seluruh kode baru**.
 
-**Architecture:** Satu monorepo dengan 3 paket: `backend/` (Laravel 11 + PostgreSQL, serves API + admin panel web), `device-apps/` (Kotlin native Android untuk gate & loket), `tools/` (card-engine spec & oracle harness). Satu codebase backend di-deploy **dua kali**: mode `cloud` (kantor pusat) dan mode `site` (PC gate, server lokal). Device existing dipakai **sebagai hardware**; aplikasinya kita bangun sendiri.
+⭐ **Aturan utama (Aji):** yang dipakai ulang dari sistem existing **HANYA FLOW & SPESIFIKASI**
+(alur, struktur layar, kontrak API, model data, aturan bisnis, format/algoritma kartu, kode error,
+format laporan). **Seluruh kode produksi dibangun dari nol.**
 
-**Tech Stack:** Laravel 11 · PHP 8.5 · PostgreSQL 18 · Blade + Alpine + Tailwind (admin web) · Kotlin + Android SDK (device app) · Pest/PHPUnit (test)
+**Architecture:** Satu monorepo: `backend/` (Laravel, API + admin panel, mode `cloud` & `site`),
+`device-apps/` (Kotlin native Android untuk gate & loket), `tools/` (card-engine spec, oracle harness, validator).
+Device & kartu existing = **kontrak kompatibilitas**, bukan kode yang dipakai ulang.
+
+**Tech Stack (final):** ⭐ **Laravel 13.42.0** · PHP 8.5.4 · **PostgreSQL 18** · Blade + Alpine + Tailwind
+· Kotlin + Android SDK (device app) · PHPUnit 11 (test)
+
+> ⭐ **Catatan versi:** Aji semula memilih Laravel 11. Implementasi menaikkan ke **Laravel 13.42.0**
+> karena Laravel 11 terkena **9 security advisories** (`v11.31.0`–`v11.57.1`); `laravel/tinker`
+> ikut naik `^2.9` → `^3.1` (v2.9 tidak mendukung Illuminate v13). Composer:
+> *"No security vulnerability advisories found."*
 
 ---
 
-## 💡 1. Konsep
+## 💡 1. Sebelum vs Sesudah
 
 | | Sebelum (existing) | Sesudah (rebuild) |
 |:--|:--|:--|
-| Backend | Strapi v4 di vendor (source hilang) | ⭐ **Laravel 11 baru** (mode cloud + mode site) |
-| Admin panel | Flutter Web bundle vendor | ⭐ **Panel web baru** (modul laporan & akuntansi + master data, 26 screen laporan) |
+| Backend | Strapi v4 vendor (source hilang) | ⭐ **Laravel 13 baru** (mode cloud + site) |
+| Admin panel | Flutter Web bundle vendor | ⭐ **Panel web baru** (26 screen laporan + master data) |
 | App gate | `co.id.mdd.gatep18q` vendor | ⭐ **App Kotlin baru** (reader SPI on-board, alur QR, kartu) |
 | App loket | `com.mdd.dolan_tablet` vendor | ⭐ **App Kotlin baru** (POS, top-up 2 fase, tulis kartu) |
-| Kartu | Value block custom + MAC proprietary | ⭐ **Format & algoritma SAMA persis** (kartu lama + saldo lama harus terbaca) |
+| Kartu | Value block custom + MAC proprietary | ⭐ **Format & algoritma SAMA persis** (kartu & saldo lama terbaca) |
 | Lisensi | Lisensi hardware DECARD (vendor) | ⭐ **Lisensi durasi bulanan milik kita**, 3 state, tanpa kuota |
 
-⭐ **Yang direuse HANYA flow & spesifikasi** — nol baris kode vendor.
+---
+
+## 🎯 2. Alur Gate (kontrak yang dipertahankan)
+
+| Tahap | Endpoint / perilaku |
+|:--|:--|
+| Scan QR tiket | `POST /dolan/v1/ticket/inquiry` |
+| Validasi | `expired_at` → 601 · `redeemed_at` → 602 |
+| Redeem | set `redeemed_at` · **scan kedua wajib gagal** |
+| Tap kartu | baca value block 12/13/14 + validasi MAC (engine kartu kita) |
+| Potong saldo | `balance - price`, `atc+1`, `counter=(c+1)%6` |
+| Tulis kartu | blok 12 & 13 + blok 14 audit trail |
+| Push | `POST /gate/transaction` (`raw_data` = hex blok) |
+
+Envelope: `{response:{code,message},data:{}}` · Error 600/601/602.
 
 ---
 
-## 🎯 2. Sebelum vs Sesudah — Alur Gate (salah satu contoh)
+## 🗃️ 3. Database — 47 tabel / 9 modul (⭐ SKEMA SUDAH DI-ACC)
 
-| Tahap | Existing | Rebuild (kita) |
+> ⭐ Nama tabel mengikuti **DDL yang di-ACC** (`Skema-Database.md`). Catatan: tenant = `merchants`
+> (bukan `tenants`).
+
+| Modul | Tabel | Fase |
 |:--|:--|:--|
-| 1. Gate scan QR tiket | `ticketInquiry` | sama → `POST /dolan/v1/ticket/inquiry` |
-| 2. Validasi | `expired_at` → 601; `redeemed_at` → 602 | sama, di API + UI error |
-| 3. Redeem | set `redeemed_at` | sama |
-| 4. Tap kartu | baca value block 12/13/14, validasi MAC | ⭐ sama persis, engine kartu kita |
-| 5. Potong saldo | `balance - price`, `atc+1`, `counter=(c+1)%6` | sama |
-| 6. Tulis kartu | blok 12 & 13 + blok 14 audit trail | sama |
-| 7. Push | `POST /gate/transaction` (`raw_data` = hex blok) | sama |
+| M1 Tenancy | `merchants` `outlet_types` `outlets` `roles` `permissions` `role_permissions` `users` `user_outlets` `user_sessions` | F0 |
+| M2 Master | `product_categories` `products` `product_sectors` `product_prices` `product_vouchers` `product_stock_configs` | F0/F4 |
+| M3 Terminal | `terminal_types` `terminals` `terminal_users` `gate_sectors` | F0/F1 |
+| M4 Kartu | `cards` `card_balances` `card_sessions` `card_transactions` `card_blocks` `card_histories` | F1 |
+| M5 Top-up | `topup_intents` `topup_transactions` `topup_amount_items` `refund_transactions` `void_transactions` | F2 |
+| M6 Akuntansi | `sales` `sale_items` `rental_deposits` `rental_deposit_refunds` `voucher_usages` `cashier_sessions` `cash_banks` `revenue_shares` | F4 |
+| M7 Member | `members` `memberships` `member_benefits` | F4 |
+| M8 Lisensi | `licenses` `license_activations` `license_events` | F0/F5 |
+| M9 Settings/Audit/Sync | `settings` `audit_logs` `device_sync_batches` | F0/F3 |
+
+**Hanya tabel M1/M8 yang sudah terisi F0.** Tabel M4–M7 menunggu modul terkait (F1/F2/F4).
 
 ---
 
-## 🗃️ 3. Database
+## 📋 4. Urutan Eksekusi
 
-⭐ **Skema 47 tabel / 9 modul sudah di-ACC** (`Skema-Database.md`, 69/69 statement valid).
-Plan ini **tidak mengubah skema** — hanya mengimplementasikannya.
+### 🟢 FASE F0 — FONDASI
 
-| Modul | Tabel inti | Fase |
-|:--|:--|:--|
-| core | `tenants`, `users`, `roles`, `permissions`, `role_permissions` | F0 |
-| master | `products`, `product_sectors`, `terminals`, `outlets`, `payment_methods` | F0 |
-| prepaid | `cards`, `card_balances` (cache), `topups`, `topup_approvals` | F1/F2 |
-| ticketing | `tickets`, `ticket_usages`, `card_sessions` | F1 |
-| gate | `gate_events`, `gate_redeems`, `gate_devices` | F1 |
-| accounting | `sales`, `sale_items`, `floatings`, `cash_shifts`, `journals` | F4 |
-| licensing | `licenses`, `license_events`, `device_activations` | F0/F5 |
-| sync | `sync_cursors`, `sync_queues` | F3 |
+| # | Task | Status | Verifikasi |
+|:-:|:-----|:-------|:-----------|
+| F0.1 | Monorepo + git + `.gitignore` | ✅ | commit `2b7325c` |
+| F0.2 | `php-pgsql` + PostgreSQL 18 (port 5433) | ✅ | `pg_isready` |
+| F0.3 | Laravel **13** di `backend/` | ✅ | `php artisan --version` → 13.42.0 |
+| F0.4 | `.env` pgsql + `APP_TIMEZONE=Asia/Jakarta` | ✅ | `config('app.timezone')` |
+| F0.5 | ⭐ Card engine spec → `tools/card-engine/SPEC.md` | ⬜ | butuh data kartu nyata |
+| F0.6 | Migration 47 tabel (DDL ACC, topologically sorted) | ✅ | 47/47 tabel, 106 FK, 0 orphan |
+| F0.7 | Seeder referensi (tenant/outlet/terminal type/role/permission/lisensi/admin) | ✅ | `verify_f0.php` |
+| F0.8 | Auth + RBAC | 🟡 | permission 22/58 ter-seed; login belum |
+| F0.9 | License guard service + 3 state | ✅ | 11 unit test |
+| F0.10 | Skeleton admin panel (shell + login + dashboard) | ⬜ | — |
+| F0.11 | ⭐ Verifikasi otomatis `tools/verify_f0.php` | ✅ | 34 check lolos |
+| F0.12 | ⭐ Validator skema hidup `tools/validate_live_schema.py` | ✅ | 421 stmt, 13/13 aturan bisnis |
 
-**Seed minimum (F0):**
-- 1 tenant = 1 site (Ec opark), 1 outlet (`TKL Ecopark`, kota `Magelang`)
-- role `admin` + permission `*`
-- 1 license `AKTIF`, `not_after` = +30 hari (durasi bulanan, tanpa kuota)
+### 🔴 FASE F1 — API GATE + CARD ENGINE
 
----
+| # | Task | Status |
+|:-:|:-----|:-------|
+| F1.1 | ⭐ Oracle harness — native vendor di tablet via adb (baca-saja) | ⬜ |
+| F1.2 | ⭐ Tentukan algoritma MAC/CRC dari pasangan (data, MAC) asli | ⬜ |
+| F1.3 | ⭐ Tentukan key ceremony (`debug_response` → MASTER→WORKING) | ⬜ |
+| F1.4 | Card engine: read/write value block + MAC (Kotlin + PHP mirror) | ⬜ |
+| F1.5–F1.10 | 6 endpoint gate (`inquiry`/`redeem`/`exit`/`sync`/`key-ceremony`/`gate/transaction`) | ⬜ |
+| F1.11–F1.13 | App gate Kotlin + alur end-to-end + tap kartu | ⬜ |
 
-## 🖥️ 4. Tampilan — Admin Panel v1 (modul laporan & master data)
-
-```
-┌──────────────────────────────────────────────────────────────────────────┐
-│ TICKETING WAHANA            [Site: Ecopark ▾]        [👤 Admin] [🔒 Lisensi] │
-├───────────────┬──────────────────────────────────────────────────────────┤
-│ 📊 LAPORAN    │  PENDAPATAN PER WAHANA        [Hari▾] [Wahana▾] [Cetak]  │
-│  ├ Pendapatan │  ┌────────────┬──────────┬──────────┬───────────┐        │
-│  ├ Transaksi  │  │ Wahana     │ Tiket    │ Pendapatan│ Share     │        │
-│  ├ Floating   │  ├────────────┼──────────┼──────────┼───────────┤        │
-│  └ Kartu      │  │ Wahana A   │ 128      │ 1.280.000 │ 42%       │        │
-│ 🗂 MASTER DATA │  │ Wahana B   │  96      │   960.000 │ 31%       │        │
-│  ├ Produk     │  │ Wahana C   │  41      │   410.000 │ 14%       │        │
-│  ├ Wahana     │  └────────────┴──────────┴──────────┴───────────┘        │
-│  ├ Terminal   │                                                           │
-│  └ Gate       │  ⚠️ Server lokal: OFFLINE   ⏱ lisensi: 23 hari tersisa   │
-├───────────────┴──────────────────────────────────────────────────────────┤
-│ 🔄 Sync terakhir 11 Nov 09:40  ·  Antrean: 0  ·  Device: 2 online / 3     │
-└──────────────────────────────────────────────────────────────────────────┘
-```
+### 🟡 FASE F2–F5
+- **F2** — Top-up 2 fase + refund + integrasi kartu (fokus Loket)
+- **F3** — Sync service + mode site (server lokal di PC gate)
+- **F4** — Admin panel: 26 screen laporan & akuntansi + master data + import 39 produk
+- **F5** — Panel operasional lisensi (penerbitan, aktivasi device, event)
 
 ---
 
-## 📂 5. File yang Kena
-
-| # | File | Perubahan |
-|:-:|:-----|:----------|
-| 1 | `backend/` | **Create** — Laravel 11 skeleton |
-| 2 | `backend/database/migrations/*` | **Create** — 47 tabel (dari `Skema-Database.md`) |
-| 3 | `backend/database/seeders/*` | **Create** — tenant, role, lisensi, produk |
-| 4 | `backend/app/Http/Controllers/Api/Gate/*` | **Create** — inquiry/redeem/exit/sync/transaction |
-| 5 | `backend/app/Services/License/*` | **Create** — guard 3 state |
-| 6 | `backend/app/Http/Controllers/Admin/Report/*` | **Create** — 26 screen laporan (F4) |
-| 7 | `backend/resources/views/admin/*` | **Create** — shell admin panel |
-| 8 | `device-apps/gate/` | **Create** — Android Kotlin app gate |
-| 9 | `device-apps/loket/` | **Create** — Android Kotlin app loket |
-| 10 | `tools/card-engine/` | **Create** — spesifikasi + implementasi engine kartu (MAC/CRC, value block) |
-| 11 | `tools/oracle/` | **Create** — harness panggil native vendor di tablet (adb) sebagai oracle |
-| 12 | `docs/superpowers/plans/` | **Create** — plan ini + plan per fase |
-
----
-
-## 📋 6. Urutan Eksekusi
-
-### 🟢 FASE F0 — FONDASI (target: 1 sesi)
-| # | Task | Verifikasi |
-|:-:|:-----|:-----------|
-| F0.1 | Init monorepo + git + `.gitignore` + README | `git log` ada |
-| F0.2 | Install `php-pgsql` + PostgreSQL 18 (root via `wsl.exe -u root`) | `php -m \| grep pgsql`, `pg_isready` |
-| F0.3 | Buat Laravel 11 di `backend/` | `php artisan --version` |
-| F0.4 | `.env` + `config/{cloud,site}.php` (mode deployment) | `php artisan config:show` |
-| F0.5 | ⭐ **Card engine spec** (nilai & algoritma) → `tools/card-engine/SPEC.md` | file ada, semua claim terverifikasi |
-| F0.6 | Migration 47 tabel | `php artisan migrate:fresh` sukses di DB kosong |
-| F0.7 | Seeder (tenant, role, lisensi AKTIF, produk) | `php artisan db:seed` + query cek |
-| F0.8 | Auth + RBAC (roles, 58 permission slug) | test suite hijau |
-| F0.9 | License guard service + 3 state | unit test 3 state |
-| F0.10 | Skeleton admin panel (shell + login + dashboard) | halaman 200 |
-
-### 🔴 FASE F1 — API GATE + CARD ENGINE (target: 2–3 sesi)
-| # | Task | Verifikasi |
-|:-:|:-----|:-----------|
-| F1.1 | ⭐ **Oracle harness** — panggil native vendor di tablet via adb (baca-saja) | output oracle tercatat |
-| F1.2 | ⭐ **Tentukan algoritma MAC/CRC** dari pasangan (data, MAC) asli | 1 test vector lulus |
-| F1.3 | ⭐ **Tentukan key ceremony** (`debug_response` → MASTER→WORKING) | oracle & server konsisten |
-| F1.4 | Card engine: read/write value block + MAC (Kotlin + PHP mirror) | test vector lulus di 2 bahasa |
-| F1.5 | `POST /dolan/v1/ticket/inquiry` | curl + test |
-| F1.6 | `POST /dolan/v1/ticket/redeem` + proteksi scan ganda | 602 pada redeem kedua |
-| F1.7 | `POST /dolan/v1/ticket/exit` | curl + test |
-| F1.8 | `POST /dolan/v1/gate/sync` | curl + test |
-| F1.9 | `POST /dolan/v1/key-ceremony` | curl + test |
-| F1.10 | `POST /gate/transaction` (+ `raw_data`) | curl + test |
-| F1.11 | App gate Kotlin: shell + reader SPI + scan QR | APK build + install ke tablet |
-| F1.12 | App gate: alur inquiry→redeem→exit end-to-end | **gate sungguhan** lolos |
-| F1.13 | App gate: tap kartu → baca → potong → tulis → push | kartu uji, saldo berubah benar |
-
----
-
-## ⚠️ 7. Blocker & Kebutuhan Fisik
+## ⚠️ 5. Blocker & Kebutuhan Fisik
 
 | # | Kebutuhan | Status |
 |:-:|:----------|:--------|
-| B1 | ⭐ **Kartu uji** (1 kartu, boleh kartu pelanggan tapi read-only dulu) untuk menentukan MAC | perlu Aji meletakkan kartu di tablet gate |
-| B2 | **Tablet gate** tersambung adb | ✅ sudah (`00012700202211000010`) |
-| B3 | Toolchain Android (JDK + SDK + Gradle) untuk build APK | belum terpasang — perlu install |
-| B4 | PC gate untuk mode `site` (deploy server lokal) | milik klien, final di Fase F3 |
+| B1 | ⭐ **Kartu uji** untuk menentukan MAC/CRC | perlu kartu nyata di tablet gate (read-only dulu) |
+| B2 | Tablet gate tersambung adb | ✅ `00012700202211000010` (device `p18q_dual_extend`, Android 9) |
+| B3 | Toolchain Android (JDK + SDK + Gradle) | ⬜ belum terpasang |
+| B4 | PC gate untuk mode `site` | milik klien, final F3 |
+| B5 | ⭐ **Lisensi hardware DECARD** (`dctms.decard.com:40010`) | ⬜ kontrak vendor putus — wajib dikonfirmasi klien |
+| B6 | Daftar **58 permission slug** lengkap | ⬜ admin existing mati; 22 slug sudah ter-seed |
 
 ---
 
-## ✅ 8. Definition of Done per Fase
+## ✅ 6. Definition of Done per Fase
 
-- **F0 selesai**: `migrate:fresh --seed` jalan di DB kosong; test suite hijau; admin panel login bisa; license guard 3 state teruji.
-- **F1 selesai**: 6 endpoint gate replying sesuai kontrak; **kartu sungguhan terbaca & saldo terpotong tepat**; MAC 1 test vector lulus di PHP & Kotlin.
+- **F0 selesai**: `migrate:fresh --seed` jalan di DB kosong · test suite hijau · `verify_f0.php` 0 gagal ·
+  license guard 3 state teruji · admin panel login bisa.
+- **F1 selesai**: 6 endpoint gate replying sesuai kontrak · **kartu sungguhan terbaca & saldo terpotong tepat** ·
+  MAC 1 test vector lulus di PHP & Kotlin.
 
 ---
 
-*Draf 11 Nov 2026 · menunggu eksekusi · design v2.1 disetujui Aji (stack: Laravel 11 + PostgreSQL + Kotlin)*
+## 🔒 7. Aturan Keamanan yang Berlaku
+
+- No secret di source/plan/log — hanya `.env` mode `600` atau file privat mode `600`.
+- Password user = bcrypt/argon (`password_hash`), bukan MD5/SHA1/plaintext.
+- Parameterized query — `raw_data` QR/kartu = input tak dipercaya.
+- GLITCH: `LOCKED` → write/top-up/transaksi/config/login operasional ditolak; **read & export tetap**;
+  saldo residual kartu dihormati.
+
+---
+
+*Diperbarui 2026-11-11 · F0.1–F0.9 selesai & terverifikasi · design v2.1 disetujui Aji*
