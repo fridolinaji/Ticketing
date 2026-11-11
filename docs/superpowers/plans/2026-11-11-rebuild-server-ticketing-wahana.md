@@ -89,11 +89,12 @@ Envelope: `{response:{code,message},data:{}}` · Error 600/601/602.
 | F0.5 | ⭐ Card engine spec → `tools/card-engine/SPEC.md` | ⬜ | butuh data kartu nyata |
 | F0.6 | Migration 47 tabel (DDL ACC, topologically sorted) | ✅ | 47/47 tabel, 106 FK, 0 orphan |
 | F0.7 | Seeder referensi (tenant/outlet/terminal type/role/permission/lisensi/admin) | ✅ | `verify_f0.php` |
-| F0.8 | Auth + RBAC | 🟡 | permission 22/58 ter-seed; login belum |
+| F0.8 | Auth + RBAC | ✅ | login `username`, throttling, RBAC — 31 test lulus |
 | F0.9 | License guard service + 3 state | ✅ | 11 unit test |
-| F0.10 | Skeleton admin panel (shell + login + dashboard) | ⬜ | — |
-| F0.11 | ⭐ Verifikasi otomatis `tools/verify_f0.php` | ✅ | 34 check lolos |
+| F0.10 | Skeleton admin panel (shell + login + dashboard) | ✅ | terverifikasi di browser (screenshot) |
+| F0.11 | ⭐ Verifikasi otomatis `tools/verify_f0.php` | ✅ | **38 check lolos, 0 gagal** |
 | F0.12 | ⭐ Validator skema hidup `tools/validate_live_schema.py` | ✅ | 421 stmt, 13/13 aturan bisnis |
+| F0.13 | ⭐ Halaman Pengaturan (route write nyata) + API health | ✅ | HTTP 200 di browser |
 
 ### 🔴 FASE F1 — API GATE + CARD ENGINE
 
@@ -123,7 +124,7 @@ Envelope: `{response:{code,message},data:{}}` · Error 600/601/602.
 | B3 | Toolchain Android (JDK + SDK + Gradle) | ⬜ belum terpasang |
 | B4 | PC gate untuk mode `site` | milik klien, final F3 |
 | B5 | ⭐ **Lisensi hardware DECARD** (`dctms.decard.com:40010`) | ⬜ kontrak vendor putus — wajib dikonfirmasi klien |
-| B6 | Daftar **58 permission slug** lengkap | ⬜ admin existing mati; 22 slug sudah ter-seed |
+| B6 | Daftar **58 permission slug** lengkap | ⬜ admin existing mati; **baseline 22 slug** dipakai, sisanya menyusul per modul |
 
 ---
 

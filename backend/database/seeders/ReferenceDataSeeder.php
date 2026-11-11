@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\License\LicenseStatus;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
@@ -100,6 +101,32 @@ class ReferenceDataSeeder extends Seeder
             );
         }
 
+        // ⭐ Pemetaan role -> permission.
+        // Baseline v1 = 22 slug untuk modul yang sedang dibangun.
+        // Daftar lengkap 58 slug dari admin existing belum tersimpan (panel existing mati)
+        // -> dilengkapi bertahap per modul, TIDAK dikarang.
+        $rolePermissions = [
+            'SuperAdmin' => ['*'],
+            'Operator'   => ['report.revenue','report.transaction','report.floating','report.card',
+                             'master.product','master.sector','master.terminal','master.gate',
+                             'transaction.topup','transaction.redeem','transaction.exit','device.view'],
+            'Finance'    => ['report.revenue','report.transaction','report.floating','report.card',
+                             'transaction.refund','settings.view'],
+            'Outlet'     => ['report.transaction','report.card','transaction.topup','transaction.refund'],
+        ];
+        $allPermissions = Permission::where('merchant_id', $merchant->id)->get();
+        foreach ($rolePermissions as $roleCode => $codes) {
+            $role = Role::where('merchant_id', $merchant->id)->where('code', $roleCode)->first();
+            if (! $role) { continue; }
+            $ids = [];
+            foreach ($allPermissions as $perm) {
+                if (in_array('*', $codes, true) || in_array($perm->code, $codes, true)) {
+                    $ids[] = $perm->id;
+                }
+            }
+            $role->permissions()->sync($ids);
+        }
+
         // Lisensi — durasi bulanan, TANPA kuota. not_after = +30 hari.
         $starts = CarbonImmutable::now();
         License::updateOrCreate(
@@ -139,5 +166,12 @@ class ReferenceDataSeeder extends Seeder
                 'is_active'    => true,
             ]
         );
+        $admin = User::where('merchant_id', $merchant->id)->where('username', 'admin')->first();
+        if ($admin) {
+            DB::table('user_outlets')->updateOrInsert(
+                ['user_id' => $admin->id, 'outlet_id' => $outlet->id],
+                []
+            );
+        }
     }
 }

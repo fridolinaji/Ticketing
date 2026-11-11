@@ -97,6 +97,23 @@ foreach ($wire as $code => $name) {
 $roles = DB::table('roles')->pluck('code')->sort()->values()->all();
 check('roles sesuai wire contract existing', $roles === ['Finance', 'Operator', 'Outlet', 'SuperAdmin'], implode(',', $roles));
 
+// Pemetaan role -> permission
+$rp = DB::table('role_permissions')->count();
+check('role_permissions terisi', $rp > 0, "{$rp} baris");
+$sa = DB::table('role_permissions as rp')
+    ->join('roles as r', 'r.id', '=', 'rp.role_id')
+    ->join('permissions as p', 'p.id', '=', 'rp.permission_id')
+    ->where('r.code', 'SuperAdmin')->count();
+$totalPerm = DB::table('permissions')->count();
+check('SuperAdmin punya semua permission', $sa === $totalPerm, "{$sa}/{$totalPerm}");
+$uo = DB::table('user_outlets')->count();
+check('user_outlets terisi (outlet user)', $uo > 0, "{$uo} baris");
+
+// Permission tidak boleh kosong / duplikat
+$dup = DB::table('permissions')->select('merchant_id', 'code', DB::raw('count(*) c'))
+    ->groupBy('merchant_id', 'code')->havingRaw('count(*) > 1')->get();
+check('tidak ada permission duplikat', $dup->isEmpty(), $dup->count() . ' duplikat');
+
 section('5) LISENSI (durasi bulanan, tanpa kuota)');
 $lic = DB::table('licenses')->first();
 check('period = monthly', $lic->period === 'monthly', "period={$lic->period}");

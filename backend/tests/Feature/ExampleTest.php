@@ -2,18 +2,19 @@
 
 namespace Tests\Feature;
 
-// use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
+/** Root harus mengarahkan ke dashboard (atau ke login bila belum login). */
 class ExampleTest extends TestCase
 {
-    /**
-     * A basic test example.
-     */
-    public function test_the_application_returns_a_successful_response(): void
+    public function test_root_redirects_to_dashboard_or_login(): void
     {
-        $response = $this->get('/');
+        $this->get('/')->assertRedirect('/dashboard');
+        $this->get('/dashboard')->assertRedirect('/login');
+    }
 
-        $response->assertStatus(200);
+    public function test_health_endpoint_is_ok(): void
+    {
+        $this->getJson('/api/health')->assertOk()->assertJson(['status' => 'ok']);
     }
 }
