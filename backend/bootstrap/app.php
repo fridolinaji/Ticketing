@@ -1,10 +1,13 @@
 <?php
 
+use App\Exceptions\PrepaidBusinessException;
 use App\Http\Controllers\Api\Gate\GateController;
 use App\Http\Middleware\AuthenticateDevice;
 use App\Http\Middleware\EnsureLicenseIsActive;
 use App\Http\Middleware\RequirePermission;
+use App\Support\Prepaid\PrepaidResponse;
 use Illuminate\Foundation\Application;
+use Illuminate\Http\Request;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 
@@ -18,6 +21,10 @@ return Application::configure(basePath: dirname(__DIR__))
             // ⭐ Route device gate TANPA prefix /api (device panggil path relatif).
             Route::middleware('api')
                 ->group(base_path('routes/gate.php'));
+
+            // ⭐ Route prepaid/loket
+            Route::middleware('api')
+                ->group(base_path('routes/prepaid.php'));
         },
     )
     ->withMiddleware(function (Middleware $middleware) {
@@ -32,5 +39,14 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectGuestsTo(fn () => route('login'));
     })
     ->withExceptions(function (Exceptions $exceptions) {
-        //
+        // ⭐ Error BISNIS prepaid/loket -> HTTP 200 + response.code (TicketingCode).
+        //    Client loket hanya mem-parse body saat HTTP 200, jadi error kartu
+        //    (tidak ditemukan / expired / dana kurang) TIDAK boleh jadi 4xx/5xx.
+        $exceptions->render(function (PrepaidBusinessException $e, Request $request) {
+            return PrepaidResponse::business(
+                $e->ticketingCode,
+                $e->getMessage(),
+                null,
+            );
+        });
     })->create();

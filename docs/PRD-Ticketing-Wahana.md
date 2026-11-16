@@ -440,14 +440,16 @@ role → landing page · 43 screen permission-gated.
 |:--|:--|:--|
 | **F0 — Fondasi** | Repo, config, PostgreSQL, 50 tabel, auth, RBAC, lisensi service, admin shell | ✅ 47 tabel ACC terbentuk (106 FK, 0 orphan) · ✅ login `username` + throttling + RBAC · ✅ middleware lisensi (blokir write, read tetap) · ✅ suite test hijau |
 | **F1 — API Gate** | 6 endpoint gate + tier lokal + key ceremony | ✅ inquiry/redeem/exit: 200/601/404/602 · ✅ **double-scan ditolak (atomic)** · ✅ `gate/sync` & `key-ceremony` shape persis APK · ✅ key ceremony byte-per-byte = device ⏳ |
-| **F2 — Prepaid Loket** | Top-up 2 fase, aktivasi, refund, card-validation | ✅ inquiry→approvalCode→confirm · ✅ top-up tanpa confirm ditolak · ✅ saldo tertulis ke kartu & terverifikasi baca ulang · ✅ refund sewa & ride balance terpisah |
+| **F2 — Prepaid Loket** | ✅ **SELESAI (Sesi 49)** · 11 endpoint prepaid/loket | ✅ inquiry→approval_code→confirm (2 fase, inquiry tak pernah kredit saldo) · ✅ 33 kode `TicketingCode` + nilai int · ✅ wire `snake_case` (`@SerializedName`) · ✅ idempotensi confirm/deduct/refund · ✅ saldo atomik (`FOR UPDATE`) · ✅ 24 test (184 assertion) + HTTP nyata · ⏳ tulis-baca kartu fisik (butuh perangkat) |
 | **F3 — Library + Sync** | Master data sync, antrean offline, AES/CBC | ✅ 4 antrean offline terpakai · ✅ sync idempoten · ✅ device existing jalan tanpa recompile |
 | **F4 — Admin Web Parity** | Route `/merchant-api/*` + re-point bundle | ✅ 26 screen laporan dulu · ✅ bundle existing login & buka dashboard di server lokal |
 | **F5 — Reporting + Hardening** | Laporan akhir, panel lisensi, hardening | ✅ 5 laporan wajib benar · ✅ export selalu jalan saat LOCKED · ✅ audit & backup terverifikasi |
 | **⭐ F6 — Aplikasi Android** | ⭐ **APK gate** (Kotlin) · ⭐ **APK loket** (Kotlin) | ⭐ gate: tap kartu + scan QR + serial gerbang + offline penuh · ⭐ loket: top-up 2 fase + aktivasi + redeem + refund + struk + antrean offline · ⭐ key ceremony client di kedua app · ⭐ APK jalan di perangkat klien |
 
-⭐ Status nyata saat PRD ini dibuat: **F0 ✅ selesai** (46 check lolos, 0 gagal) · **F1 API Gate ✅ terimplementasi
-& terverifikasi end-to-end** · **key ceremony ⏳ belum tuntas**.
+⭐ Status nyata (per 11 Nov 2026): **F0 ✅ selesai** (46 check lolos) · **F1 API Gate ✅ terimplementasi
+& terverifikasi end-to-end** · **F2 Prepaid ✅ selesai** (11 endpoint, 24 test, HTTP nyata terverifikasi) ·
+**MAC/CRC kartu ✅ terverifikasi byte-per-byte vs native** · suite penuh **121 lulus (467 assertion)** ·
+key ceremony device ⏳ masih butuh konfirmasi perangkat fisik.
 
 ---
 
