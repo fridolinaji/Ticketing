@@ -20,6 +20,17 @@ return [
     //   new SimpleDateFormat("yyyy-MM-dd HH:mm:ss")
     'datetime_format' => 'Y-m-d H:i:s',
 
+    /*
+    |--------------------------------------------------------------------------
+    | Material kunci card engine (3DES)
+    |--------------------------------------------------------------------------
+    | File RAHASIA di luar version control. Dibuat oleh:
+    |   python3 tools/gate/card_engine.py extract --out <path> --data <hex>
+    | File WAJIB mode 600. Kalau kosong -> key ceremony mengembalikan
+    | state=PENDING dan debug_response kosong (tidak berpura-pura sukses).
+    */
+    'key_material_file' => env('GATE_KEY_MATERIAL_FILE', storage_path('app/private/gate_material.json')),
+
     // Kode bisnis (dari decompile APK gate, co.id.mdd.p18qlib.api.dolan.DolanService)
     'rc_general_error'     => 600,
     'rc_ticket_expired'    => 601,

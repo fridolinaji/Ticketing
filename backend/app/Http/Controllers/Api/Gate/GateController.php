@@ -108,12 +108,26 @@ class GateController extends Controller
         $fmt = config('gate.datetime_format', 'Y-m-d H:i:s');
         $createdAt = now();
 
+        // ⭐ `debug_response` = debug certificate 3DES (payload kunci untuk device).
+        // Device menerimanya lalu memanggil `activateDebug(ctx, debugResponse)`.
+        // Tanpa material -> state PENDING, BUKAN berpura-pura sukses.
+        $state = 'PENDING';
+        $debugResponse = '';
+
+        try {
+            $certificate = app(\App\Services\Gate\DebugCertificate::class)->generate();
+            $debugResponse = $certificate['debug_response'];
+            $state = 'SUCCESS';
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
         $payload = [
             'created_at'     => $createdAt->format($fmt),
             'expired_at'     => $createdAt->copy()->addHours(24)->format($fmt),
             'imei'           => (string) ($credential?->imei ?? ($sn ?: '')),
-            'state'          => 'SUCCESS',
-            'debug_response' => '',
+            'state'          => $state,
+            'debug_response' => $debugResponse,
         ];
 
         return DolanResponse::business(DolanResponse::RC_OK, 'OK', $payload);

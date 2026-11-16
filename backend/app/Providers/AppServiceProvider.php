@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use App\Services\Gate\KeyMaterial;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
@@ -14,7 +15,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // ⭐ Material kunci card engine dimuat dari file rahasia (di luar git).
+        $this->app->singleton(KeyMaterial::class, fn () => KeyMaterial::fromConfig());
     }
 
     /**
