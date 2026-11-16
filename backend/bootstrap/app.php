@@ -25,6 +25,10 @@ return Application::configure(basePath: dirname(__DIR__))
             // ⭐ Route prepaid/loket
             Route::middleware('api')
                 ->group(base_path('routes/prepaid.php'));
+
+            // ⭐ Route sinkronisasi device (F3)
+            Route::middleware('api')
+                ->group(base_path('routes/sync.php'));
         },
     )
     ->withMiddleware(function (Middleware $middleware) {
