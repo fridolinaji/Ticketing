@@ -101,18 +101,21 @@ Envelope: `{response:{code,message},data:{}}` · Error 600/601/602.
 | # | Task | Status | Verifikasi |
 |:-:|:-----|:-------|:-----------|
 | F1.1 | ⭐ Oracle harness — native vendor di tablet via adb (baca-saja) | ✅ | `tools/gate/card_engine.py` (extract/cert/decode/probe) |
-| F1.2 | ⭐ Tentukan algoritma MAC/CRC dari pasangan (data, MAC) asli | ⬜ | butuh kartu nyata; MAC vendor tak ada di `.so` |
+| F1.2 | ⭐ Tentukan algoritma MAC/CRC | ✅ | **Sesi 48** — dibalik dari `libmdd-lib.so`: CRC-32 zlib, seed=counter, 4 byte LE di `vb[12..15]`, 12 byte tercakup. Oracle native `crc32(0,0xFF×12)=0xBB99FF8A` **tanpa kartu uji** |
 | F1.3 | ⭐ Tentukan key ceremony (`debug_response` → MASTER→WORKING) | 🟡 | kontrak kripto terverifikasi; payload plaintext belum final |
 | F1.3a | ⭐ **3DES DES-EDE3-CBC no-padding (enkripsi + dekripsi)** | ✅ | commit `4a0b1ed` — identik `openssl enc/-d -nopad` 2 arah, 80/80 |
-| F1.4 | Card engine: read/write value block + MAC (Kotlin + PHP mirror) | 🟡 | 3DES selesai; MAC & tulis value block menunggu kartu nyata |
+| F1.4 | Card engine: read/write value block + MAC (Kotlin + PHP mirror) | 🟡 | ✅ MAC/CRC: PHP `ValueBlockCrc` (8 test) + Kotlin `ValueBlockCrc` (Sesi 50) · ⬜ tulis-baca value block fisik menunggu perangkat |
 | F1.5–F1.10 | 6 endpoint gate (`inquiry`/`redeem`/`exit`/`sync`/`key-ceremony`/`gate/transaction`) | ✅ | E2E: inquiry→redeem→reject(602)→exit; double-scan atomic |
 | F1.11–F1.13 | App gate Kotlin + alur end-to-end + tap kartu | ⏭ | ⭐ **dipindah ke F6** — Sesi 47: APK gate & loket **kita bangun dari nol**, bukan pakai APK existing |
 
 ### 🟡 FASE F2–F5
-- **F2** — Top-up 2 fase + refund + integrasi kartu (fokus Loket)
-- **F3** — Sync service + mode site (server lokal di PC gate)
-- **F4** — Admin panel: 26 screen laporan & akuntansi + master data + import 39 produk
-- **F5** — Panel operasional lisensi (penerbitan, aktivasi device, event)
+
+| # | Task | Status | Verifikasi |
+|:-:|:-----|:-------|:-----------|
+| **F2** | ⭐ **API prepaid/loket — 11 endpoint** | ✅ | **Sesi 49** — `PrepaidController` · top-up 2 fase · idempotensi confirm/deduct/refund · saldo atomik · 24 test (184 assertion) + HTTP nyata ✅ |
+| **F3** | Sync service + mode site (server lokal di PC gate) + antrean offline + idempotensi sync | ⬜ | Next — `device_sync_batches` sudah ada di skema |
+| **F4** | Admin panel: 26 screen laporan & akuntansi + master data + import 39 produk | ⬜ | Butuh keputusan Aji: laporan dulu atau multi-outlet/bagi hasil |
+| **F5** | Panel operasional lisensi (penerbitan, aktivasi device, event) | ⬜ | Butuh model lisensi final |
 
 ### 🟠⭐ FASE F6 — APLIKASI ANDROID (BARU, Sesi 47)
 ⭐ **Perubahan scope Aji (11 Nov 2026):** APK gate **dan** APK loket **juga dibangun dari nol**.
@@ -120,9 +123,10 @@ Previously Opsi A (APK existing dipakai) → sekarang **Opsi B** (client baru).
 
 | # | Task | Status | Verifikasi |
 |:-:|:-----|:-------|:-----------|
-| F6.0 | ⭐ Toolchain: JDK 17 → Android SDK → Gradle → device uji | 🟡 | JDK 17.0.13 ✅ sudah ada di host (`/home/hype_amd/jdk-17.0.13+11`); SDK ⬜ |
-| F6.1 | ⭐ **Layer I/O MIFARE sendiri** (authenticate/read/write sector 12/13/14) — tanpa pustaka vendor | ⬜ | D15: izin pustaka vendor 🔴 permanen tidak bisa dijawab → tulis sendiri |
-| F6.2 | ⭐ **Algoritma MAC/CRC value block** (3 byte) — reimplementasi | 🔴 | butuh pasangan (data, MAC) asli → **kartu uji**; TUNGGU keputusan re-issue kartu |
+| F6.0 | ⭐ Toolchain: JDK 17 → Android SDK → Gradle → device uji | 🟡 | JDK 17.0.13 ✅ · Android SDK ✅ (build-tools 34/36, platforms 34/35/36, NDK 28.2) · **Gradle 8.13 ✅** · scaffold 3 modul (`shared`/`gate`/`loket`) + build nyata ⏳ · device uji ⬜ |
+| F6.1 | ⭐ **Layer I/O MIFARE** (authenticate/read/write sector 12/13/14) | 🔴 **menunggu keputusan Aji (D15)** | ⭐ **Sesi 51 — auth Crypto1 = FIRMWARE READER** (`mifareAuth` cuma JNI wrapper), jadi **kita tak perlu tulis Crypto1** — tapi tetap butuh `readerLib` vendor (SDK MCR/Barrett). Pilihan: (A) pakai vendor, (B) tulis ulang driver reader, (C) campuran. ✅ Yang sudah bebas vendor & terverifikasi: `ValueBlockCrc`/`ValueBlock` + `TripleDes` |
+| F6.2 | ⭐ **Algoritma MAC/CRC value block** — reimplementasi | ✅ | **Sesi 48 (PHP)** + **Sesi 50 (Kotlin)** — CRC-32 zlib, seed=counter, 4 byte LE `vb[12..15]`, 12 byte tercakup · oracle native `0xBB99FF8A` |
+| F6.2b | ⭐ **Arsitektur kunci & key ceremony** | 🟡 | ⭐ **Sesi 51** — dua lapis kunci: (A) `MK`/`MC`/`WK` dari `reader.getMKey()` untuk API `library/v1/*`, (B) `MASTER`/`WORKING`/`MAC` dari server untuk kartu. ⭐ `setRandom("0123456789AB0123456789AB")` **dipatok** ⇒ key ceremony **deterministik** & bisa direproduksi. ⬜ verifikasi byte IV persis |
 | F6.3 | ⭐ **APK gate** — tap kartu · scan QR (inquiry/redeem/exit) · serial gerbang 9600 · mode IN/OUT · offline penuh | ⬜ | contract wire gate |
 | F6.4 | ⭐ **APK loket** — top-up 2 fase · aktivasi · redeem · refund · struk · antrean offline | ⬜ | contract wire loket |
 | F6.5 | ⭐ **Key ceremony client** di kedua app (`initDeriveKey` → `/key-ceremony` → triple runtime) | 🟡 | triple = buffer respons server (D21) → **bisa diimplementasikan penuh** |

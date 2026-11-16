@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ⭐ Filter teknologi NFC: MIFARE Classic (kartu existing) -->
+<resources>
+    <tech-list>
+        <tech-group>
+            <tech-required />
+        </tech-group>
+    </tech-list>
+</resources>

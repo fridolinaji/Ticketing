@@ -521,7 +521,7 @@ key ceremony device ⏳ masih butuh konfirmasi perangkat fisik.
 
 | # | Pertanyaan | Rekomendasi |
 |:--|:--|:--|
-| 1 | ⭐ **8 endpoint `library/v1/*`** → server mana di sistem baru? | Defer ke F3; F1–F2 tidak bergantung padanya. Keputusan ini tidak mengubah arsitektur |
+| 1 | ⭐ **8 endpoint `library/v1/*`** → server mana di sistem baru? | ⭐ **Sebagian terjawab (Sesi 51)**: kunci `MK`/`MC`/`WK` berasal dari **reader** (`getMKey()` 48 B), `MC` = MAC cipher, dan `setRandom` **dipatok** ⇒ payload deterministik & bisa direproduksi. Tinggal: server kripto **dibangun sendiri atau vendor?** |
 | 2 | ⭐ **Uang di wire loket = STRING** — pertahankan atau ubah ke number? | **Pertahankan** (kontrak device) |
 | 3 | **Server perlu mendekripsi payload dari device?** | Jika tidak → blokir F2 selesai tanpa pure-PHP DES |
 | 4 | **Re-point bundle admin** atau bangun UI baru? | Re-point (hemat 132 layar) + bangun panel operasional internal |
@@ -530,6 +530,7 @@ key ceremony device ⏳ masih butuh konfirmasi perangkat fisik.
 | 7 | **Denda pengunjung tidak kembali**: void penuh atau nominal? | Perlu konfirmasi klien |
 | 8 | Prioritas modul setelah F2? | Reporting dulu (26 screen) atau multi-outlet/bagi hasil? |
 | 9 | ✅ **Kartu existing WAJIB kompatibel** (keputusan Aji, Sesi 47) | **Diputuskan: WAJIB kompatibel.** ⭐ Algoritma MAC/CRC sudah terverifikasi tanpa kartu uji (Sesi 48) → hanya konfirmasi end-to-end di perangkat yang tersisa |
+| 10 | ⭐⭐ **D15 — `readerLib` vendor** (SDK reader MCR/Barrett) untuk I/O kartu: **pakai vendor**, **tulis ulang driver**, atau **campuran**? ⭐ Auth Crypto1 dikerjakan **firmware reader** (bukti: `mifareAuth` cuma JNI wrapper) ⇒ tanpa SDK reader kita tak bisa akses kartu | **Butuh keputusan Aji** — memblokir **F6.1** saja, bukan F2. ✅ Yang sudah bebas vendor: MAC/CRC value block + 3DES no-padding |
 | 10 | ⭐ **Android SDK + Gradle boleh dipasang di host?** | Diperlukan untuk F6 (2 APK). JDK 17 sudah ada |
 | 11 | ⭐ **Perangkat uji untuk F6** — tablet gate + tablet loket milik klien | Tanpa ini tidak ada uji end-to-end app |
 

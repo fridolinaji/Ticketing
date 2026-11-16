@@ -1,0 +1,153 @@
+package id.mdd.ticketing.shared.api
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/**
+ * ⭐ DTO request/response prepaid/loket.
+ *
+ * ⚠️ NAMA FIELD DI SINI ADALAH NAMA WIRE (snake_case) — diambil dari
+ * `@SerializedName` pada model Kotlin APK `com.mdd.dolan_tablet` v2.0.54.
+ * JANGAN memakai nama property Kotlin (camelCase) di sini.
+ *
+ * Catatan penting:
+ *  - `topup_amount` (top-up) BEDA dari `deduct_amount` (deduct)
+ *  - `card_expirity_epoch` berisi epoch detik, bukan tanggal
+ *  - semua angka dikirim sebagai **String**; hanya `amounts` yang Integer
+ */
+
+// ── request ────────────────────────────────────────────────────────────────
+
+@Serializable
+data class TopupAmountListRequest(
+    @SerialName("mid") val mid: String,
+)
+
+@Serializable
+data class TopupInquiryRequest(
+    @SerialName("amount") val amount: String,
+    @SerialName("bid") val bid: String = "",
+    @SerialName("card_number") val cardNumber: String,
+    @SerialName("device_timestamp") val deviceTimestamp: String = "",
+    @SerialName("outlet_id") val outletId: String = "",
+    @SerialName("perso_reff") val persoReff: String = "",
+    @SerialName("prev_balance") val prevBalance: String = "",
+    @SerialName("reff_no") val reffNo: String = "",
+    @SerialName("request_timestamp") val requestTimestamp: String = "",
+    @SerialName("tid") val tid: String = "",
+    @SerialName("username") val username: String = "",
+)
+
+@Serializable
+data class TopupConfirmRequest(
+    @SerialName("approval_code") val approvalCode: String,
+    @SerialName("card_number") val cardNumber: String,
+    @SerialName("last_balance") val lastBalance: String = "",
+    @SerialName("payment_method") val paymentMethod: String = "cash",
+    @SerialName("payment_notes") val paymentNotes: String = "",
+    @SerialName("payment_provider") val paymentProvider: String = "",
+    @SerialName("reff_no") val reffNo: String = "",
+    @SerialName("sam_report") val samReport: String = "",
+    @SerialName("tid") val tid: String = "",
+)
+
+@Serializable
+data class DeductPrepaidRequest(
+    @SerialName("amount") val amount: String,
+    @SerialName("bid") val bid: String = "",
+    @SerialName("card_number") val cardNumber: String,
+    @SerialName("device_timestamp") val deviceTimestamp: String = "",
+    @SerialName("last_balance") val lastBalance: String = "",
+    @SerialName("mid") val mid: String = "",
+    @SerialName("prev_balance") val prevBalance: String = "",
+    @SerialName("reff_no") val reffNo: String = "",
+    @SerialName("request_timestamp") val requestTimestamp: String = "",
+    @SerialName("sam_report") val samReport: String = "",
+    @SerialName("tid") val tid: String = "",
+)
+
+@Serializable
+data class RefundPrepaidRequest(
+    @SerialName("amount") val amount: String,
+    @SerialName("bid") val bid: String = "",
+    @SerialName("card_number") val cardNumber: String,
+    @SerialName("device_timestamp") val deviceTimestamp: String = "",
+    @SerialName("last_balance") val lastBalance: String = "",
+    @SerialName("mid") val mid: String = "",
+    @SerialName("prev_balance") val prevBalance: String = "",
+    @SerialName("reader_date") val readerDate: String = "",
+    @SerialName("reff_no") val reffNo: String = "",
+    @SerialName("request_timestamp") val requestTimestamp: String = "",
+    @SerialName("sam_report") val samReport: String = "",
+    @SerialName("tid") val tid: String = "",
+)
+
+@Serializable
+data class ValidationRequest(
+    @SerialName("bin") val bin: String = "",
+    @SerialName("card_number") val cardNumber: String = "",
+    @SerialName("card_uid") val cardUid: String = "",
+)
+
+@Serializable
+data class PrepaidBlockListRequest(
+    @SerialName("mid") val mid: String,
+)
+
+// ── response ───────────────────────────────────────────────────────────────
+
+@Serializable
+data class DataTopupAmountList(
+    @SerialName("amounts") val amounts: List<Int> = emptyList(),
+)
+
+@Serializable
+data class DataTopupInquiry(
+    @SerialName("approval_code") val approvalCode: String = "",
+    @SerialName("card_number") val cardNumber: String = "",
+    @SerialName("topup_amount") val topupAmount: String = "",
+    @SerialName("prev_balance") val prevBalance: String = "",
+    @SerialName("reff_no") val reffNo: String = "",
+)
+
+@Serializable
+data class DataTopupConfirm(
+    @SerialName("approval_code") val approvalCode: String = "",
+    @SerialName("card_number") val cardNumber: String = "",
+    @SerialName("topup_amount") val topupAmount: String = "",
+    @SerialName("last_balance") val lastBalance: String = "",
+    @SerialName("prev_balance") val prevBalance: String = "",
+    @SerialName("reff_no") val reffNo: String = "",
+)
+
+@Serializable
+data class DataDeductPrepaid(
+    @SerialName("card_number") val cardNumber: String = "",
+    @SerialName("deduct_amount") val deductAmount: String = "",
+    @SerialName("last_balance") val lastBalance: String = "",
+    @SerialName("prev_balance") val prevBalance: String = "",
+    @SerialName("reff_no") val reffNo: String = "",
+)
+
+@Serializable
+data class DataRefundPrepaid(
+    @SerialName("amounts") val amounts: List<Int> = emptyList(),
+)
+
+@Serializable
+data class DataBlockList(
+    @SerialName("block_list") val blockList: List<String> = emptyList(),
+)
+
+@Serializable
+data class ValidationCardData(
+    @SerialName("bin") val bin: String = "",
+    @SerialName("card_expirity_epoch") val cardExpirityEpoch: String = "",
+    @SerialName("card_extend_expirity") val cardExtendExpirity: String = "",
+    @SerialName("card_number") val cardNumber: String = "",
+    @SerialName("card_uid") val cardUid: String = "",
+    @SerialName("card_deposit_amount") val cardDepositAmount: String = "",
+    @SerialName("is_block") val isBlock: Boolean = false,
+    @SerialName("is_exists") val isExists: Boolean = false,
+    @SerialName("is_suspect") val isSuspect: Boolean = false,
+)
