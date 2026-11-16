@@ -106,13 +106,27 @@ Envelope: `{response:{code,message},data:{}}` · Error 600/601/602.
 | F1.3a | ⭐ **3DES DES-EDE3-CBC no-padding (enkripsi + dekripsi)** | ✅ | commit `4a0b1ed` — identik `openssl enc/-d -nopad` 2 arah, 80/80 |
 | F1.4 | Card engine: read/write value block + MAC (Kotlin + PHP mirror) | 🟡 | 3DES selesai; MAC & tulis value block menunggu kartu nyata |
 | F1.5–F1.10 | 6 endpoint gate (`inquiry`/`redeem`/`exit`/`sync`/`key-ceremony`/`gate/transaction`) | ✅ | E2E: inquiry→redeem→reject(602)→exit; double-scan atomic |
-| F1.11–F1.13 | App gate Kotlin + alur end-to-end + tap kartu | ⬜ | butuh JDK/SDK/Gradle + tablet tersambung |
+| F1.11–F1.13 | App gate Kotlin + alur end-to-end + tap kartu | ⏭ | ⭐ **dipindah ke F6** — Sesi 47: APK gate & loket **kita bangun dari nol**, bukan pakai APK existing |
 
 ### 🟡 FASE F2–F5
 - **F2** — Top-up 2 fase + refund + integrasi kartu (fokus Loket)
 - **F3** — Sync service + mode site (server lokal di PC gate)
 - **F4** — Admin panel: 26 screen laporan & akuntansi + master data + import 39 produk
 - **F5** — Panel operasional lisensi (penerbitan, aktivasi device, event)
+
+### 🟠⭐ FASE F6 — APLIKASI ANDROID (BARU, Sesi 47)
+⭐ **Perubahan scope Aji (11 Nov 2026):** APK gate **dan** APK loket **juga dibangun dari nol**.
+Previously Opsi A (APK existing dipakai) → sekarang **Opsi B** (client baru).
+
+| # | Task | Status | Verifikasi |
+|:-:|:-----|:-------|:-----------|
+| F6.0 | ⭐ Toolchain: JDK 17 → Android SDK → Gradle → device uji | 🟡 | JDK 17.0.13 ✅ sudah ada di host (`/home/hype_amd/jdk-17.0.13+11`); SDK ⬜ |
+| F6.1 | ⭐ **Layer I/O MIFARE sendiri** (authenticate/read/write sector 12/13/14) — tanpa pustaka vendor | ⬜ | D15: izin pustaka vendor 🔴 permanen tidak bisa dijawab → tulis sendiri |
+| F6.2 | ⭐ **Algoritma MAC/CRC value block** (3 byte) — reimplementasi | 🔴 | butuh pasangan (data, MAC) asli → **kartu uji**; TUNGGU keputusan re-issue kartu |
+| F6.3 | ⭐ **APK gate** — tap kartu · scan QR (inquiry/redeem/exit) · serial gerbang 9600 · mode IN/OUT · offline penuh | ⬜ | contract wire gate |
+| F6.4 | ⭐ **APK loket** — top-up 2 fase · aktivasi · redeem · refund · struk · antrean offline | ⬜ | contract wire loket |
+| F6.5 | ⭐ **Key ceremony client** di kedua app (`initDeriveKey` → `/key-ceremony` → triple runtime) | 🟡 | triple = buffer respons server (D21) → **bisa diimplementasikan penuh** |
+| F6.6 | ⭐ Konfigurasi runtime (tanpa host hardcoded) + heartbeat device | ⬜ | `TERMINAL_ID`, `URL_SYNC`, `SPV_PASSWORD`, `GATE_INTERFACE_*`, MIFARE MID/TID |
 
 ---
 
@@ -122,10 +136,13 @@ Envelope: `{response:{code,message},data:{}}` · Error 600/601/602.
 |:-:|:----------|:--------|
 | B1 | ⭐ **Kartu uji** untuk menentukan MAC/CRC | perlu kartu nyata di tablet gate (read-only dulu) |
 | B2 | Tablet gate tersambung adb | 🔴 **terputus** — device `p18q_dual_extend` (`00012700202211000010`) tidak terjangkau; butuh reconnect untuk konfirmasi byte-per-byte |
-| B3 | Toolchain Android (JDK + SDK + Gradle) | ⬜ belum terpasang |
+| B3 | Toolchain Android (JDK + SDK + Gradle) | 🟡 **JDK 17.0.13 ✅ sudah ada** di host → Android SDK + Gradle ⬜ |
 | B4 | PC gate untuk mode `site` | milik klien, final F3 |
 | B5 | ⭐ **Lisensi hardware DECARD** (`dctms.decard.com:40010`) | ⬜ kontrak vendor putus — wajib dikonfirmasi klien |
 | B6 | Daftar **58 permission slug** lengkap | ⬜ admin existing mati; **baseline 22 slug** dipakai, sisanya menyusul per modul |
+| B7 | ⭐ **Keputusan: kartu existing WAJIB kompatibel atau boleh re-issue?** (Sesi 47) | 🔴 **menunggu Aji** — menentukan apakah F6.2 (MAC/CRC) butuh kartu uji atau bebas desain |
+| B8 | ⭐ **Izin pustaka kartu pihak ketiga** (D15) | 🔴 vendor tidak ada → tulis ulang layer I/O MIFARE sendiri |
+| B9 | ⭐ **Perangkat uji F6** — tablet gate + tablet loket milik klien | ⬜ untuk uji end-to-end app |
 
 ---
 

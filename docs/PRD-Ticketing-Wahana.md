@@ -31,7 +31,7 @@ Sistem ticketing & operasional wahana TKL Ecopark berjalan hari ini dengan:
 | Kategori | Isi |
 |:--|:--|
 | ✅ **REUSE** — flow & spesifikasi saja | alur bisnis · struktur layar & navigasi · kontrak API (shape) · model data & aturan bisnis · format & algoritma kartu · tabel kode error · format laporan |
-| 🔨 **BUILD** — 100% kode baru | backend API · admin panel web · app gate (Android) · app loket (Android) · panel operasional lisensi · sync service · **engine kartu (kripto)** · admin panel & tooling |
+| 🔨 **BUILD** — 100% kode baru | backend API · admin panel web · **⭐ APK gate (Android/Kotlin)** · **⭐ APK loket (Android/Kotlin)** · panel operasional lisensi · sync service · **⭐ engine kartu (kripto: MAC/CRC + tulis value block + triple key)** |
 | ⭐ **WAJIB kompatibel** — kontrak dengan **aset fisik klien** | Kartu MIFARE lama · hardware (SPI reader, USB DECARD, NFC, printer Sunmi, QR scanner) · alat bayar (TrendPos/UnikPay/PAX EDC) · format laporan 26 screen + floating money |
 
 ⭐ **Tidak ada satu baris kode / resource / binary / library vendor yang dipakai ulang.**
@@ -39,6 +39,16 @@ Sistem ticketing & operasional wahana TKL Ecopark berjalan hari ini dengan:
 ⭐ **Konsekuensi terbesar:** karena **app device juga dibangun sendiri**, **kripto kartu jadi WAJIB**
 (bukan opsional) — algoritma MAC/CRC + derivasi `MASTER → WORKING → MAC` + **key ceremony server-side**
 harus diimplementasikan.
+
+⭐⭐⭐ **Perubahan scope (Sesi 47, 11 Nov 2026):** Aji mengoreksi — **APK gate & APK loket pun
+kita bangun dari nol**, bukan hanya server. Ini menggeser jalur dari **Opsi A → Opsi B**
+(pada Design Doc v1.3 §3.7.1).
+
+⭐⭐⭐ **Temuan yang menguntungkan:** triple `MASTER/WORKING/MAC` **bukan konstanta statis di device** —
+merupakan buffer berisi respons `/key-ceremony` yang terenkripsi (D21, Sesi 27). Artinya **key
+ceremony bisa diimplementasikan penuh oleh kita**, dan sector key kartu = default `FF x6`.
+⇒ Yang **wajib kompatibel** hanya: **format value block 16 byte** + **algoritma MAC 3 byte** —
+supaya kartu lama yang masih holds saldo pelanggan tetap terbaca.
 
 ---
 
@@ -76,6 +86,8 @@ harus diimplementasikan.
 | **Laporan** | Penjualan per wahana/loket/hari · saldo mengambang · refund · void · laporan kasir · rekap pendapatan |
 | **Akuntansi** | Pisah pendapatan penjualan vs pendapatan sewa kartu · pajak & service charge · void · voucher |
 | **Lisensi** | Durasi bulanan · 3 state · panel operasional internal · heartbeat & pengingat tagihan |
+| **Aplikasi Android** | ⭐ **APK gate** (Kotlin): tap kartu · scan QR · kontrol gerbang serial 9600 · mode IN/OUT · offline penuh · key ceremony client |
+| | ⭐ **APK loket** (Kotlin): top-up 2 fase · aktivasi kartu · redeem · refund · cetak struk · antrean offline · sync |
 | **Sistem** | 5 permukaan API · sync master data · antrean offline · RBAC & audit log |
 
 ### 3.2 OUT OF SCOPE (disepakati)
@@ -277,6 +289,23 @@ melihat tap → laporan yang benar adalah **PENJUALAN**, bukan "jumlah orang nai
 | FR-8.5 | Audit log setiap perubahan data sensitif | M |
 | FR-8.6 | Re-point bundle admin existing (file `assets/dotenv` → base URL) | M |
 
+### 6.9 FR-9 Aplikasi Android (gate + loket)
+
+| ID | Requirement | Prioritas |
+|:--|:--|:--|
+| FR-9.1 | **APK gate**: tap kartu via reader SPI on-board · auth sektor · baca value block 12/13/14 · validasi MAC · potong saldo + ATC++ + counter wrap 0..5 · tulis blok 12&13 + blok 14 audit trail | M |
+| FR-9.2 | **APK gate**: scan QR tiket → `inquiry` → `redeem` → `exit`; ticket shape persis kontrak | M |
+| FR-9.3 | **APK gate**: kontrol gerbang via protokol serial 9600 (`*TRIG{n}#`, `*OUT{n}ON/OFF#`, respons `OUTPUT ON OK`) | M |
+| FR-9.4 | **APK gate**: mode `IN` / `OUT` (`MODE_GATE_OUT`) · reset saldo saat keluar area | M |
+| FR-9.5 | **APK gate**: **100% offline** — potong saldo tanpa komunikasi server | M |
+| FR-9.6 | **APK loket**: top-up 2 fase (inquiry → confirm) · tulis kartu + verifikasi baca ulang · cetak struk | M |
+| FR-9.7 | **APK loket**: aktivasi kartu (kode aktivasi → validasi → personalisasi → tulis → struk) | M |
+| FR-9.8 | **APK loket**: redeem · refund (sewa & ride balance terpisah) · blokir kartu | M |
+| FR-9.9 | **APK loket**: antrean offline `unsyncedSale` / `unsyncedTopup` / `unsyncedRefund` / `unsyncedCloseCashier` | M |
+| FR-9.10 | Kedua app: **key ceremony client** — `initDeriveKey` → `/key-ceremony` → simpan triple runtime; `state` invalid/expired → **tulis kartu GAGAL**, read & redeem saldo residual tetap jalan | M |
+| FR-9.11 | Kedua app: konfigurasi runtime (`TERMINAL_ID`, `URL_SYNC`, `SPV_PASSWORD`, `GATE_INTERFACE_IN/OUT/PORT`, MIFARE MID/TID) — **tanpa host hardcoded** | M |
+| FR-9.12 | Kedua app: heartbeat device + laporan status (SN, brand, tipe, CPU, disk, memori, baterai, versi) | S |
+
 ---
 
 ## 7. Permukaan API & Kontrak
@@ -383,7 +412,10 @@ role → landing page · 43 screen permission-gated.
 | NFR-9 | **Backup** | Backup harian otomatis + backup sebelum deploy; verifikasi file tidak kosong |
 | NFR-10 | **Observabilitas** | Audit log + health endpoint + heartbeat lisensi |
 | NFR-11 | **Skala** |Master device existing: 8 gate · 3 gate masuk · 9 loket wahana · 7 loket topup · 8 POS · 3 kiosk · 99 terminal |
-| NFR-12 | **Kompatibilitas** | Device & APK existing harus jalan **tanpa recompile** |
+| NFR-12 | **Kompatibilitas** | ⚠️ **REVISI Sesi 47:** APK existing **tidak** dipakai lagi → digantikan APK kita. Yang wajib kompatibel: **kartu MIFARE existing** (format value block + MAC) & **hardware** (reader SPI, NFC, printer Sunmi, QR scanner, alat bayar) |
+| NFR-13 | **Offline Android** | Gate: 100% offline. Loket: antrean offline dengan sinkron idempoten |
+| NFR-14 | **Android build** | Toolchain: JDK 17 (✅ sudah ada di host) + Android SDK + Gradle → wajib dipakai untuk build & rilis APK |
+| NFR-15 | **Kesiapan perangkat** | APK harus jalan di perangkat klien yang ada (gate p18q_dual_extend Android 9) — minSdk & storageConstraints ditetapkan dari device nyata |
 
 ---
 
@@ -412,6 +444,7 @@ role → landing page · 43 screen permission-gated.
 | **F3 — Library + Sync** | Master data sync, antrean offline, AES/CBC | ✅ 4 antrean offline terpakai · ✅ sync idempoten · ✅ device existing jalan tanpa recompile |
 | **F4 — Admin Web Parity** | Route `/merchant-api/*` + re-point bundle | ✅ 26 screen laporan dulu · ✅ bundle existing login & buka dashboard di server lokal |
 | **F5 — Reporting + Hardening** | Laporan akhir, panel lisensi, hardening | ✅ 5 laporan wajib benar · ✅ export selalu jalan saat LOCKED · ✅ audit & backup terverifikasi |
+| **⭐ F6 — Aplikasi Android** | ⭐ **APK gate** (Kotlin) · ⭐ **APK loket** (Kotlin) | ⭐ gate: tap kartu + scan QR + serial gerbang + offline penuh · ⭐ loket: top-up 2 fase + aktivasi + redeem + refund + struk + antrean offline · ⭐ key ceremony client di kedua app · ⭐ APK jalan di perangkat klien |
 
 ⭐ Status nyata saat PRD ini dibuat: **F0 ✅ selesai** (46 check lolos, 0 gagal) · **F1 API Gate ✅ terimplementasi
 & terverifikasi end-to-end** · **key ceremony ⏳ belum tuntas**.
@@ -422,14 +455,16 @@ role → landing page · 43 screen permission-gated.
 
 | # | Risiko | Dampak | Mitigasi | Status |
 |:--|:--|:--|:--|:--|
-| R1 | ⭐ **Key ceremony** belum tuntas (payload `debug_response` byte-per-byte) | **BLOCKER** — kartu tidak terbaca | (a) oracle: bandingkan server vs tablet via adb; (b) fallback: simpan working key per device & kirim via `debug_response`; (c) fallback: authoring kartu via gate app | 🔴 terbuka |
+| R1 | ⭐ **Algoritma MAC/CRC kartu** belum diketahui byte-per-byte | **BLOCKER** — APK baru tidak bisa menulis/baca kartu existing | (a) reimplementasi dari pasangan (data, MAC) asli — butuh kartu uji; (b) **jika kartu boleh di-re-issue** → format & MAC bebas kita → blocker hilang; (c) jalankan native vendor sebagai oracle via adb | 🔴 terbuka |
 | R2 | Admin Web 134 route, hanya ~40 terverifikasi method/body | Parity bertahap | Prioritaskan 26 screen laporan + akuntansi | 🟡 |
 | R3 | Gate butuh server lokal aktif | Gate offline total → aman | Deploy tier lokal + watchdog; antrean offline di loket | 🟢 |
 | R4 | Master data vendor tak tersedia | Master data kosong | Seed dari admin Web existing (produk, terminal, wahana) | 🟡 |
 | R5 | Klien pegang root server | Lisensi bisa dilewati teknis | Kontrak + audit + 3 lapis enforcement; tulis jujur di kontrak | 🟢 |
 | R6 | ⭐ **8 endpoint `library/v1/*` ke server kripto terpisah** | Alur personalisasi kartu tertutup | Butuh keputusan Aji: buildservices kripto sendiri / arahkan vendor / defer | 🔴 terbuka |
-| R7 | Tablet terputus → oracle tak bisa dijalankan | Key ceremony tak bisa dikonfirmasi | Reconnect tablet + authorize adb | 🔴 terbuka |
-| R8 | `openssl_decrypt` 3DES tidak bisa dipakai di PHP build ini | Dekripsi payload dari device | Pakai enkripsi OpenSSL (terverifikasi) + opsi CLI; putuskan apakah server perlu dekripsi | 🟡 |
+| R7 | Tablet terputus → oracle tak bisa dijalankan | Konfirmasi key ceremony vs device lama tak bisa | Reconnect tablet + authorize adb — **tidak lagi blocker** (device baru = device kita) | 🟡 turun |
+| R8 | ~~`openssl_decrypt` 3DES tidak bisa dipakai di PHP build ini~~ | — | ✅ **SELESAI Sesi 46**: dekripsi no-padding via blok-crafted + OpenSSL, terverifikasi 2 arah (80/80) | ✅ |
+| R9 | ⭐ **Toolchain Android belum lengkap** | APK gate & loket tidak bisa dibangun/dirilis | JDK 17 ✅ sudah ada di host → perlu Android SDK + Gradle + uji di tablet | 🔴 terbuka |
+| R10 | ⭐ **D15 — izin pustaka kartu pihak ketiga** (`com.medicom...readerLib`, `id.mdd.mifare_mdd_lib`) | Tidak boleh pakai ulang kode vendor → **harus tulis ulang layer I/O MIFARE sendiri** | Tulis implementasi MIFARE sendiri (read/write/authenticate) berbasis spesifikasi NXP; konfirmasi pustaka alternatif yang sah | 🔴 terbuka |
 
 ---
 
@@ -454,8 +489,9 @@ role → landing page · 43 screen permission-gated.
 ### 🔴 Belum terverifikasi (jangan diasumsikan)
 
 - Payload plaintext `debug_response` (pointer `getDataJNI` belum resolve)
-- Konfirmasi byte-per-byte `debug_response` vs device asli (butuh tablet tersambung)
-- Detail algoritma MAC/CRC byte-per-byte
+- Konfirmasi byte-per-byte `debug_response` vs device asli (butuh tablet tersambung) — **tidak lagi blocker**: device baru = device kita
+- ⭐ ~~Dekripsi 3DES no-padding~~ → **TERVERIFIKASI** (Sesi 46): identik `openssl enc/-d -nopad` dua arah, 80/80, commit `4a0b1ed`
+- ⭐ **Algoritma MAC/CRC kartu byte-per-byte** — WAJIB sekarang (APK kita menulis kartu)
 - `checkHostValidation` lengkap
 - Mekanisme float (`delta_floating_money`) — hipotesis: device loket baca kartu saat pelanggan kembali & lapor sisa saldo
 - Jumlah permission slug lengkap (baseline 22, target 58 dari admin existing yang mati)
@@ -491,6 +527,9 @@ role → landing page · 43 screen permission-gated.
 | 6 | **"Library"/"Release"/"Rent"** = istilah bisnis apa? | Perlu konfirmasi klien |
 | 7 | **Denda pengunjung tidak kembali**: void penuh atau nominal? | Perlu konfirmasi klien |
 | 8 | Prioritas modul setelah F2? | Reporting dulu (26 screen) atau multi-outlet/bagi hasil? |
+| 9 | ⭐⭐⭐ **Kartu existing WAJIB kompatibel, atau boleh re-issue kartu baru?** | **Re-issue** → format value block & MAC bebas kita → **blokir kartu uji hilang**, proyek jauh lebih cepat. **Wajib kompatibel** → MAC/CRC harus direimplementasi persis → butuh kartu uji + master key vendor |
+| 10 | ⭐ **Android SDK + Gradle boleh dipasang di host?** | Diperlukan untuk F6 (2 APK). JDK 17 sudah ada |
+| 11 | ⭐ **Perangkat uji untuk F6** — tablet gate + tablet loket milik klien | Tanpa ini tidak ada uji end-to-end app |
 
 ---
 
