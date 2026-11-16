@@ -13,3 +13,4 @@
 *.iml
 .DS_Store
 /.hermes/
+/.corpus/
