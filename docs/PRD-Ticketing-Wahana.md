@@ -449,11 +449,12 @@ role → landing page · 43 screen permission-gated.
 - Aturan lisensi durasi bulanan tanpa kuota, 3 state
 - Envelope & format datetime dari bytecode APK
 - Alamat kunci 3DES di `.so` (24 byte, entropy 4.585) + algoritma `DESede/CBC/NoPadding`
+- ⭐ **3DES enkripsi + dekripsi no-padding terverifikasi** vs `openssl enc/-d -nopad` dua arah (80/80 match, commit `4a0b1ed`)
 
 ### 🔴 Belum terverifikasi (jangan diasumsikan)
 
 - Payload plaintext `debug_response` (pointer `getDataJNI` belum resolve)
-- Konfirmasi byte-per-byte `debug_response` vs device asli (butuh tablet)
+- Konfirmasi byte-per-byte `debug_response` vs device asli (butuh tablet tersambung)
 - Detail algoritma MAC/CRC byte-per-byte
 - `checkHostValidation` lengkap
 - Mekanisme float (`delta_floating_money`) — hipotesis: device loket baca kartu saat pelanggan kembali & lapor sisa saldo

@@ -98,14 +98,15 @@ Envelope: `{response:{code,message},data:{}}` · Error 600/601/602.
 
 ### 🔴 FASE F1 — API GATE + CARD ENGINE
 
-| # | Task | Status |
-|:-:|:-----|:-------|
-| F1.1 | ⭐ Oracle harness — native vendor di tablet via adb (baca-saja) | ⬜ |
-| F1.2 | ⭐ Tentukan algoritma MAC/CRC dari pasangan (data, MAC) asli | ⬜ |
-| F1.3 | ⭐ Tentukan key ceremony (`debug_response` → MASTER→WORKING) | ⬜ |
-| F1.4 | Card engine: read/write value block + MAC (Kotlin + PHP mirror) | ⬜ |
-| F1.5–F1.10 | 6 endpoint gate (`inquiry`/`redeem`/`exit`/`sync`/`key-ceremony`/`gate/transaction`) | ⬜ |
-| F1.11–F1.13 | App gate Kotlin + alur end-to-end + tap kartu | ⬜ |
+| # | Task | Status | Verifikasi |
+|:-:|:-----|:-------|:-----------|
+| F1.1 | ⭐ Oracle harness — native vendor di tablet via adb (baca-saja) | ✅ | `tools/gate/card_engine.py` (extract/cert/decode/probe) |
+| F1.2 | ⭐ Tentukan algoritma MAC/CRC dari pasangan (data, MAC) asli | ⬜ | butuh kartu nyata; MAC vendor tak ada di `.so` |
+| F1.3 | ⭐ Tentukan key ceremony (`debug_response` → MASTER→WORKING) | 🟡 | kontrak kripto terverifikasi; payload plaintext belum final |
+| F1.3a | ⭐ **3DES DES-EDE3-CBC no-padding (enkripsi + dekripsi)** | ✅ | commit `4a0b1ed` — identik `openssl enc/-d -nopad` 2 arah, 80/80 |
+| F1.4 | Card engine: read/write value block + MAC (Kotlin + PHP mirror) | 🟡 | 3DES selesai; MAC & tulis value block menunggu kartu nyata |
+| F1.5–F1.10 | 6 endpoint gate (`inquiry`/`redeem`/`exit`/`sync`/`key-ceremony`/`gate/transaction`) | ✅ | E2E: inquiry→redeem→reject(602)→exit; double-scan atomic |
+| F1.11–F1.13 | App gate Kotlin + alur end-to-end + tap kartu | ⬜ | butuh JDK/SDK/Gradle + tablet tersambung |
 
 ### 🟡 FASE F2–F5
 - **F2** — Top-up 2 fase + refund + integrasi kartu (fokus Loket)
@@ -120,7 +121,7 @@ Envelope: `{response:{code,message},data:{}}` · Error 600/601/602.
 | # | Kebutuhan | Status |
 |:-:|:----------|:--------|
 | B1 | ⭐ **Kartu uji** untuk menentukan MAC/CRC | perlu kartu nyata di tablet gate (read-only dulu) |
-| B2 | Tablet gate tersambung adb | ✅ `00012700202211000010` (device `p18q_dual_extend`, Android 9) |
+| B2 | Tablet gate tersambung adb | 🔴 **terputus** — device `p18q_dual_extend` (`00012700202211000010`) tidak terjangkau; butuh reconnect untuk konfirmasi byte-per-byte |
 | B3 | Toolchain Android (JDK + SDK + Gradle) | ⬜ belum terpasang |
 | B4 | PC gate untuk mode `site` | milik klien, final F3 |
 | B5 | ⭐ **Lisensi hardware DECARD** (`dctms.decard.com:40010`) | ⬜ kontrak vendor putus — wajib dikonfirmasi klien |
