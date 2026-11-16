@@ -160,7 +160,7 @@ sensor mendeteksi orang lewat → tablet lapor `gate/activity`.
 |:--|:--|:--|
 | `TERMINAL_ID` | — | identitas device ke server |
 | `URL_SYNC` | — | base URL server |
-| `SPV_PASSWORD` | `dolan123` | ⚠️ **password default factory — WAJIB dirotasi** |
+| `SPV_PASSWORD` | `<default factory>` | ⚠️ **password default factory — WAJIB dirotasi** |
 | `GATE_INTERFACE_PORT` | `/dev/ttyS2` | port serial gerbang |
 | `GATE_INTERFACE_IN` | `1` | channel sensor masuk |
 | `GATE_INTERFACE_OUT` | `1` | channel trigger keluar |
