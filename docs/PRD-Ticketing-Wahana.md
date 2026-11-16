@@ -455,7 +455,7 @@ role → landing page · 43 screen permission-gated.
 
 | # | Risiko | Dampak | Mitigasi | Status |
 |:--|:--|:--|:--|:--|
-| R1 | ⭐ **Algoritma MAC/CRC kartu** belum diketahui byte-per-byte | **BLOCKER** — APK baru tidak bisa menulis/baca kartu existing | (a) reimplementasi dari pasangan (data, MAC) asli — butuh kartu uji; (b) **jika kartu boleh di-re-issue** → format & MAC bebas kita → blocker hilang; (c) jalankan native vendor sebagai oracle via adb | 🔴 terbuka |
+| R1 | ⭐ **Algoritma MAC/CRC kartu** | ~~belum diketahui~~ → **✅ TERVERIFIKASI** (Sesi 48): CRC-32 zlib, seed=counter, 4 byte LE di `[12..15]`, 12 byte tercakup — **tanpa kartu uji** (oracle native via emulasi Unicorn) | 🟢 selesai |
 | R2 | Admin Web 134 route, hanya ~40 terverifikasi method/body | Parity bertahap | Prioritaskan 26 screen laporan + akuntansi | 🟡 |
 | R3 | Gate butuh server lokal aktif | Gate offline total → aman | Deploy tier lokal + watchdog; antrean offline di loket | 🟢 |
 | R4 | Master data vendor tak tersedia | Master data kosong | Seed dari admin Web existing (produk, terminal, wahana) | 🟡 |
@@ -491,7 +491,7 @@ role → landing page · 43 screen permission-gated.
 - Payload plaintext `debug_response` (pointer `getDataJNI` belum resolve)
 - Konfirmasi byte-per-byte `debug_response` vs device asli (butuh tablet tersambung) — **tidak lagi blocker**: device baru = device kita
 - ⭐ ~~Dekripsi 3DES no-padding~~ → **TERVERIFIKASI** (Sesi 46): identik `openssl enc/-d -nopad` dua arah, 80/80, commit `4a0b1ed`
-- ⭐ **Algoritma MAC/CRC kartu byte-per-byte** — WAJIB sekarang (APK kita menulis kartu)
+- ⭐ **Algoritma MAC/CRC kartu byte-per-byte** → ✅ **TERVERIFIKASI** (Sesi 48): CRC-32 zlib, seed = counter (`vb[8]`), 4 byte little-endian di `vb[12..15]`, mencakup 12 byte `[0..11]` · test vector native `crc32(0, 0xFF×12) = 0xBB99FF8A`
 - `checkHostValidation` lengkap
 - Mekanisme float (`delta_floating_money`) — hipotesis: device loket baca kartu saat pelanggan kembali & lapor sisa saldo
 - Jumlah permission slug lengkap (baseline 22, target 58 dari admin existing yang mati)
@@ -527,7 +527,7 @@ role → landing page · 43 screen permission-gated.
 | 6 | **"Library"/"Release"/"Rent"** = istilah bisnis apa? | Perlu konfirmasi klien |
 | 7 | **Denda pengunjung tidak kembali**: void penuh atau nominal? | Perlu konfirmasi klien |
 | 8 | Prioritas modul setelah F2? | Reporting dulu (26 screen) atau multi-outlet/bagi hasil? |
-| 9 | ⭐⭐⭐ **Kartu existing WAJIB kompatibel, atau boleh re-issue kartu baru?** | **Re-issue** → format value block & MAC bebas kita → **blokir kartu uji hilang**, proyek jauh lebih cepat. **Wajib kompatibel** → MAC/CRC harus direimplementasi persis → butuh kartu uji + master key vendor |
+| 9 | ✅ **Kartu existing WAJIB kompatibel** (keputusan Aji, Sesi 47) | **Diputuskan: WAJIB kompatibel.** ⭐ Algoritma MAC/CRC sudah terverifikasi tanpa kartu uji (Sesi 48) → hanya konfirmasi end-to-end di perangkat yang tersisa |
 | 10 | ⭐ **Android SDK + Gradle boleh dipasang di host?** | Diperlukan untuk F6 (2 APK). JDK 17 sudah ada |
 | 11 | ⭐ **Perangkat uji untuk F6** — tablet gate + tablet loket milik klien | Tanpa ini tidak ada uji end-to-end app |
 
