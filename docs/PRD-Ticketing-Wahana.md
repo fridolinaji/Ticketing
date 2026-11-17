@@ -441,7 +441,7 @@ role → landing page · 43 screen permission-gated.
 | **F0 — Fondasi** | Repo, config, PostgreSQL, 50 tabel, auth, RBAC, lisensi service, admin shell | ✅ 47 tabel ACC terbentuk (106 FK, 0 orphan) · ✅ login `username` + throttling + RBAC · ✅ middleware lisensi (blokir write, read tetap) · ✅ suite test hijau |
 | **F1 — API Gate** | 6 endpoint gate + tier lokal + key ceremony | ✅ inquiry/redeem/exit: 200/601/404/602 · ✅ **double-scan ditolak (atomic)** · ✅ `gate/sync` & `key-ceremony` shape persis APK · ✅ key ceremony byte-per-byte = device ⏳ |
 | **F2 — Prepaid Loket** | ✅ **SELESAI (Sesi 49)** · 11 endpoint prepaid/loket | ✅ inquiry→approval_code→confirm (2 fase, inquiry tak pernah kredit saldo) · ✅ 33 kode `TicketingCode` + nilai int · ✅ wire `snake_case` (`@SerializedName`) · ✅ idempotensi confirm/deduct/refund · ✅ saldo atomik (`FOR UPDATE`) · ✅ 24 test (184 assertion) + HTTP nyata · ⏳ tulis-baca kartu fisik (butuh perangkat) |
-| **F3 — Library + Sync** | Master data sync, antrean offline, AES/CBC | ✅ 4 antrean offline terpakai · ✅ sync idempoten · ✅ device existing jalan tanpa recompile |
+| **F3 — Library + Sync** | ✅ **SELESAI (Sesi 53)** — antrean offline + master data sync | ✅ 3 endpoint (`sync/master`, `sync/batch`, `sync/status`) · ✅ 4 antrean offline (topup/sale/refund/close_cashier) · ✅ idempotensi berlapis (batch_ref + idempotency_key) · ✅ tipe antrean dipetakan ke vocabulary ledger skema ACC (tanpa migrasi) · ✅ 14 test (72 assertion) · ⏳ `library/v1/*` (AES/CBC) masih tertunda — butuh keputusan server kripto |
 | **F4 — Admin Web Parity** | Route `/merchant-api/*` + re-point bundle | ✅ 26 screen laporan dulu · ✅ bundle existing login & buka dashboard di server lokal |
 | **F5 — Reporting + Hardening** | Laporan akhir, panel lisensi, hardening | ✅ 5 laporan wajib benar · ✅ export selalu jalan saat LOCKED · ✅ audit & backup terverifikasi |
 | **⭐ F6 — Aplikasi Android** | ⭐ **APK gate** (Kotlin) · ⭐ **APK loket** (Kotlin) | ⭐ gate: tap kartu + scan QR + serial gerbang + offline penuh · ⭐ loket: top-up 2 fase + aktivasi + redeem + refund + struk + antrean offline · ⭐ key ceremony client di kedua app · ⭐ APK jalan di perangkat klien |
@@ -521,7 +521,7 @@ key ceremony device ⏳ masih butuh konfirmasi perangkat fisik.
 
 | # | Pertanyaan | Rekomendasi |
 |:--|:--|:--|
-| 1 | ⭐ **8 endpoint `library/v1/*`** → server mana di sistem baru? | ⭐ **Sebagian terjawab (Sesi 51)**: kunci `MK`/`MC`/`WK` berasal dari **reader** (`getMKey()` 48 B), `MC` = MAC cipher, dan `setRandom` **dipatok** ⇒ payload deterministik & bisa direproduksi. Tinggal: server kripto **dibangun sendiri atau vendor?** |
+| 1 | ✅ **8 endpoint `library/v1/*`** → **DIBANGUN SENDIRI** (keputusan Aji, Sesi 54) | ⭐ Kunci `MK`/`MC`/`WK` dari **reader** (`getMKey()` 48 B), `MC` = MAC cipher, `setRandom` **dipatok** ⇒ payload deterministik & bisa direproduksi. ⭐ **Keputusan Aji: server kripto kita bangun sendiri** — bukan vendor, bukan ditunda |
 | 2 | ⭐ **Uang di wire loket = STRING** — pertahankan atau ubah ke number? | **Pertahankan** (kontrak device) |
 | 3 | **Server perlu mendekripsi payload dari device?** | Jika tidak → blokir F2 selesai tanpa pure-PHP DES |
 | 4 | **Re-point bundle admin** atau bangun UI baru? | Re-point (hemat 132 layar) + bangun panel operasional internal |
@@ -530,7 +530,9 @@ key ceremony device ⏳ masih butuh konfirmasi perangkat fisik.
 | 7 | **Denda pengunjung tidak kembali**: void penuh atau nominal? | Perlu konfirmasi klien |
 | 8 | Prioritas modul setelah F2? | Reporting dulu (26 screen) atau multi-outlet/bagi hasil? |
 | 9 | ✅ **Kartu existing WAJIB kompatibel** (keputusan Aji, Sesi 47) | **Diputuskan: WAJIB kompatibel.** ⭐ Algoritma MAC/CRC sudah terverifikasi tanpa kartu uji (Sesi 48) → hanya konfirmasi end-to-end di perangkat yang tersisa |
-| 10 | ⭐⭐ **D15 — `readerLib` vendor** (SDK reader MCR/Barrett) untuk I/O kartu: **pakai vendor**, **tulis ulang driver**, atau **campuran**? ⭐ Auth Crypto1 dikerjakan **firmware reader** (bukti: `mifareAuth` cuma JNI wrapper) ⇒ tanpa SDK reader kita tak bisa akses kartu | **Butuh keputusan Aji** — memblokir **F6.1** saja, bukan F2. ✅ Yang sudah bebas vendor: MAC/CRC value block + 3DES no-padding |
+| 11 | ⭐ **F4 — urutan pengerjaan admin**: **26 screen laporan dulu**, atau **multi-outlet/bagi hasil dulu**? | ✅ **KEPUTUSAN AJI (Sesi 54): ikut rekomendasi** → **26 screen laporan & akuntansi DULU** | ⭐ Alasan: (a) angka untuk operasional & pajak itu kebutuhan harian klien; (b) multi-outlet/bagi hasil mengunci keputusan model bisnis (bagi hasil per outlet? per produk? siapa pemilik data?) yang belum ada; (c) laporan dulu **tidak mengunci** keputusan model bisnis |
+
+| 10 | ✅ **D15 — `readerLib` vendor** → **OPSI C (campuran)** (keputusan Aji, Sesi 54) | ⭐ **Aji: untuk hardware yang dipakai TIDAK ADA YANG DIGANTI, hanya software-nya yang dibangun ulang.** ⇒ SDK reader yang kompatibel dengan hardware itu WAJIB ada. Rekomendasi yang disetujui: `readerLib` vendor dipakai **hanya** sebagai adapter I/O MIFARE (dibungkus **interface `CardReader` milik kita**), sedangkan **seluruh logika kartu** — MAC/CRC, value block, key ceremony, state machine, alur gate/loket — **ditulis ulang milik kita**. ✅ Yang sudah bebas vendor: MAC/CRC + 3DES. ⭐ Isolasi: 1 modul adapter saja yang perlu diganti bila lisensi/SDK berubah |
 | 10 | ⭐ **Android SDK + Gradle boleh dipasang di host?** | Diperlukan untuk F6 (2 APK). JDK 17 sudah ada |
 | 11 | ⭐ **Perangkat uji untuk F6** — tablet gate + tablet loket milik klien | Tanpa ini tidak ada uji end-to-end app |
 

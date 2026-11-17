@@ -50,6 +50,7 @@ gradle :shared:testDebugUnitTest :gate:assembleDebug :loket:assembleDebug
 |:--|:--|:--|
 | `card` | `ValueBlockCrc` (CRC-32 zlib + seed counter) · `ValueBlock` (parse/serialize 16 byte) | ✅ **terverifikasi byte-per-byte vs native vendor** |
 | `api` | `TicketingCode` (33 kode) · `ApiEnvelope` · DTO prepaid · `PrepaidApi` (Retrofit) | ✅ nama wire `snake_case` persis APK |
+| `sync` | `SyncApi` + DTO · `SyncPayloadBuilder` (logika murni) · `SyncManager` · Room `SyncDatabase` (antrean offline + cache master data) | ✅ padanan persis endpoint F3 server (`/api/v1/sync/*`) |
 | `crypto` | `TripleDes` (DES-EDE3-CBC NoPadding) | ✅ port dari PHP yang sudah cross-check vs OpenSSL |
 
 ## Aturan yang tidak boleh dilanggar

@@ -51,6 +51,21 @@ data class ValueBlock(
     fun withBalance(newBalance: Int, blockIndex: Int = ValueBlockCrc.MAIN_VALUE_BLOCK): ValueBlock =
         copy(balance = newBalance).signed(blockIndex)
 
+    /**
+     * Salinan dengan counter baru, lalu MAC dihitung ulang.
+     *
+     * ⭐ PENTING: counter SEBELUM MAC — karena seed CRC adalah counter itu
+     * sendiri (`vb[8]`). Kalau counter dihitung setelah MAC, MAC jadi tidak valid.
+     */
+    fun signedWithCounter(
+        newCounter: Int,
+        blockIndex: Int = ValueBlockCrc.MAIN_VALUE_BLOCK,
+    ): ValueBlock {
+        val withCounter = copy(counter = newCounter)
+        val raw = ValueBlockCrc.withMac(withCounter.toRaw(), blockIndex)
+        return parse(raw)
+    }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is ValueBlock) return false

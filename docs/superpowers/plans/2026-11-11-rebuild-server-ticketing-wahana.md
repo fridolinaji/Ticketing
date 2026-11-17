@@ -113,7 +113,7 @@ Envelope: `{response:{code,message},data:{}}` · Error 600/601/602.
 | # | Task | Status | Verifikasi |
 |:-:|:-----|:-------|:-----------|
 | **F2** | ⭐ **API prepaid/loket — 11 endpoint** | ✅ | **Sesi 49** — `PrepaidController` · top-up 2 fase · idempotensi confirm/deduct/refund · saldo atomik · 24 test (184 assertion) + HTTP nyata ✅ |
-| **F3** | Sync service + mode site (server lokal di PC gate) + antrean offline + idempotensi sync | ⬜ | Next — `device_sync_batches` sudah ada di skema |
+| **F3** | ✅ **SELESAI (Sesi 53)** — antrean offline + master data sync | ✅ `sync/master` + `sync/batch` + `sync/status` · ✅ 4 tipe antrean · ✅ idempotensi berlapis · ✅ tipe antrean → vocabulary ledger ACC · ✅ 14 test (72 assertion) · ⏳ `library/v1/*` (AES/CBC) tertunda |
 | **F4** | Admin panel: 26 screen laporan & akuntansi + master data + import 39 produk | ⬜ | Butuh keputusan Aji: laporan dulu atau multi-outlet/bagi hasil |
 | **F5** | Panel operasional lisensi (penerbitan, aktivasi device, event) | ⬜ | Butuh model lisensi final |
 

@@ -1,0 +1,99 @@
+package id.mdd.ticketing.shared.gate
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/**
+ * ⭐ DTO API Gate — padanan persis `backend/routes/gate.php`.
+ *
+ * ⚠️ Path TIDAK memakai prefix `/api` (device Retrofit memakai baseUrl
+ * `http://IP:PORT/` lalu path relatif `dolan/v1/ticket/inquiry`).
+ *
+ * Envelope gate: `{ data, response:{ code, message, host_timestamp, ip, latency } }`
+ * — sama seperti prepaid, TIDAK ada array `errors`.
+ *
+ * Kode bisnis gate (BEDA dari `TicketingCode` prepaid):
+ *   200 OK · 401 Unauthorized · 404 Not Found · 600 Error umum
+ *   601 Ticket Expired · 602 Ticket Already Used
+ */
+object GateCode {
+    const val OK = 200
+    const val UNAUTHORIZED = 401
+    const val NOT_FOUND = 404
+    const val GENERAL_ERROR = 600
+    const val TICKET_EXPIRED = 601
+    const val TICKET_ALREADY_USED = 602
+}
+
+// ── request ────────────────────────────────────────────────────────────────
+
+@Serializable
+data class TicketRequest(
+    @SerialName("ticket_no") val ticketNo: String,
+    @SerialName("terminal") val terminal: String,
+)
+
+@Serializable
+data class GateSyncRequest(
+    @SerialName("terminal") val terminal: String,
+)
+
+@Serializable
+data class KeyCeremonyRequest(
+    @SerialName("debug_token") val debugToken: String,
+    @SerialName("sn") val sn: String,
+    @SerialName("enable_mdd_card") val enableMddCard: Int = 0,
+)
+
+@Serializable
+data class GateTransactionRequest(
+    @SerialName("transaction_type") val transactionType: String = "card",
+    @SerialName("amount") val amount: Int = 0,
+    @SerialName("card_number") val cardNumber: String = "",
+    @SerialName("perso_reff") val persoReff: String = "",
+    @SerialName("reff_no") val reffNo: String = "",
+    @SerialName("kode_gate") val kodeGate: Int? = null,
+    @SerialName("prev_balance") val prevBalance: Int = 0,
+    @SerialName("last_balance") val lastBalance: Int = 0,
+)
+
+// ── response ───────────────────────────────────────────────────────────────
+
+@Serializable
+data class TicketData(
+    @SerialName("ticket_no") val ticketNo: String = "",
+    @SerialName("terminal") val terminal: String = "",
+    @SerialName("expired_at") val expiredAt: String = "",
+    @SerialName("redeemed_at") val redeemedAt: String = "",
+    @SerialName("exited_at") val exitedAt: String = "",
+)
+
+@Serializable
+data class GateSyncData(
+    @SerialName("terminal") val terminal: String = "",
+    @SerialName("name") val name: String = "",
+    @SerialName("type") val type: String = "",
+    @SerialName("sn") val sn: String = "",
+    @SerialName("merchant") val merchant: String = "",
+    @SerialName("product") val product: List<String> = emptyList(),
+    @SerialName("product_code") val productCode: List<String> = emptyList(),
+    @SerialName("default_product_code") val defaultProductCode: String = "",
+    @SerialName("product_price") val productPrice: Int = 0,
+    @SerialName("status") val status: String = "",
+    @SerialName("last_sync") val lastSync: String = "",
+    @SerialName("qris_mid") val qrisMid: String = "",
+    @SerialName("qris_tid") val qrisTid: String = "",
+    @SerialName("qris_provider") val qrisProvider: String = "",
+    @SerialName("qris_token") val qrisToken: String = "",
+    @SerialName("debug_token") val debugToken: String = "",
+    @SerialName("enable_mdd_card") val enableMddCard: Int = 0,
+)
+
+@Serializable
+data class KeyCeremonyData(
+    @SerialName("createdAt") val createdAt: String = "",
+    @SerialName("debugResponse") val debugResponse: String = "",
+    @SerialName("expiredAt") val expiredAt: String = "",
+    @SerialName("imei") val imei: String = "",
+    @SerialName("state") val state: String = "",
+)
