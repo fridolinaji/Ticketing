@@ -35,5 +35,7 @@ class CardTransaction extends Model
     ];
 
     public function card()     { return $this->belongsTo(Card::class); }
+    /** ⭐ Riwayat kartu untuk transaksi ini (satu-ke-satu). */
+    public function history() { return $this->hasOne(CardHistory::class, 'card_transaction_id'); }
     public function terminal() { return $this->belongsTo(Terminal::class); }
 }

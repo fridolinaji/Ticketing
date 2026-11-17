@@ -446,6 +446,22 @@ role → landing page · 43 screen permission-gated.
 | **F5 — Reporting + Hardening** | Laporan akhir, panel lisensi, hardening | ✅ 5 laporan wajib benar · ✅ export selalu jalan saat LOCKED · ✅ audit & backup terverifikasi |
 | **⭐ F6 — Aplikasi Android** | ⭐ **APK gate** (Kotlin) · ⭐ **APK loket** (Kotlin) | ✅ **F6.0** toolchain + scaffold 3 modul · ✅ **F6.1** layer I/O MIFARE (interface `CardReader` + `MifareCardSession`, 14 test tanpa perangkat) · ✅ **F6.2** MAC/CRC terverifikasi vs native · ✅ antrean offline device (Room) + cache master data · ✅ DTO API gate · ✅ **F6.5** key ceremony (**shared key per-device + IV deterministik**, kontrak wire tetap 5 field, E2E server→device terverifikasi) · ✅ **F6.3** alur APK gate (state machine + QR scanner offline + protokol gerbang 9600 baud) · ✅ **F6.4** alur APK loket (state machine top-up 2 fase + potong + refund) · ✅ konfigurasi runtime device (DataStore) + layar provisioning · ⏳ issuance shared key ke device · ⏳ tap kartu di gerbang · ⏳ heartbeat & mode IN/OUT · ⛔ `activateDebug` + integrasi reader NFC butuh file SDK reader · ⬜ APK jalan di perangkat klien |
 
+⭐ **Fakta terverifikasi tambahan (Sesi 59)** — surface `library/v1/*`:
+· ⭐⭐⭐ **Wire request = `{"_": "<base64>"}`** — `SecureApiRequest` memakai
+  `@SerializedName("_")`, BUKAN `"data"`. (Crypto-service menerima `_` + alias `data`.)
+· Response umum = `TicketingResult { code, message, readerCode, ticket }`
+· `ticket` = `Ticket` (camelCase, 21 field); `listGate` = `Gate{kodeGate,quantity}`
+· `audit-history` = `HistoryCardResponse { data, response }` + `DataCard`
+· Payload saldo = `BalanceRequest` (snake_case: card_number, amount, mid, bid, tid,
+  reff_no, prev_balance, last_balance, sam_report, request/device_timestamp)
+· `redeem-ticket` = `CardRedeemTicketRequest` (campuran: card_uid & auto_switch_balance
+  snake, kodeGate & terminal & amount camel)
+· ⭐ **29 `TicketingCode`** dari DEX; ⭐ koreksi: `INSUFFICIENT_FUND` **4099**
+  (bukan 4106) & `HOST_VALIDATION_FAILED` **1025** (bukan 2049)
+· ⭐ Route internal ticketing: `/internal/library/v1/*` (JSON biasa, token internal);
+  public `/library/v1/*` (terenkripsi) hanya di crypto-service
+· ⭐ `void-balance` = **debit** (membatalkan topup), bukan credit
+
 ⭐ **Fakta terverifikasi tambahan (Sesi 58)** — kripto `library/v1/*`:
 · `initDeriveKey()` (dari DEX `ApiUtils`): `DK = hex(AES_CBC_PKCS5(hex(AES_CBC_PKCS5(MK,MC)),WK)[0..15])`
 · ⭐ **IV = 16 byte NOL** (bukan acak) ⇒ enkripsi deterministik

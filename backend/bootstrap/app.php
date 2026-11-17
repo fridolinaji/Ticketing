@@ -3,6 +3,7 @@
 use App\Exceptions\PrepaidBusinessException;
 use App\Http\Controllers\Api\Gate\GateController;
 use App\Http\Middleware\AuthenticateDevice;
+use App\Http\Middleware\AuthenticateInternalService;
 use App\Http\Middleware\EnsureLicenseIsActive;
 use App\Http\Middleware\RequirePermission;
 use App\Support\Prepaid\PrepaidResponse;
@@ -29,6 +30,10 @@ return Application::configure(basePath: dirname(__DIR__))
             // ⭐ Route sinkronisasi device (F3)
             Route::middleware('api')
                 ->group(base_path('routes/sync.php'));
+
+            // ⭐ Route INTERNAL (crypto-service -> server ticketing), F3b
+            Route::middleware('api')
+                ->group(base_path('routes/internal.php'));
         },
     )
     ->withMiddleware(function (Middleware $middleware) {
@@ -36,6 +41,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'license'    => EnsureLicenseIsActive::class,
             'permission' => RequirePermission::class,
             'device.auth'=> AuthenticateDevice::class,
+            'internal.auth' => AuthenticateInternalService::class,
         ]);
 
 

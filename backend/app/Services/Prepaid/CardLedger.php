@@ -100,7 +100,7 @@ class CardLedger
                 throw PrepaidBusinessException::insufficientFund();
             }
 
-            CardTransaction::create([
+            $transaction = CardTransaction::create([
                 'merchant_id'     => $locked->merchant_id,
                 'card_id'         => $locked->id,
                 'terminal_id'     => $terminalId,
@@ -126,8 +126,9 @@ class CardLedger
             $locked->forceFill(['balance_cached' => $last])->save();
 
             CardHistory::create([
-                'merchant_id'  => $locked->merchant_id,
-                'card_id'      => $locked->id,
+                'merchant_id'        => $locked->merchant_id,
+                'card_id'            => $locked->id,
+                'card_transaction_id'=> $transaction->id,
                 'trx_desc'     => $description,
                 'amount'       => abs($delta),
                 'prev_balance' => $prev,

@@ -30,4 +30,6 @@ class CardHistory extends Model
     ];
 
     public function card() { return $this->belongsTo(Card::class); }
+    /** ⭐ Transaksi ledger asal riwayat ini. */
+    public function transaction() { return $this->belongsTo(CardTransaction::class, 'card_transaction_id'); }
 }

@@ -92,11 +92,29 @@ final class LibraryGateway
 
         $decoded = json_decode($raw, true);
 
-        if (! is_array($decoded) || ! isset($decoded['data']) || ! is_string($decoded['data'])) {
-            throw new \InvalidArgumentException('Body harus {"data": "<base64>"}');
+        if (! is_array($decoded)) {
+            throw new \InvalidArgumentException('Body harus JSON {"_": "<base64>"}');
         }
 
-        return $decoded['data'];
+        // ⭐⭐ KONTRAK WIRE ASLI: `SecureApiRequest` di APK memakai
+        // @SerializedName("_") => field JSON-nya "_" (BUKAN "data").
+        //   Sumber: DEX id.mdd.mifare_mdd_lib.model.api.SecureApiRequest
+        // ⭐ "data" tetap diterima sebagai alias supaya tooling internal
+        //   (dan APK baru kita) boleh memakai nama yang lebih jelas.
+        $ciphertext = null;
+
+        foreach (['_', 'data'] as $key) {
+            if (isset($decoded[$key]) && is_string($decoded[$key])) {
+                $ciphertext = $decoded[$key];
+                break;
+            }
+        }
+
+        if ($ciphertext === null || $ciphertext === '') {
+            throw new \InvalidArgumentException('Body harus {"_": "<base64>"}');
+        }
+
+        return $ciphertext;
     }
 
     /**

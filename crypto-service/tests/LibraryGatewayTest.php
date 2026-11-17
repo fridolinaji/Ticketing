@@ -108,7 +108,8 @@ final class LibraryGatewayTest extends TestCase
         $result = $this->gateway(new FakeUpstream())->handle('/library/v1/card-info', '{"bukan":"data"}');
 
         self::assertSame(400, $result['status']);
-        self::assertStringContainsString('data', $result['body']);
+        // ⭐ Pesan menyebut field wire yang benar (`_`).
+        self::assertStringContainsString('"_"', $result['body']);
     }
 
     /**
@@ -172,6 +173,58 @@ final class LibraryGatewayTest extends TestCase
         $result = $this->gateway(new FakeUpstream())->handle(
             '/library/v1/card-info',
             (string) json_encode(['data' => '!!!bukan base64!!!'])
+        );
+
+        self::assertSame(400, $result['status']);
+    }
+
+
+    /**
+     * ⭐⭐ KONTRAK WIRE ASLI: `SecureApiRequest` memakai @SerializedName("_")
+     * sehingga field JSON-nya "_" (BUKAN "data").
+     * Sumber: DEX id.mdd.mifare_mdd_lib.model.api.SecureApiRequest
+     *
+     * ⭐ Test ini menjaga kompatibilitas dengan APK existing.
+     */
+    public function test_underscore_envelope_is_accepted(): void
+    {
+        $upstream = new FakeUpstream('{"ok":true}');
+        $gateway = $this->gateway($upstream);
+        $deriver = new DeriveKey(self::MK, self::MC, self::WK);
+
+        $body = json_encode(['_' => $deriver->encryptRequest('{"card_number":"6281"}')]);
+
+        $result = $gateway->handle('/library/v1/card-info', (string) $body);
+
+        self::assertSame(200, $result['status']);
+        self::assertSame('6281', $upstream->calls[0]['payload']['card_number']);
+    }
+
+    /**
+     * ⭐ Alias "data" tetap diterima (dipakai tooling internal & APK baru).
+     */
+    public function test_data_alias_is_still_accepted(): void
+    {
+        $upstream = new FakeUpstream('{"ok":true}');
+        $gateway = $this->gateway($upstream);
+        $deriver = new DeriveKey(self::MK, self::MC, self::WK);
+
+        $body = json_encode(['data' => $deriver->encryptRequest('{"card_number":"6281"}')]);
+
+        $result = $gateway->handle('/library/v1/card-info', (string) $body);
+
+        self::assertSame(200, $result['status']);
+        self::assertSame('6281', $upstream->calls[0]['payload']['card_number']);
+    }
+
+    /**
+     * ⭐ Envelope tanpa `_` maupun `data` ⇒ 400.
+     */
+    public function test_envelope_without_ciphertext_field_returns_400(): void
+    {
+        $result = $this->gateway(new FakeUpstream())->handle(
+            '/library/v1/card-info',
+            (string) json_encode(['lain' => 'xyz'])
         );
 
         self::assertSame(400, $result['status']);

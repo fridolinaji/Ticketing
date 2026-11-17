@@ -76,7 +76,8 @@ echo "== 5. Request terenkripsi -> upstream -> respons terenkripsi =="
 # Payload dibuat persis seperti APK: encryptRequest() lalu Base64
 PAYLOAD='{"card_number":"6281000000000001","amount":"50000"}'
 CIPHER=$(php "$DIR/tools/encrypt_payload.php" "$KEYS" "$PAYLOAD")
-BODY=$(printf '{"data":"%s"}' "$CIPHER")
+# ⭐ Wire ASLI APK existing = field "_" (@SerializedName("_") pada SecureApiRequest)
+BODY=$(printf '{"_":"%s"}' "$CIPHER")
 
 code=$(curl -s -o "$WORK/resp.txt" -w '%{http_code}' \
   -H 'Content-Type: application/json' -X POST --data "$BODY" \
@@ -104,7 +105,14 @@ check "upstream menerima path internal" "/internal/library/v1/card-info" \
 
 echo "== 6. Kasus negatif =="
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST --data '{"bukan":"data"}' "$BASE/library/v1/card-info")
-check "body tanpa field data -> 400" "400" "$code"
+check "body tanpa field _ -> 400" "400" "$code"
+
+# alias "data" harus tetap diterima
+ALIAS=$(php "$DIR/tools/encrypt_payload.php" "$KEYS" '{"card_number":"6281000000000001"}')
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+  -H 'Content-Type: application/json' -X POST --data "$(printf '{"data":"%s"}' "$ALIAS")" \
+  "$BASE/library/v1/card-info")
+check "alias field data -> 200" "200" "$code"
 
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST --data '{}' "$BASE/library/v1/entah")
 check "endpoint tak dikenal -> 404" "404" "$code"

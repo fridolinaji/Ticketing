@@ -36,10 +36,10 @@ final class TicketingCode
     public const ERROR_REFUND_DEPOSIT_BALANCE_CARD = 525;
     public const ERROR_MULTIBINDING                = 526;
     public const ERROR_VOID_BALANCE                = 527;
-    public const ERROR_HOST_VALIDATION_FAILED      = 2049;
+    public const ERROR_HOST_VALIDATION_FAILED      = 1025;
     public const ERROR_CARD_NOT_FOUND              = 65488;
     public const ERROR_UNKNOWN                     = 65535;
-    public const ERROR_INSUFFICIENT_FUND           = 4106;
+    public const ERROR_INSUFFICIENT_FUND           = 4099;
     public const ERROR_INSUFFICIENT_FUND1          = 4107;
     public const ERROR_CARD_EXPIRED                = 4111;
     public const ERROR_TICKET_NOT_FOUND            = 4112;
