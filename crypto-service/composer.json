@@ -1,0 +1,24 @@
+{
+    "name": "ticketing/crypto-service",
+    "description": "Server kripto terisolasi untuk permukaan /library/v1/* (tiket wahana)",
+    "type": "project",
+    "require": {
+        "php": ">=8.2"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Ticketing\\CryptoService\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Ticketing\\CryptoService\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

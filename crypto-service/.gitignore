@@ -1,0 +1,15 @@
+# ⭐ Material kunci & berkas privat — JANGAN pernah masuk repo
+*.json.key
+keys.json
+keys/
+material/
+*.pem
+*.key
+.env
+.env.*
+
+# ⭐ Build & cache
+/vendor/
+/.phpunit.cache/
+/tools/classes/
+*.class

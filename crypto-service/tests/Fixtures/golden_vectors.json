@@ -1,0 +1,52 @@
+{
+  "_note": "⭐ Golden vector — dihasilkan ORACLE JAVA (JCE javax.crypto) dan diverifikasi IDENTIK byte-per-byte dengan PHP OpenSSL. ⭐ Kunci di sini SINTETIS (nilai uji, BUKAN kunci produksi). JANGAN diubah manual; regenerate via tools/verify_parity.sh bila algoritma berubah.",
+  "_algorithm": "initDeriveKey(): DK = hex(AES_CBC_PKCS5(hex(AES_CBC_PKCS5(MK,MC)),WK)[0..15]); IV = 16 byte NOL",
+  "_key_form": "MK/MC/WK = 32 char ASCII hex (hex dari 16 byte masing-masing)",
+  "_base64_note": "Android Base64.DEFAULT = 76 char/line + newline akhir; server harus tolerant whitespace",
+  "vectors": [
+    {
+      "name": "vector-1",
+      "mk": "30313233343536373839414230313233",
+      "mc": "30313233343536373839414230313233",
+      "wk": "30313233343536373839414230313233",
+      "plaintext": "{\"card_number\":\"6281000000000001\",\"amount\":\"50000\"}",
+      "dk": "950c15326797d0a77785c38237fb0f5e",
+      "ciphertext_hex": "70ade49d8eaa986a54922bf2b607cb48d5868b36ded3c9a8568e986d70af46635c5bfdfb8b77fe22eb4e6e97e411014b8827efa4655ae9fd82c0ccb4e5bcfd42",
+      "base64_default": "cK3knY6qmGpUkivytgfLSNWGizbe08moVo6YbXCvRmNcW/37i3f+IutObpfkEQFLiCfvpGVa6f2C\nwMy05bz9Qg==",
+      "base64_plain": "cK3knY6qmGpUkivytgfLSNWGizbe08moVo6YbXCvRmNcW/37i3f+IutObpfkEQFLiCfvpGVa6f2CwMy05bz9Qg=="
+    },
+    {
+      "name": "vector-2",
+      "mk": "00112233445566778899aabbccddeeff",
+      "mc": "ffeeddccbbaa99887766554433221100",
+      "wk": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+      "plaintext": "{\"a\":1,\"b\":\"dua\"}",
+      "dk": "e5fb99505787c22a41f29b1b5c2893e9",
+      "ciphertext_hex": "3e6d0295aa4b05743d1407c85d899e5af6e5d28a8d3e452933b0d68ce3280161",
+      "base64_default": "Pm0ClapLBXQ9FAfIXYmeWvbl0oqNPkUpM7DWjOMoAWE=",
+      "base64_plain": "Pm0ClapLBXQ9FAfIXYmeWvbl0oqNPkUpM7DWjOMoAWE="
+    },
+    {
+      "name": "vector-3",
+      "mk": "00000000000000000000000000000000",
+      "mc": "11111111111111111111111111111111",
+      "wk": "22222222222222222222222222222222",
+      "plaintext": "xin",
+      "dk": "7130a75b38ba4da3bd6773841f3ce348",
+      "ciphertext_hex": "e71375cdfd8f8d68ec22abf068490d81",
+      "base64_default": "5xN1zf2PjWjsIqvwaEkNgQ==",
+      "base64_plain": "5xN1zf2PjWjsIqvwaEkNgQ=="
+    },
+    {
+      "name": "vector-4",
+      "mk": "ffffffffffffffffffffffffffffffff",
+      "mc": "0123456789abcdef0123456789abcdef",
+      "wk": "fedcba9876543210fedcba9876543210",
+      "plaintext": "{\"nested\":{\"x\":[1,2,3]},\"unicode\":\"cafe\"}",
+      "dk": "6009007386e4eb8733cff690e16950d3",
+      "ciphertext_hex": "4457cdcbd7fe00de47a9fbd9e8f64d70a79961d5af699828e07bfde22f8990c081a750fc2f0d56f37816ba8e9d2e091b",
+      "base64_default": "RFfNy9f+AN5HqfvZ6PZNcKeZYdWvaZgo4Hv94i+JkMCBp1D8Lw1W83gWuo6dLgkb",
+      "base64_plain": "RFfNy9f+AN5HqfvZ6PZNcKeZYdWvaZgo4Hv94i+JkMCBp1D8Lw1W83gWuo6dLgkb"
+    }
+  ]
+}
