@@ -21,3 +21,13 @@ yarn-error.log
 /.nova
 /.vscode
 /.zed
+
+# Testing env (dijenerate, jangan di-commit)
+.env.testing
+
+# Database lokal (jangan di-commit)
+/ticketing_test
+/ticketing_test.sqlite
+*.sqlite
+*.sqlite3
+/database/*.sqlite

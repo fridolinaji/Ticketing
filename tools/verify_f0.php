@@ -147,18 +147,50 @@ section('7) KEAMANAN');
 $envPath = __DIR__ . '/../backend/.env';
 $mode = substr(sprintf('%o', fileperms($envPath)), -3);
 check('.env mode 600', $mode === '600', "mode={$mode}");
+// ⭐⭐ Definisi "bocor ke source" = secret ada di file yang TER-TRACK git.
+//   File lokal yang di-gitignore (`.env`, `.env.testing`, `storage/app/private/`)
+//   TIDAK bisa bocor ke repo — jadi tidak boleh dihitung sebagai kebocoran.
+//   Sebaliknya, kalau suatu secret masuk file yang SUDAH ter-track git,
+//   itu baru bocor sungguhan dan harus gagal.
+$tracked = [];
+exec('git -C ' . escapeshellarg(__DIR__ . '/..') . ' ls-files -z 2>/dev/null', $trackedRaw);
+$tracked = array_values(array_filter($trackedRaw, static fn ($f) => $f !== ''));
+
 $leaks = [];
 foreach ([
     'SEED_ADMIN_PASSWORD', 'DB_PASSWORD',
 ] as $key) {
     $val = env($key);
-    if ($val && strlen($val) > 6) {
-        $hits = [];
-        exec('grep -rl --exclude-dir=vendor --exclude-dir=.git --exclude=.env ' . escapeshellarg($val) . ' ' . escapeshellarg(__DIR__ . '/..') . ' 2>/dev/null', $hits);
-        if ($hits) { $leaks[] = "{$key} ditemukan di: " . implode(',', array_map('basename', $hits)); }
+    if (! $val || strlen($val) <= 6) {
+        continue;
+    }
+
+    foreach ($tracked as $rel) {
+        $abs = __DIR__ . '/../' . $rel;
+        if (! is_file($abs)) {
+            continue;
+        }
+        $size = filesize($abs);
+        if ($size === false || $size > 5 * 1024 * 1024) {
+            continue;
+        }
+        $content = (string) file_get_contents($abs);
+        if ($content !== '' && str_contains($content, $val)) {
+            $leaks[] = "{$key} di file ter-track: {$rel}";
+        }
     }
 }
-check('tidak ada secret yang bocor ke source', $leaks === [], implode(' | ', $leaks));
+check('tidak ada secret yang bocor ke source (file ter-track git)', $leaks === [], implode(' | ', $leaks));
+
+// ⭐ File env lokal wajib mode 600 (meski gitignored).
+foreach (['.env', '.env.testing'] as $envFile) {
+    $p = __DIR__ . '/../backend/' . $envFile;
+    if (! file_exists($p)) {
+        continue;
+    }
+    $m = substr(sprintf('%o', fileperms($p)), -3);
+    check("{$envFile} mode 600", $m === '600', "mode={$m}");
+}
 $ignored = trim(shell_exec('cd ' . escapeshellarg(__DIR__ . '/..') . ' && git check-ignore backend/.env 2>/dev/null'));
 check('.env di-ignore git', $ignored !== '', "path={$ignored}");
 

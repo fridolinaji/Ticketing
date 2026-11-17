@@ -40,7 +40,8 @@
                     @foreach ($items as $perm => $label)
                         @if ($user?->role_name === 'SuperAdmin' || $user?->hasPermission($perm))
                             <li>
-                                <a href="#" class="block rounded px-3 py-2 hover:bg-slate-800 text-slate-300">
+                                <a href="{{ $perm === 'master.product' ? route('admin.products.import.page') : '#' }}"
+                                   class="block rounded px-3 py-2 hover:bg-slate-800 text-slate-300">
                                     {{ $label }}
                                 </a>
                             </li>
@@ -89,5 +90,7 @@
         </main>
     </div>
 </div>
+
+@stack('scripts')
 </body>
 </html>
