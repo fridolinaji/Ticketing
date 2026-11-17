@@ -115,13 +115,32 @@ class GateController extends Controller
         $debugResponse = '';
 
         try {
-            $certificate = app(\App\Services\Gate\DebugCertificate::class)->generate();
+            if (! $credential) {
+                // ⭐ Tanpa kredensial device tidak ada shared key ⇒ tidak boleh
+                //   berpura-pura sukses. State tetap PENDING.
+                throw new \RuntimeException('Kredensial device tidak ditemukan untuk key ceremony.');
+            }
+
+            // ⭐ Shared key milik device INI (24 byte). Dibuat saat provisioning,
+            //   disimpan terenkripsi di `device_credentials.device_key_ciphertext`.
+            //   Tidak pernah travels di network.
+            $deviceKey = app(\App\Services\Gate\DeviceKeyService::class)->keyFor($credential);
+
+            $certificate = app(\App\Services\Gate\DebugCertificate::class)->generate($deviceKey);
             $debugResponse = $certificate['debug_response'];
+            // ⭐ IV TIDAK dikirim. Device menghitungnya sendiri dari shared
+            //   key-nya: `SHA-256(key || "ticketing-debug-iv-v1")[0..8]`.
+            //   ⇒ Kontrak wire TETAP PERSIS 5 field seperti device existing.
             $state = 'SUCCESS';
         } catch (\Throwable $e) {
             report($e);
         }
 
+        // ⭐ NAMA FIELD = snake_case, KONSISTEN dengan kontrak existing:
+        //   - `created_at`, `expired_at`, `debug_response`  (test GateApiTest
+        //     mendokumentasikan bentuk ini sebagai kontrak APK)
+        //   - tiket (`inquiry`/`redeem`/`exit`) juga snake_case
+        //   - prepaid (`/api/v1/*`) juga snake_case
         $payload = [
             'created_at'     => $createdAt->format($fmt),
             'expired_at'     => $createdAt->copy()->addHours(24)->format($fmt),

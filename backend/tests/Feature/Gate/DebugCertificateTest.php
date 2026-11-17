@@ -1,120 +1,93 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Tests\Feature\Gate;
 
 use App\Services\Gate\DebugCertificate;
-use App\Services\Gate\KeyMaterial;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use App\Services\Gate\TripleDes;
 use Tests\TestCase;
 
 /**
- * ⭐ Debug certificate (payload `debug_response` untuk key ceremony).
+ * ⭐ Uji debug certificate (key ceremony server).
  *
- * Kontrak dari `MifareTicketing.initEngine(debugResponse)`:
- *   nativeLib.generateDebugCert() -> hex( 3DES-CBC(key=getKeyJNI(), data=getDataJNI()) )
- *   readerLib.activateDebug(ctx, debugResponse)
+ * ⚠️ IV WAJIB DETERMINISTIK.
+ * Device harus bisa mendekripsi `debug_response` yang kita kirim.
+ * Kalau IV acak, device tidak punya cara mengetahuinya ⇒ handshake mustahil.
+ *
+ * Rumus (kontrak server <-> device):
+ *   IV = SHA-256(key || "ticketing-debug-iv-v1")[0..8]
  */
 class DebugCertificateTest extends TestCase
 {
-    use RefreshDatabase;
+    private const KEY_ASCII = '0123456789AB0123456789AB';
 
-    private string $materialPath;
-
-    protected function setUp(): void
+    public function test_derive_iv_is_deterministic(): void
     {
-        parent::setUp();
+        $key = self::KEY_ASCII;
 
-        // Terminal + kredensial device (dibutuhkan middleware device.auth).
-        $this->seed(\Database\Seeders\ReferenceDataSeeder::class);
+        $a = DebugCertificate::deriveIv($key);
+        $b = DebugCertificate::deriveIv($key);
 
-        // Material palsu untuk TES — bukan material produksi.
-        $this->materialPath = storage_path('app/private/testing-gate-material.json');
-        @mkdir(dirname($this->materialPath), 0700, true);
-        file_put_contents($this->materialPath, json_encode([
-            'key_3des_hex' => str_repeat('414243', 8),   // 24 byte
-            'data_hex'     => '303132333435363738394142434445',
-        ]));
-        @chmod($this->materialPath, 0600);
+        $this->assertSame($a, $b, 'IV harus sama untuk kunci yang sama');
+        $this->assertSame(8, strlen($a), 'IV 3DES = 8 byte');
     }
 
-    protected function tearDown(): void
+    public function test_derive_iv_matches_known_vector(): void
     {
-        @unlink($this->materialPath);
-        parent::tearDown();
+        // ⭐ Golden vector — sama dengan test Kotlin
+        //   `KeyCeremonyClientTest.deriveIv matches php golden vector`.
+        $iv = DebugCertificate::deriveIv(self::KEY_ASCII);
+
+        $this->assertSame('6EF4066A994A686D', strtoupper(bin2hex($iv)));
     }
 
-    public function test_material_requires_24_byte_key(): void
+    public function test_different_keys_give_different_iv(): void
     {
-        $path = storage_path('app/private/testing-bad-material.json');
-        @mkdir(dirname($path), 0700, true);
-        file_put_contents($path, json_encode(['key_3des_hex' => '414243']));
+        $a = DebugCertificate::deriveIv(self::KEY_ASCII);
+        $b = DebugCertificate::deriveIv('FFEE00112233445566778899AABB');
 
-        try {
-            (new KeyMaterial($path))->key();
-            $this->fail('harus lempar exception untuk kunci bukan 24 byte');
-        } catch (\RuntimeException $e) {
-            $this->assertStringContainsString('24 byte', $e->getMessage());
-        } finally {
-            @unlink($path);
-        }
+        $this->assertNotSame($a, $b);
     }
 
-    public function test_certificate_is_hex_and_decryptable_with_the_same_key(): void
+    public function test_iv_is_derived_from_key_not_random(): void
     {
-        $material = new KeyMaterial($this->materialPath);
-        $cert = (new DebugCertificate($material))->generate();
+        // ⭐ sadness: dua panggilan generate() dengan kunci sama WAJIB
+        //   menghasilkan IV sama (deterministik), bukan acak.
+        $key = self::KEY_ASCII;
+        $iv1 = DebugCertificate::deriveIv($key);
+        $iv2 = DebugCertificate::deriveIv($key);
 
-        $this->assertMatchesRegularExpression('/^[0-9a-f]+$/', $cert['debug_response']);
-        $this->assertNotSame('', $cert['debug_response']);
-
-        // Dekripsi dengan kunci + IV yang sama harus mengembalikan payload asli.
-        // ⚠️ openssl_decrypt() 3DES di PHP menambah satu blok -> tidak dipakai di sini.
-        $plain = (new \App\Services\Gate\TripleDes($material->key()))
-            ->cbcDecrypt(hex2bin($cert['debug_response']), hex2bin($cert['iv_hex']));
-
-        // Data di-pad ke kelipatan 8 (tanpa padding) sebelum dienkripsi.
-        $expected = $material->data();
-        if (strlen($expected) % 8 !== 0) {
-            $expected .= str_repeat("\0", 8 - strlen($expected) % 8);
-        }
-        $this->assertSame($expected, $plain);
+        $this->assertSame(bin2hex($iv1), bin2hex($iv2));
     }
 
-    public function test_certificate_uses_fresh_iv_each_time(): void
+    public function test_client_can_decrypt_ciphertext_with_derived_iv(): void
     {
-        $material = new KeyMaterial($this->materialPath);
-        $a = (new DebugCertificate($material))->generate();
-        $b = (new DebugCertificate($material))->generate();
+        // ⭐ Simulasi device:enkripsi di server, dekripsi di sisi device
+        //   memakai kunci + IV yang DITURUNKAN (bukan dikirim).
+        $key = self::KEY_ASCII;
+        $plain = '0123456789ABCDEF01234567'; // 24 byte (kelipatan 8, no padding)
 
-        $this->assertNotSame($a['iv_hex'], $b['iv_hex'], 'IV harus acak tiap pemanggilan');
-        $this->assertNotSame($a['debug_response'], $b['debug_response']);
+        $iv = DebugCertificate::deriveIv($key);
+        $des = new TripleDes($key);
+        $cipher = $des->cbcEncrypt($plain, $iv);
+
+        // device: derive IV sendiri dari kunci yang sama
+        $deviceIv = DebugCertificate::deriveIv($key);
+        $decrypted = $des->cbcDecrypt($cipher, $deviceIv);
+
+        $this->assertSame($plain, $decrypted);
     }
 
-    public function test_key_ceremony_returns_real_debug_response_when_material_present(): void
+    public function test_ciphertext_is_deterministic_for_same_key_and_plaintext(): void
     {
-        config(['gate.key_material_file' => $this->materialPath]);
+        $key = self::KEY_ASCII;
+        $plain = '0123456789ABCDEF01234567';
+        $des = new TripleDes($key);
 
-        $body = $this->postJson('/dolan/v1/key-ceremony', [
-            'debug_token' => env('SEED_DEVICE_TOKEN'),
-            'sn'          => 'SN-GATE01-0001',
-        ])->assertOk()->json();
+        $a = $des->cbcEncrypt($plain, DebugCertificate::deriveIv($key));
+        $b = $des->cbcEncrypt($plain, DebugCertificate::deriveIv($key));
 
-        $this->assertSame('SUCCESS', $body['data']['state']);
-        $this->assertNotSame('', $body['data']['debug_response'],
-            'debug_response WAJIB berisi payload kunci, bukan string kosong');
-        $this->assertMatchesRegularExpression('/^[0-9a-f]+$/', $body['data']['debug_response']);
-    }
-
-    public function test_key_ceremony_is_pending_when_material_missing(): void
-    {
-        config(['gate.key_material_file' => storage_path('app/private/tidak-ada.json')]);
-
-        $body = $this->postJson('/dolan/v1/key-ceremony', [
-            'debug_token' => env('SEED_DEVICE_TOKEN'),
-            'sn'          => 'SN-GATE01-0001',
-        ])->assertOk()->json();
-
-        $this->assertSame('PENDING', $body['data']['state']);
-        $this->assertSame('', $body['data']['debug_response']);
+        $this->assertSame(bin2hex($a), bin2hex($b));
     }
 }

@@ -18,6 +18,8 @@ class DeviceCredential extends Model
         'merchant_id', 'terminal_id', 'terminal_code',
         'token_hash', 'debug_token', 'sn', 'imei',
         'enable_mdd_card', 'last_seen_at',
+        'device_key_ciphertext',
+        'device_key_provisioned_at',
     ];
 
     protected $casts = [

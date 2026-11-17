@@ -1,6 +1,7 @@
 package id.mdd.ticketing.shared.gate
 
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.json.JsonNames
 import kotlinx.serialization.Serializable
 
 /**
@@ -89,11 +90,29 @@ data class GateSyncData(
     @SerialName("enable_mdd_card") val enableMddCard: Int = 0,
 )
 
+/**
+ * ⭐ Key ceremony.
+ *
+ * ⚠️ Nama field **camelCase** (`createdAt`, `debugResponse`, `expiredAt`)
+ *   mengikuti model wire `KeyCeremonyData` di APK existing — kontrak existing
+ *   tidak boleh dipecah.
+ *   `debugIv` = tambahan baru: device butuh IV agar bisa mendekripsi
+ *   `debugResponse`.
+ */
 @Serializable
 data class KeyCeremonyData(
-    @SerialName("createdAt") val createdAt: String = "",
-    @SerialName("debugResponse") val debugResponse: String = "",
-    @SerialName("expiredAt") val expiredAt: String = "",
+    @SerialName("created_at")
+    @JsonNames("createdAt")
+    val createdAt: String = "",
+
+    @SerialName("debug_response")
+    @JsonNames("debugResponse")
+    val debugResponse: String = "",
+
+    @SerialName("expired_at")
+    @JsonNames("expiredAt")
+    val expiredAt: String = "",
+
     @SerialName("imei") val imei: String = "",
     @SerialName("state") val state: String = "",
 )

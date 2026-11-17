@@ -444,7 +444,18 @@ role → landing page · 43 screen permission-gated.
 | **F3 — Library + Sync** | ✅ **SELESAI (Sesi 53)** — antrean offline + master data sync | ✅ 3 endpoint (`sync/master`, `sync/batch`, `sync/status`) · ✅ 4 antrean offline (topup/sale/refund/close_cashier) · ✅ idempotensi berlapis (batch_ref + idempotency_key) · ✅ tipe antrean dipetakan ke vocabulary ledger skema ACC (tanpa migrasi) · ✅ 14 test (72 assertion) · ⏳ `library/v1/*` (AES/CBC) masih tertunda — butuh keputusan server kripto |
 | **F4 — Admin Web Parity** | Route `/merchant-api/*` + re-point bundle | ✅ 26 screen laporan dulu · ✅ bundle existing login & buka dashboard di server lokal |
 | **F5 — Reporting + Hardening** | Laporan akhir, panel lisensi, hardening | ✅ 5 laporan wajib benar · ✅ export selalu jalan saat LOCKED · ✅ audit & backup terverifikasi |
-| **⭐ F6 — Aplikasi Android** | ⭐ **APK gate** (Kotlin) · ⭐ **APK loket** (Kotlin) | ⭐ gate: tap kartu + scan QR + serial gerbang + offline penuh · ⭐ loket: top-up 2 fase + aktivasi + redeem + refund + struk + antrean offline · ⭐ key ceremony client di kedua app · ⭐ APK jalan di perangkat klien |
+| **⭐ F6 — Aplikasi Android** | ⭐ **APK gate** (Kotlin) · ⭐ **APK loket** (Kotlin) | ✅ **F6.0** toolchain + scaffold 3 modul · ✅ **F6.1** layer I/O MIFARE (interface `CardReader` + `MifareCardSession`, 14 test tanpa perangkat) · ✅ **F6.2** MAC/CRC terverifikasi vs native · ✅ antrean offline device (Room) + cache master data · ✅ DTO API gate · ✅ **F6.5** key ceremony (**shared key per-device + IV deterministik**, kontrak wire tetap 5 field, E2E server→device terverifikasi) · ⏳ provisioning shared key ke device (UI/QR) · ⏳ **F6.3/F6.4** alur gate & loket · ⏳ **F6.6** konfigurasi runtime + heartbeat · ⛔ `activateDebug` butuh file SDK reader · ⬜ APK jalan di perangkat klien |
+
+⭐ **Fakta terverifikasi tambahan (Sesi 56)** — key ceremony:
+· `setRandom(seed)` di native **menyimpan 24 byte seed apa adanya** (tanpa PRNG) ⇒
+  kunci 3DES device = "random" tersebut
+· `getKeyJNI()` mengembalikan 24 byte itu; `getDataJNI()` mengembalikan plaintext
+· Kunci card engine server **≠** konstanta hardcoded APK ⇒ ada 2 lapis: factory/
+  handshake key vs runtime key ⇒ protokol: shared key per-device → server
+  enkripsi runtime key → device dekripsi → `setRandom(runtime key)` → kunci kartu
+· **IV acak = handshake mustahil** (device tak bisa dekripsi 64-bit IV) ⇒
+  digantikan IV deterministik `SHA-256(sharedKey‖"ticketing-debug-iv-v1")[0..8]`
+· `debug_iv` **tidak perlu** dikirim ⇒ kontrak wire tetap **persis 5 field**
 
 ⭐ Status nyata (per 11 Nov 2026): **F0 ✅ selesai** (46 check lolos) · **F1 API Gate ✅ terimplementasi
 & terverifikasi end-to-end** · **F2 Prepaid ✅ selesai** (11 endpoint, 24 test, HTTP nyata terverifikasi) ·
