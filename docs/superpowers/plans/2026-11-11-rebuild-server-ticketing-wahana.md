@@ -112,7 +112,7 @@ Envelope: `{response:{code,message},data:{}}` · Error 600/601/602.
 
 | # | Task | Status | Verifikasi |
 |:-:|:-----|:-------|:-----------|
-| **F2** | ⭐ **API prepaid/loket — 11 endpoint** | ✅ | **Sesi 49** — `PrepaidController` · top-up 2 fase · idempotensi confirm/deduct/refund · saldo atomik · 24 test (184 assertion) + HTTP nyata ✅ |
+| **F2** | ⭐ **API prepaid/loket — 11 endpoint** | ✅ | **Sesi 49** — `PrepaidController` · top-up 2 fase · idempotensi confirm/deduct/refund · saldo atomik · 24 test (184 assertion) + HTTP nyata ✅ · ⭐ **Sesi 57** fix kontrak `topup-inquiry` (`bid` ≠ `mid`, dari DEX) + fallback merchant dibatasi (merchant tak dikenal ⇒ error, bukan diam-diam pakai merchant lain) + 2 regression test → **26 test (190 assertion)** |
 | **F3** | ✅ **SELESAI (Sesi 53)** — antrean offline + master data sync | ✅ `sync/master` + `sync/batch` + `sync/status` · ✅ 4 tipe antrean · ✅ idempotensi berlapis · ✅ tipe antrean → vocabulary ledger ACC · ✅ 14 test (72 assertion) · ⏳ `library/v1/*` (AES/CBC) tertunda |
 | **F4** | Admin panel: 26 screen laporan & akuntansi + master data + import 39 produk | ⬜ | Butuh keputusan Aji: laporan dulu atau multi-outlet/bagi hasil |
 | **F5** | Panel operasional lisensi (penerbitan, aktivasi device, event) | ⬜ | Butuh model lisensi final |
@@ -127,12 +127,12 @@ Previously Opsi A (APK existing dipakai) → sekarang **Opsi B** (client baru).
 | F6.1 | ⭐ **Layer I/O MIFARE** (authenticate/read/write sector 12/13/14) | ✅ **SELESAI (Sesi 55)** | ⭐ **Keputusan Aji Sesi 54 → Opsi C (campuran)**: hardware reader tidak diganti. `CardReader` interface (kita) + `MifareCardSession` (kita) + 1 modul `card-reader-vendor` (satu-satunya terikat vendor). ✅ **14 test** (`MifareCardSessionTest` + `FakeCardReader`) — **tanpa perangkat** |
 | F6.2 | ⭐ **Algoritma MAC/CRC value block** — reimplementasi | ✅ | **Sesi 48 (PHP)** + **Sesi 50 (Kotlin)** — CRC-32 zlib, seed=counter, 4 byte LE `vb[12..15]`, 12 byte tercakup · oracle native `0xBB99FF8A` |
 | F6.2b | ⭐ **Arsitektur kunci & key ceremony** | ✅ **SELESAI (Sesi 56)** | ⭐ RE `libnative-lib.so`: `setRandom` menyimpan 24 byte seed apa adanya (tanpa PRNG) ⇒ **itu kuncinya**; `getKeyJNI`/`getDataJNI` terpetakan. ⭐ **shared key PER-DEVICE** (tidak pernah travels, tidak plaintext di DB) + **IV deterministik** `SHA-256(key‖label)[0..8]` ⇒ kontrak wire **tetap 5 field**. E2E server→wire→device dekripsi→runtime key ✅ |
-| F6.5 | ⭐ **Provisioning shared key ke device** (UI/QR + import hex) | ⬜ | Device baru belum bisa key ceremony sungguhan tanpa provisioning |
-| F6.6 | ⭐ Rotasi key ceremony | ⬜ | TODO produksi |
-| F6.3 | ⭐ **APK gate** — tap kartu · scan QR (inquiry/redeem/exit) · serial gerbang 9600 · mode IN/OUT · offline penuh | ⬜ | contract wire gate |
-| F6.4 | ⭐ **APK loket** — top-up 2 fase · aktivasi · redeem · refund · struk · antrean offline | ⬜ | contract wire loket |
-| F6.5 | ⭐ **Key ceremony client** di kedua app (`initDeriveKey` → `/key-ceremony` → triple runtime) | 🟡 | triple = buffer respons server (D21) → **bisa diimplementasikan penuh** |
-| F6.6 | ⭐ Konfigurasi runtime (tanpa host hardcoded) + heartbeat device | ⬜ | `TERMINAL_ID`, `URL_SYNC`, `SPV_PASSWORD`, `GATE_INTERFACE_*`, MIFARE MID/TID |
+| F6.3 | ⭐ **APK gate** — scan QR (inquiry/redeem/exit) + alur gerbang | 🟡 **Sesi 57** | ✅ state machine `GateFlow` murni (7 test) · ✅ repository + ViewModel + UI Compose · ✅ QR scanner CameraX + ML Kit **bundled** (offline) · ✅ config runtime via DataStore + layar provisioning. ⬜ tap kartu di gerbang · ⬜ serial gerbang 9600 · ⬜ mode IN/OUT · ⬜ integrasi reader NFC |
+| F6.4 | ⭐ **APK loket** — top-up 2 fase · potong · refund | 🟡 **Sesi 57** | ✅ state machine `LoketFlow` (7 test) — ⭐ **inquiry ≠ kredit** dijaga eksplisit · ✅ repository + ViewModel + UI Compose · ✅ nominal dari server (bukan hardcode). ⬜ aktivasi kartu · ⬜ redeem · ⬜ struk · ⬜ integrasi reader NFC |
+| F6.5 | ⭐ **Key ceremony client** di kedua app | ✅ **SELESAI (Sesi 56)** | shared key per-device + IV deterministik · kontrak wire tetap 5 field · E2E server→wire→device dekripsi→runtime key ✅ (PHP + Kotlin) |
+| F6.6 | ⭐ **Provisioning shared key ke device** (UI/QR + import hex) | 🟡 | Layar provisioning device SUDAH ada (`DeviceSetupScreen`, field `sharedKeyHex`) — ⬜ alur issuance key dari server ke device belum ada |
+| F6.7 | ⭐ Rotasi key ceremony | ⬜ | TODO produksi |
+| F6.8 | ⭐ Konfigurasi runtime (tanpa host hardcoded) + heartbeat device | 🟡 | ✅ config runtime via DataStore (baseUrl/mid/tid/token/sn/sharedKey/deviceId) — ⬜ heartbeat & serial gerbang 9600 belum |
 
 ---
 

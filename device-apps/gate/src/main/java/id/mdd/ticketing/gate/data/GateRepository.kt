@@ -1,0 +1,61 @@
+package id.mdd.ticketing.gate.data
+
+import id.mdd.ticketing.shared.gate.GateApi
+import id.mdd.ticketing.shared.gate.GateCode
+import id.mdd.ticketing.shared.gate.TicketRequest
+import id.mdd.ticketing.shared.gate.TicketData
+
+/**
+ * ⭐ Hasil pemanggilan API gerbang.
+ */
+sealed interface GateResult<out T> {
+    data class Success<T>(val data: T) : GateResult<T>
+    data class Failure(val code: Int, val message: String) : GateResult<Nothing>
+}
+
+/**
+ * ⭐ Repository gerbang — membungkus [GateApi] jadi hasil domain.
+ *
+ * ⭐ Semua error bisnis (601 expired, 602 used, 404 not found) DATANG dari
+ * server sebagai HTTP 200 + `response.code`; kegagalan jaringan/exception
+ * dikembalikan sebagai kode 600.
+ */
+class GateRepository(private val api: GateApi) {
+
+    /** Validasi tiket (WAJIB sebelum redeem). */
+    suspend fun inquiry(ticketNo: String, terminal: String): GateResult<TicketData> =
+        call { api.inquiry(TicketRequest(ticketNo = ticketNo, terminal = terminal)) }
+
+    /** Tukar tiket jadi akses. */
+    suspend fun redeem(ticketNo: String, terminal: String): GateResult<TicketData> =
+        call { api.redeem(TicketRequest(ticketNo = ticketNo, terminal = terminal)) }
+
+    /** Catat keluar gerbang. */
+    suspend fun exit(ticketNo: String, terminal: String): GateResult<TicketData> =
+        call { api.exit(TicketRequest(ticketNo = ticketNo, terminal = terminal)) }
+
+    private suspend fun <T> call(
+        block: suspend () -> id.mdd.ticketing.shared.api.ApiEnvelope<T>,
+    ): GateResult<T> {
+        val envelope = try {
+            block()
+        } catch (e: Exception) {
+            return GateResult.Failure(
+                GateCode.GENERAL_ERROR,
+                "Tidak bisa menghubungi server: " + (e.message ?: e::class.java.simpleName),
+            )
+        }
+
+        val code = envelope.response?.code ?: GateCode.GENERAL_ERROR
+        val message = envelope.response?.message.orEmpty()
+
+        if (code != GateCode.OK) {
+            return GateResult.Failure(code, message)
+        }
+
+        val data = envelope.data
+            ?: return GateResult.Failure(GateCode.GENERAL_ERROR, "Respons server tidak memuat data")
+
+        return GateResult.Success(data)
+    }
+}

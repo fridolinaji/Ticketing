@@ -444,7 +444,21 @@ role → landing page · 43 screen permission-gated.
 | **F3 — Library + Sync** | ✅ **SELESAI (Sesi 53)** — antrean offline + master data sync | ✅ 3 endpoint (`sync/master`, `sync/batch`, `sync/status`) · ✅ 4 antrean offline (topup/sale/refund/close_cashier) · ✅ idempotensi berlapis (batch_ref + idempotency_key) · ✅ tipe antrean dipetakan ke vocabulary ledger skema ACC (tanpa migrasi) · ✅ 14 test (72 assertion) · ⏳ `library/v1/*` (AES/CBC) masih tertunda — butuh keputusan server kripto |
 | **F4 — Admin Web Parity** | Route `/merchant-api/*` + re-point bundle | ✅ 26 screen laporan dulu · ✅ bundle existing login & buka dashboard di server lokal |
 | **F5 — Reporting + Hardening** | Laporan akhir, panel lisensi, hardening | ✅ 5 laporan wajib benar · ✅ export selalu jalan saat LOCKED · ✅ audit & backup terverifikasi |
-| **⭐ F6 — Aplikasi Android** | ⭐ **APK gate** (Kotlin) · ⭐ **APK loket** (Kotlin) | ✅ **F6.0** toolchain + scaffold 3 modul · ✅ **F6.1** layer I/O MIFARE (interface `CardReader` + `MifareCardSession`, 14 test tanpa perangkat) · ✅ **F6.2** MAC/CRC terverifikasi vs native · ✅ antrean offline device (Room) + cache master data · ✅ DTO API gate · ✅ **F6.5** key ceremony (**shared key per-device + IV deterministik**, kontrak wire tetap 5 field, E2E server→device terverifikasi) · ⏳ provisioning shared key ke device (UI/QR) · ⏳ **F6.3/F6.4** alur gate & loket · ⏳ **F6.6** konfigurasi runtime + heartbeat · ⛔ `activateDebug` butuh file SDK reader · ⬜ APK jalan di perangkat klien |
+| **⭐ F6 — Aplikasi Android** | ⭐ **APK gate** (Kotlin) · ⭐ **APK loket** (Kotlin) | ✅ **F6.0** toolchain + scaffold 3 modul · ✅ **F6.1** layer I/O MIFARE (interface `CardReader` + `MifareCardSession`, 14 test tanpa perangkat) · ✅ **F6.2** MAC/CRC terverifikasi vs native · ✅ antrean offline device (Room) + cache master data · ✅ DTO API gate · ✅ **F6.5** key ceremony (**shared key per-device + IV deterministik**, kontrak wire tetap 5 field, E2E server→device terverifikasi) · ✅ **F6.3** alur APK gate (state machine + QR scanner offline + protokol gerbang 9600 baud) · ✅ **F6.4** alur APK loket (state machine top-up 2 fase + potong + refund) · ✅ konfigurasi runtime device (DataStore) + layar provisioning · ⏳ issuance shared key ke device · ⏳ tap kartu di gerbang · ⏳ heartbeat & mode IN/OUT · ⛔ `activateDebug` + integrasi reader NFC butuh file SDK reader · ⬜ APK jalan di perangkat klien |
+
+⭐ **Fakta terverifikasi tambahan (Sesi 57)** — alur APK:
+· **Dua kosakata kode berbeda**: gate `/dolan/v1/*` sukses = **200**;
+  prepaid/loket `/api/v1/*` sukses = **0** (`NO_ERROR`). Envelope mirip,
+  kode sukses berbeda — **tidak boleh dicampur**
+· **Protokol gerbang hardware** (dari audit device existing): 9600 baud,
+  4 channel; buka `*OUT{n}ON#` -> `OUTPUT ON OK`; tutup `*OUT{n}OFF#` ->
+  `OUTPUT OFF OK`; trigger `*TRIG{n}#`
+· **Top-up dua fase** dijaga di kode (bukan UI saja): `LoketFlow.inquiryCreditsBalance`
+  adalah satu sumber kebenaran ⇒ inquiry tidak boleh mengubah saldo
+· **QR scan offline**: ML Kit **bundled** (bukan Play Services) ⇒ tetap jalan
+  di tablet tanpa internet
+· Kontrak **tidak pernah dipecah**: key ceremony tetap 5 field, gate &
+  prepaid tetap pakai nama field yang sudah diverifikasi
 
 ⭐ **Fakta terverifikasi tambahan (Sesi 56)** — key ceremony:
 · `setRandom(seed)` di native **menyimpan 24 byte seed apa adanya** (tanpa PRNG) ⇒

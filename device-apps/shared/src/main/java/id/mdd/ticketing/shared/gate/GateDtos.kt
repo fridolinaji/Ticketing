@@ -93,11 +93,16 @@ data class GateSyncData(
 /**
  * ⭐ Key ceremony.
  *
- * ⚠️ Nama field **camelCase** (`createdAt`, `debugResponse`, `expiredAt`)
- *   mengikuti model wire `KeyCeremonyData` di APK existing — kontrak existing
- *   tidak boleh dipecah.
- *   `debugIv` = tambahan baru: device butuh IV agar bisa mendekripsi
- *   `debugResponse`.
+ * ⚠️ Nama field **snake_case** (`created_at`, `debug_response`, `expired_at`)
+ *   — konsisten dengan endpoint lain (tiket, prepaid) dan dikunci test
+ *   `GateApiTest` + `KeyCeremonyE2ETest`.
+ *
+ * ⭐ `debug_iv` SENGAJA TIDAK ADA di kontrak: IV diturunkan device sendiri
+ *   dari shared key-nya (`SHA-256(key || "ticketing-debug-iv-v1")[0..8]`) ⇒
+ *   kontrak wire tetap PERSIS 5 field.
+ *
+ * `@JsonNames` dipakai sebagai alias camelCase supaya device lama/alat
+ * diagnosa yang mengirim camelCase tetap terbaca.
  */
 @Serializable
 data class KeyCeremonyData(

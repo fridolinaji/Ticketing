@@ -5,26 +5,92 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import id.mdd.ticketing.shared.card.ValueBlockCrc
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.compose.viewModel
+import id.mdd.ticketing.loket.data.LoketRepository
+import id.mdd.ticketing.loket.ui.LoketScreen
+import id.mdd.ticketing.loket.ui.LoketViewModel
+import id.mdd.ticketing.shared.api.PrepaidApi
+import id.mdd.ticketing.shared.device.DeviceConfig
+import id.mdd.ticketing.shared.device.DeviceSettings
+import id.mdd.ticketing.shared.device.DeviceSetupScreen
+import id.mdd.ticketing.shared.network.ApiClientFactory
+import kotlinx.coroutines.launch
 
 /**
  * ⭐ Loket
  *
- * ⭐ APK Loket — top-up 2 fase, redeem, refund
+ * ⭐ APK Loket — kasir top up / potong / refund kartu.
  *
- * Status: scaffold F6.0 — modul shared (engine kartu) sudah berisi
- * implementasi CRC-32/MAC yang terverifikasi byte-per-byte vs native vendor.
+ * Flow: baca kartu -> pilih nominal -> inquiry (approval code) -> CONFIRM.
  */
 class MainActivity : ComponentActivity() {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        val config = DeviceConfig(applicationContext)
+
         setContent {
             MaterialTheme {
                 Surface {
-                    Text("Loket — engine kartu siap (MAC terverifikasi native)")
+                    val settings by config.settings.collectAsState(initial = DeviceSettings())
+
+                    if (!settings.isConfigured) {
+                        val scope = rememberCoroutineScope()
+                        DeviceSetupScreen(
+                            initial = settings,
+                            onSave = { new -> scope.launch { config.save(new) } },
+                        )
+                    } else {
+                        val factory = remember(settings) { LoketViewModelFactory(settings) }
+                        val vm: LoketViewModel = viewModel(factory = factory)
+
+                        val state by vm.state.collectAsState()
+
+                        LoketScreen(
+                            state = state,
+                            cardNumber = vm.cardNumber,
+                            onCardChanged = { vm.onCardRead(it) },
+                            onModeChanged = { },
+                            onTopup = { amount -> vm.startTopup(amount, reffNo = "") },
+                            onConfirm = { vm.confirmTopup() },
+                            onDeduct = { amount -> vm.deduct(amount, reffNo = "") },
+                            onRefund = { amount -> vm.refund(amount, reffNo = "") },
+                            onReset = { vm.reset() },
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+/**
+ * ⭐ Factory ViewModel loket.
+ */
+private class LoketViewModelFactory(
+    private val settings: DeviceSettings,
+) : ViewModelProvider.Factory {
+
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        val client = ApiClientFactory.okHttp(
+            tokenProvider = { settings.deviceToken },
+            debug = BuildConfig.DEBUG,
+        )
+        val retrofit = ApiClientFactory.retrofit(settings.baseUrl, client)
+        val api = retrofit.create(PrepaidApi::class.java)
+
+        return LoketViewModel(
+            repository = LoketRepository(api),
+            mid = settings.mid,
+            tid = settings.tid,
+        ) as T
     }
 }

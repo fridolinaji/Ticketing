@@ -140,3 +140,25 @@ native saat CRC value block gagal.
 ⭐ **Regresi yang tertangkap:** `deduct` sempat membaca `reffNo` (camelCase) →
 `reff_no` kosong di respons **dan** idempotensi deduct mati. Test
 `test_wire_snake_case_only_is_fully_honoured` sekarang mengunci wire snake_case murni.
+
+### Field identitas merchant — `bid` vs `mid` (WAJIB DIBACA)
+
+⭐⭐ **Tidak semua endpoint prepaid memakai nama field yang sama untuk
+merchant.** Ini berasal dari model wire APK existing (hasil DEX), dan
+sudah causing bug nyata.
+
+| Endpoint | Field merchant di APK existing | Alias backend |
+|:--|:--|:--|
+| `POST /api/v1/topup-amount-list` | `mid` | `mid` |
+| ⭐ `POST /api/v1/topup-inquiry` | **`bid`** | ✅ `bid` **dan** `mid` |
+| `POST /api/v1/topup-confirm` | — (cukup `approval_code`) | — |
+| `POST /api/v1/deduct` | `mid` (+ `bid`) | `mid` / `bid` |
+| `POST /api/v1/refund` | `mid` (+ `bid`) | `mid` / `bid` |
+| `POST /api/v1/card-validation` | — (cukup nomor kartu) | — |
+| `POST /api/v1/block-list` | `mid` | `mid` |
+
+⭐ **Response `refund` hanya berisi `amounts`** (list nilai yang
+dikembalikan) — **TIDAK** ada `last_balance` maupun `reff_no`.
+Endpoint `deduct` **baru** mengembalikan `card_number`, `deduct_amount`,
+`last_balance`, `prev_balance`, `reff_no`.
+

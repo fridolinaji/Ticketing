@@ -27,9 +27,18 @@ class PrepaidContext
     {
         $payload = $request->all();
 
-        $mid   = $payload['mid'] ?? null;
+        // ⭐⭐ `bid` = alias `mid`.
+        //    Kontrak device existing (dari DEX): `topup-inquiry` mengirim
+        //    `bid`, sedangkan endpoint lain mengirim `mid`. Keduanya harus
+        //    diterima — kalau hanya `mid`, top-up dari device existing
+        //    TIDAK akan menemukan merchant.
+        $mid   = $payload['mid'] ?? $payload['bid'] ?? null;
         $tid   = $payload['tid'] ?? null;
         $outId = $payload['outlet_id'] ?? $payload['outletId'] ?? null;
+
+        // ⭐ Identitas merchant ADRATAS di payload? Kalau YA, merchant WAJIB
+        //   ditemukan — JANGAN diam-diam jatuh ke merchant lain.
+        $merchantRequested = is_string($mid) ? trim($mid) !== '' : (is_numeric($mid) && (int) $mid > 0);
 
         $merchant = null;
         if (is_string($mid) && $mid !== '') {
@@ -38,12 +47,20 @@ class PrepaidContext
         if (! $merchant && is_numeric($mid)) {
             $merchant = Merchant::query()->find($mid);
         }
-        if (! $merchant) {
+
+        if (! $merchant && ! $merchantRequested) {
+            // Tidak ada identitas merchant di payload (mis. hanya test/CLI)
+            // -> pakai merchant default. ⭐ HANYA untuk kasus ini.
             $merchant = Merchant::query()->orderBy('id')->first();
         }
 
         if (! $merchant) {
-            throw new PrepaidBusinessException(TicketingCode::ERROR_HOST_VALIDATION_FAILED, 'Merchant not configured');
+            // ⭐ Merchant yang diminta ada di payload tapi TIDAK ditemukan
+            //   -> error JELAS, jangan fallback ke merchant lain.
+            throw new PrepaidBusinessException(
+                TicketingCode::ERROR_HOST_VALIDATION_FAILED,
+                'Merchant tidak ditemukan: ' . (is_scalar($mid) ? (string) $mid : '-')
+            );
         }
 
         $terminal = null;

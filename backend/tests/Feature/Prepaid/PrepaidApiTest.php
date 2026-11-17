@@ -536,4 +536,61 @@ class PrepaidApiTest extends TestCase
             ['prev_balance' => 0, 'last_balance' => $amount, 'diff' => $amount, 'updated_at' => now()]
         );
     }
+
+    /**
+     * ⭐⭐ REGRESSION — device existing mengirim `bid` (bukan `mid`) untuk
+     * `topup-inquiry` (kontrak dari DEX). Backend WAJIB menerimanya.
+     *
+     * Tanpa fix ini: merchant tidak ketemu -> top-up dari device existing
+     * tidak bisa jalan.
+     */
+    public function test_topup_inquiry_accepts_bid_as_merchant_alias(): void
+    {
+        $response = $this->postJson('/api/v1/topup-inquiry', [
+            'amount'      => '50000',
+            'bid'         => 'ECOPARK',
+            'card_number' => '6281000000000001',
+            'tid'         => 'TERM-01',
+            'username'    => 'kasir01',
+        ]);
+
+        $response->assertOk();
+        $body = $response->json();
+
+        $this->assertSame(
+            0,
+            $body['response']['code'],
+            'topup-inquiry dengan `bid` harus berhasil: ' . json_encode($body['response'])
+        );
+        $this->assertNotSame('', $body['data']['approval_code'] ?? '');
+    }
+
+    /**
+     * ⭐⭐ REGRESSION — merchant yang TIDAK ada di payload tidak boleh
+     * diam-diam jatuh ke merchant lain (device kasir merchant A bisa
+     *=top-up ke merchant B).
+     */
+    public function test_unknown_merchant_is_rejected_instead_of_silent_fallback(): void
+    {
+        $response = $this->postJson('/api/v1/topup-inquiry', [
+            'amount'      => '50000',
+            'mid'         => 'MERCHANT-YANG-TIDAK-ADA',
+            'card_number' => '6281000000000001',
+            'tid'         => 'TERM-01',
+        ]);
+
+        $response->assertOk();
+        $body = $response->json();
+
+        $this->assertNotSame(
+            0,
+            $body['response']['code'],
+            'merchant tak dikenal harus DITOLAK, bukan fallback diam-diam'
+        );
+        $this->assertStringContainsString(
+            'Merchant tidak ditemukan',
+            (string) ($body['response']['message'] ?? ''),
+        );
+    }
+
 }
