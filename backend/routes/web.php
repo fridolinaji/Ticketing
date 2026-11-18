@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\ReportPageController;
 use App\Http\Controllers\Admin\SettingsController;
 use App\Http\Controllers\Api\Master\ProductImportController;
 use App\Http\Controllers\Auth\AuthController;
@@ -24,6 +25,13 @@ Route::middleware('auth')->group(function () {
         Route::get('/admin/settings', [SettingsController::class, 'index'])->name('admin.settings');
         Route::post('/admin/settings', [SettingsController::class, 'update'])->name('admin.settings.update');
     });
+
+    // ⭐ F4.7 — Halaman laporan generik (22 halaman dari 1 template).
+    // Permission per laporan diperiksa SERVER-SIDE di ReportPageController.
+    Route::get('/admin/reports/{slug}', [ReportPageController::class, 'show'])
+        ->middleware('license')
+        ->where('slug', '[a-z0-9\-]+')
+        ->name('admin.reports.show');
 
     // ⭐ F4.1 — import katalog produk (master wahana/produk)
     Route::middleware(['license', 'permission:master.product'])->group(function () {

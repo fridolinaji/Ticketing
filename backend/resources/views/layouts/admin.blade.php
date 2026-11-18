@@ -25,8 +25,6 @@
                 </li>
                 @php
                     $menu = [
-                        'Laporan' => ['report.revenue' => 'Pendapatan', 'report.transaction' => 'Transaksi',
-                                      'report.floating' => 'Floating', 'report.card' => 'Kartu'],
                         'Master Data' => ['master.product' => 'Produk', 'master.sector' => 'Wahana',
                                           'master.terminal' => 'Terminal', 'master.gate' => 'Gate'],
                         'Transaksi' => ['transaction.topup' => 'Top-up', 'transaction.refund' => 'Refund'],
@@ -34,7 +32,28 @@
                                      'settings.view' => 'Pengaturan'],
                     ];
                     $user = auth()->user();
+
+                    // ⭐ F4.7 — daftar halaman laporan, dikelompokkan & difilter permission.
+                    $reports = \App\Support\Report\ReportRegistry::visibleTo($user);
+                    $reportGroups = \App\Support\Report\ReportRegistry::groups();
                 @endphp
+
+                {{-- ⭐ F4.7 — Laporan (dibangun dari registry, permission = fail-closed) --}}
+                @foreach ($reportGroups as $group)
+                    @php $items = collect($reports)->where('group', $group); @endphp
+                    @if ($items->isNotEmpty())
+                        <li class="mt-4 px-3 text-xs uppercase tracking-wider text-slate-500">{{ $group }}</li>
+                        @foreach ($items as $slug => $report)
+                            <li>
+                                <a href="{{ route('admin.reports.show', $slug) }}"
+                                   class="block rounded px-3 py-2 hover:bg-slate-800 text-slate-300 {{ request()->route('slug') === $slug ? 'bg-slate-800 text-white' : '' }}">
+                                    {{ $report['title'] }}
+                                </a>
+                            </li>
+                        @endforeach
+                    @endif
+                @endforeach
+
                 @foreach ($menu as $group => $items)
                     <li class="mt-4 px-3 text-xs uppercase tracking-wider text-slate-500">{{ $group }}</li>
                     @foreach ($items as $perm => $label)

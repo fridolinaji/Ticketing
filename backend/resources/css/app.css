@@ -1,3 +1,12 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/*
+ * ⭐ Alpine: sembunyikan elemen sampai Alpine menginisialisasinya —
+ * mencegah "flash" elemen yang sudah memiliki state x-show=false.
+ */
+[x-cloak] {
+    display: none !important;
+}
+
