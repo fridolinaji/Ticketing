@@ -403,17 +403,12 @@ class CashierController extends Controller
     }
 
     /**
-     * ⭐ Rasio dalam persen 2 desimal, dihitung dari basis-point INTEGER.
+     * ⭐ Rasio dalam persen 2 desimal — didelegasikan ke
+     * `ReportService::ratio()` (sumber tunggal formula rasio).
      */
     private function ratio(int $value, int $total): float
     {
-        if ($total === 0) {
-            return 0.0;
-        }
-
-        $bp = intdiv($value * 10000 + intdiv($total, 2), $total);
-
-        return round($bp / 100, 2);
+        return $this->reports->ratio($value, $total);
     }
 
     /**

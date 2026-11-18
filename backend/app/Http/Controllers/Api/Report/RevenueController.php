@@ -202,37 +202,8 @@ class RevenueController extends Controller
     {
         $ctx = $this->context($request);
 
-        $scoped = $this->reports->applyRange($this->saleItemsQuery($ctx), 'sales.sale_at', $ctx);
-
-        $totalSubtotal = (int) $this->reports->sum($scoped, 'sale_items.subtotal');
-
-        $rows = $scoped->clone()
-            ->leftJoin('products as p', 'p.id', '=', 'sale_items.product_id')
-            ->leftJoin('product_categories as pc', 'pc.id', '=', 'p.category_id')
-            ->groupBy('sale_items.product_id')
-            ->orderByDesc('subtotal_total')
-            ->orderBy('sale_items.product_id')
-            ->selectRaw('sale_items.product_id as product_id')
-            ->selectRaw('MAX(sale_items.product_code) as product_code')
-            ->selectRaw('MAX(sale_items.product_name) as product_name')
-            ->selectRaw('MAX(pc.name) as category_name')
-            ->selectRaw('COALESCE(SUM(sale_items.quantity), 0) as quantity_total')
-            ->selectRaw('COALESCE(SUM(sale_items.subtotal), 0) as subtotal_total')
-            ->selectRaw('COALESCE(SUM(sale_items.discount), 0) as discount_total')
-            ->selectRaw('COUNT(DISTINCT sale_items.sale_id) as transaction_count')
-            ->get();
-
-        $data = $rows->map(fn ($r) => [
-            'product_id'         => (int) $r->product_id,
-            'product_code'       => (string) $r->product_code,
-            'product_name'       => (string) $r->product_name,
-            'category_name'      => $r->category_name,
-            'quantity_total'     => (int) $r->quantity_total,
-            'subtotal_total'     => (int) $r->subtotal_total,
-            'discount_total'     => (int) $r->discount_total,
-            'transaction_count'  => (int) $r->transaction_count,
-            'ratio'              => $this->ratio((int) $r->subtotal_total, $totalSubtotal),
-        ])->all();
+        // ⭐ Sumber tunggal baris rasio produk (dipakai juga oleh export CSV).
+        $data = $this->reports->productRatioRows($ctx);
 
         return $this->envelope($data, $ctx, [
             'product_count'      => count($data),
@@ -375,21 +346,12 @@ class RevenueController extends Controller
     }
 
     /**
-     * ⭐ Rasio kontribusi dalam persen 2 desimal.
-     *
-     * Dihitung dalam basis-point INTEGER (1/100 persen) supaya pembulatan
-     * tidak bergantung pada float. Rasio BUKAN uang — uang tetap integer.
+     * ⭐ Rasio kontribusi dalam persen 2 desimal — didelegasikan ke
+     * `ReportService::ratio()` (sumber tunggal formula rasio).
      */
     private function ratio(int $value, int $total): float
     {
-        if ($total === 0) {
-            return 0.0;
-        }
-
-        // basis point, round-half-up, dengan pembulatan pada divide.
-        $bp = intdiv($value * 10000 + intdiv($total, 2), $total);
-
-        return round($bp / 100, 2);
+        return $this->reports->ratio($value, $total);
     }
 
     /** Ekspresi SQL timestamp dalam zona WIB sebagai teks. */

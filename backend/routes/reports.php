@@ -3,6 +3,8 @@
 use App\Http\Controllers\Api\Report\CardController;
 use App\Http\Controllers\Api\Report\CashierController;
 use App\Http\Controllers\Api\Report\DashboardController;
+use App\Http\Controllers\Api\Report\ExportController;
+use App\Http\Controllers\Api\Report\OtherReportController;
 use App\Http\Controllers\Api\Report\RevenueController;
 use Illuminate\Support\Facades\Route;
 
@@ -147,4 +149,79 @@ Route::prefix('money')->middleware(['auth', 'license'])->group(function () {
     Route::get('/non-cash-payment-report', [CashierController::class, 'nonCashPaymentReport'])
         ->middleware('permission:report.revenue')
         ->name('reports.money.non_cash');
+});
+
+/*
+|--------------------------------------------------------------------------
+| ⭐ F4.6 — Laporan lain (READ-ONLY)
+|--------------------------------------------------------------------------
+|
+| Prefix penuh: /api/reports/others/*
+|
+| Permission:
+|  - laporan pendapatan/bagi hasil -> `report.revenue`
+|  - laporan kartu per terminal      -> `report.card`
+|
+*/
+Route::prefix('others')->middleware(['auth', 'license'])->group(function () {
+    Route::get('/operator-product-report', [OtherReportController::class, 'operatorProductReport'])
+        ->middleware('permission:report.revenue')
+        ->name('reports.others.operator_product');
+
+    Route::get('/payout-report', [OtherReportController::class, 'payoutReport'])
+        ->middleware('permission:report.revenue')
+        ->name('reports.others.payout');
+
+    Route::get('/redeem-revenue-report', [OtherReportController::class, 'redeemRevenueReport'])
+        ->middleware('permission:report.revenue')
+        ->name('reports.others.redeem_revenue');
+
+    Route::get('/rental-deposit-refund-report', [OtherReportController::class, 'rentalDepositRefundReport'])
+        ->middleware('permission:report.revenue')
+        ->name('reports.others.rental_refund');
+
+    Route::get('/revenue-share-report', [OtherReportController::class, 'revenueShareReport'])
+        ->middleware('permission:report.revenue')
+        ->name('reports.others.revenue_share');
+
+    Route::get('/terminal-card-report', [OtherReportController::class, 'terminalCardReport'])
+        ->middleware('permission:report.card')
+        ->name('reports.others.terminal_card');
+
+    Route::get('/ticket-report', [OtherReportController::class, 'ticketReport'])
+        ->middleware('permission:report.transaction')
+        ->name('reports.others.ticket');
+
+    Route::get('/topup-refund-report', [OtherReportController::class, 'topupRefundReport'])
+        ->middleware('permission:report.card')
+        ->name('reports.others.topup_refund');
+
+    Route::get('/void-report', [OtherReportController::class, 'voidReport'])
+        ->middleware('permission:report.transaction')
+        ->name('reports.others.void');
+
+    Route::get('/void-card-transaction-report', [OtherReportController::class, 'voidCardTransactionReport'])
+        ->middleware('permission:report.card')
+        ->name('reports.others.void_card');
+});
+
+/*
+|--------------------------------------------------------------------------
+| ⭐ F4.6 — Export CSV (READ-ONLY, streaming)
+|--------------------------------------------------------------------------
+|
+| Prefix penuh: /api/reports/export/*
+|
+| Streaming (`streamDownload`) — laporan bisa ratusan ribu baris, jadi
+| memory server tidak naik seiring jumlah data.
+|
+*/
+Route::prefix('export')->middleware(['auth', 'license'])->group(function () {
+    Route::get('/transactions', [ExportController::class, 'transactions'])
+        ->middleware('permission:report.revenue')
+        ->name('reports.export.transactions');
+
+    Route::get('/product-ratio', [ExportController::class, 'productRatio'])
+        ->middleware('permission:report.revenue')
+        ->name('reports.export.product_ratio');
 });
