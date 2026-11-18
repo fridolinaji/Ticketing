@@ -23,7 +23,10 @@ class RequirePermission
                 : redirect()->route('login');
         }
 
-        if ($user->role_name === 'SuperAdmin') {
+        // ⭐ SuperAdmin dicek dari role EFEKTIF (FK + kode wire harus sepakat),
+        //    bukan dari `role_name` mentah — supaya role_name yang sudah
+        //    tidak sinkron dengan role_id tidak memberi akses liar.
+        if ($user->isSuperAdmin()) {
             return $next($request);
         }
 

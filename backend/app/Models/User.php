@@ -56,9 +56,55 @@ class User extends Authenticatable
         return $this->belongsToMany(Permission::class, 'role_permissions', 'role_id', 'permission_id', 'role_id', 'id');
     }
 
+    /**
+     * ⭐ Role EFEKTIF user — satu-satunya sumber kebenaran untuk otorisasi.
+     *
+     * Tabel `users` punya DUA representasi role:
+     *   - `role_id`   : foreign key ke tabel `roles`
+     *   - `role_name` : kode role pada wire contract (Operator|Finance|Outlet|SuperAdmin)
+     *
+     * Keduanya WAJIB sepakat. Kalau tidak, resolution-nya GAGAL TERTUTUP (null),
+     * TIDAK boleh memilih representation yang lebih longgar — kalau tidak,
+     * `role_id` yang menunjuk role berizin akan tetap memberi akses despite
+     * `role_name` yang sudah tidak dikenal/diubah.
+     *
+     * @see hasPermission() dan isSuperAdmin()
+     */
+    public function effectiveRole(): ?Role
+    {
+        if ($this->role_id === null) {
+            return null;
+        }
+
+        $role = $this->role()->first();
+
+        if (! $role) {
+            return null;
+        }
+
+        // ⭐ Mismatch antara FK dan kode wire -> gagal tertutup.
+        if ($this->role_name === null || $this->role_name !== $role->code) {
+            return null;
+        }
+
+        return $role;
+    }
+
     public function hasPermission(string $code): bool
     {
-        return $this->permissions()->where('permissions.code', $code)->exists();
+        $role = $this->effectiveRole();
+
+        if (! $role) {
+            return false;
+        }
+
+        return $role->permissions()->where('permissions.code', $code)->exists();
+    }
+
+    /** ⭐ SuperAdmin ditentukan dari role efektif, bukan dari `role_name` mentah. */
+    public function isSuperAdmin(): bool
+    {
+        return $this->effectiveRole()?->code === 'SuperAdmin';
     }
 
     /** Halaman tujuan setelah login (perilaku terverifikasi di admin existing). */

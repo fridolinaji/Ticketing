@@ -34,6 +34,13 @@ return Application::configure(basePath: dirname(__DIR__))
             // ⭐ Route INTERNAL (crypto-service -> server ticketing), F3b
             Route::middleware('api')
                 ->group(base_path('routes/internal.php'));
+
+            // ⭐ F4.2 — Route laporan & dashboard.
+            //    Pakai middleware group `web` (SESSION) BUKAN `api` (stateless):
+            //    endpoint ini dipanggil panel admin via cookie sesi.
+            Route::middleware('web')
+                ->prefix('api/reports')
+                ->group(base_path('routes/reports.php'));
         },
     )
     ->withMiddleware(function (Middleware $middleware) {
