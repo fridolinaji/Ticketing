@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\Report\CardController;
 use App\Http\Controllers\Api\Report\DashboardController;
 use App\Http\Controllers\Api\Report\RevenueController;
 use Illuminate\Support\Facades\Route;
@@ -83,4 +84,29 @@ Route::prefix('revenue')->middleware(['auth', 'license'])->group(function () {
     Route::get('/terminal-report', [RevenueController::class, 'terminalReport'])
         ->middleware('permission:report.revenue')
         ->name('reports.revenue.terminal_report');
+});
+
+/*
+|--------------------------------------------------------------------------
+| ⭐ F4.4 — Laporan kartu (READ-ONLY)
+|--------------------------------------------------------------------------
+|
+| Prefix penuh: /api/reports/card/*
+|
+| Permission `report.card` — dipakai role Outlet juga, karena laporan kartu
+| adalah laporan operasional yang relevan untuk kasir/outlet.
+|
+*/
+Route::prefix('card')->middleware(['auth', 'license'])->group(function () {
+    Route::get('/card-balance-report', [CardController::class, 'cardBalanceReport'])
+        ->middleware('permission:report.card')
+        ->name('reports.card.balance');
+
+    Route::get('/card-session-report', [CardController::class, 'cardSessionReport'])
+        ->middleware('permission:report.card')
+        ->name('reports.card.session');
+
+    Route::get('/card-transaction-report', [CardController::class, 'cardTransactionReport'])
+        ->middleware('permission:report.card')
+        ->name('reports.card.transaction');
 });

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Report;
 
+use App\Models\Card;
 use App\Models\Merchant;
 use App\Models\Outlet;
 use App\Models\Product;
@@ -148,6 +149,104 @@ trait ReportFixtures
         ]);
     }
 
+    // ── Kartu (F4.4) ───────────────────────────────────────
+
+    /**
+     * Insert satu kartu + saldo cache-nya.
+     */
+    protected function insertCard(
+        string $cardUid,
+        int $balance = 0,
+        string $status = 'active',
+        ?string $cardNumber = null,
+        int $cardType = 1,
+    ): Card {
+        $card = Card::create([
+            'merchant_id'    => $this->merchant->id,
+            'card_uid'       => $cardUid,
+            'card_number'    => $cardNumber ?? $cardUid,
+            'card_type'      => $cardType,
+            'status'         => $status,
+            'is_block'       => false,
+            'balance_cached' => $balance,
+            'registered_at'  => now(),
+        ]);
+
+        DB::table('card_balances')->insert([
+            'card_id'      => $card->id,
+            'prev_balance' => $balance,
+            'last_balance' => $balance,
+            'diff'         => 0,
+            'updated_at'   => now(),
+        ]);
+
+        return $card;
+    }
+
+    /**
+     * Insert satu mutasi kartu.
+     *
+     * ⭐ `amount` = magnitudo positif (abs), `diff` = bertanda (positif topup,
+     * negatif deduct) — persis konvensi `CardLedger::mutate()`.
+     *
+     * @param  int  $delta  perubahan saldo bertanda
+     */
+    protected function insertCardTransaction(
+        Card $card,
+        string $type,
+        int $delta,
+        string $createdAt,
+        ?Terminal $terminal = null,
+        ?Outlet $outlet = null,
+        int $prevBalance = 0,
+        ?string $reffNo = null,
+        ?int $kodeGate = null,
+    ): int {
+        $amount = abs($delta);
+
+        return (int) DB::table('card_transactions')->insertGetId([
+            'merchant_id'      => $this->merchant->id,
+            'card_id'          => $card->id,
+            'terminal_id'      => $terminal?->id,
+            'outlet_id'        => $outlet?->id,
+            'transaction_type' => $type,
+            'kode_gate'        => $kodeGate,
+            'amount'           => $amount,
+            'prev_balance'     => $prevBalance,
+            'last_balance'     => $prevBalance + $delta,
+            'diff'             => $delta,
+            'reff_no'          => $reffNo,
+            'created_at'       => $createdAt,
+        ]);
+    }
+
+    /**
+     * Insert satu sesi kartu (pembacaan kartu di gerbang).
+     */
+    protected function insertCardSession(
+        Card $card,
+        string $sessionId,
+        int $initialBalance,
+        int $lastBalance,
+        string $syncedAt,
+        ?Terminal $terminal = null,
+        ?string $requestTimestamp = null,
+    ): int {
+        return (int) DB::table('card_sessions')->insertGetId([
+            'merchant_id'      => $this->merchant->id,
+            'card_id'          => $card->id,
+            'terminal_id'      => $terminal?->id,
+            'gate_id'          => null,
+            'session_id'       => $sessionId,
+            'reader_date'      => $requestTimestamp,
+            'request_timestamp' => $requestTimestamp === null ? null : $requestTimestamp,
+            'initial_balance'  => $initialBalance,
+            'last_balance'     => $lastBalance,
+            'diff'             => $lastBalance - $initialBalance,
+            'synced_at'        => $syncedAt,
+        ]);
+    }
+
     /** Insert satu tiket terbeli (status default 'active'). */
     protected function insertTicket(
         string $purchasedAt,
@@ -189,8 +288,14 @@ trait ReportFixtures
         ]);
     }
 
-    /** Insert mutasi kartu. Butuh kartu supaya FK card_id terpenuhi. */
-    protected function insertCardTransaction(
+    /**
+     * Insert mutasi kartu dengan kartu BARU (dibuat otomatis).
+     *
+     * ⭐ Hanya untuk laporan yang tidak butuh kartu tertentu (mis. graf
+     *   transaksi F4.2). Laporan kartu F4.4 memakai `insertCardTransaction()`
+     *   dengan kartu eksplisit.
+     */
+    protected function insertCardTransactionAuto(
         string $transactionType,
         int $amount,
         string $createdAt,
@@ -200,27 +305,17 @@ trait ReportFixtures
         $outlet = $outlet ?? $this->outletA;
         $terminal = $terminal ?? $this->terminalA;
 
-        $cardId = (int) DB::table('cards')->insertGetId([
-            'merchant_id' => $this->merchant->id,
-            'card_uid'    => 'UID-'.uniqid(),
-            'card_number' => '6281'.random_int(100000000000, 999999999999),
-            'status'      => 'active',
-            'created_at'  => now(),
-            'updated_at'  => now(),
-        ]);
+        $card = $this->insertCard('UID-'.uniqid(), 0, cardNumber: '6281'.random_int(100000000000, 999999999999));
 
-        return (int) DB::table('card_transactions')->insertGetId([
-            'merchant_id'      => $this->merchant->id,
-            'card_id'          => $cardId,
-            'terminal_id'      => $terminal->id,
-            'outlet_id'        => $outlet->id,
-            'transaction_type' => $transactionType,
-            'amount'           => $amount,
-            'prev_balance'     => 0,
-            'last_balance'     => $amount,
-            'diff'             => $amount,
-            'created_at'       => $createdAt,
-        ]);
+        return $this->insertCardTransaction(
+            $card,
+            $transactionType,
+            +$amount,
+            $createdAt,
+            $terminal,
+            $outlet,
+            0,
+        );
     }
 
     /** Admin seeded (SuperAdmin). */

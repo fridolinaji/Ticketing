@@ -33,7 +33,7 @@ class ReportService
         'grand_total_transaction', 'grand_total_with_rental',
         'grand_total_pending_fund', 'grand_total_refund',
         // ticket & kartu
-        'amount', 'diff', 'prev_balance', 'last_balance',
+        'amount', 'diff', 'prev_balance', 'last_balance', 'initial_balance', 'card_id',
         // sale_items (rincian produk di dalam transaksi)
         'subtotal', 'quantity', 'discount', 'unit_price',
         // generik
@@ -46,6 +46,8 @@ class ReportService
     private const ALLOWED_DATE_COLUMNS = [
         'sale_at', 'purchased_at', 'occurred_at', 'created_at', 'redeemed_at',
         'exited_at', 'expired_at',
+        // kartu: waktu SERVER untuk rentang laporan
+        'synced_at', 'request_timestamp',
     ];
 
     /**

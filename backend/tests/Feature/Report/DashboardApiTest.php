@@ -231,9 +231,9 @@ class DashboardApiTest extends TestCase
 
     public function test_transaction_graph_groups_by_type(): void
     {
-        $this->insertCardTransaction('topup', 50000, '2026-11-17 10:00:00+07');
-        $this->insertCardTransaction('topup', 20000, '2026-11-17 11:00:00+07');
-        $this->insertCardTransaction('deduct', 15000, '2026-11-17 12:00:00+07');
+        $this->insertCardTransactionAuto('topup', 50000, '2026-11-17 10:00:00+07');
+        $this->insertCardTransactionAuto('topup', 20000, '2026-11-17 11:00:00+07');
+        $this->insertCardTransactionAuto('deduct', 15000, '2026-11-17 12:00:00+07');
 
         $data = $this->actingAs($this->superAdmin())
             ->getJson(self::TX_GRAPH.'?from=2026-11-17&to=2026-11-17')
