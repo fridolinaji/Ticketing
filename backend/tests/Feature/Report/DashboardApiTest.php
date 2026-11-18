@@ -297,13 +297,4 @@ class DashboardApiTest extends TestCase
     }
 
     // ─────────────────────────────────────────────────────────
-
-    private function userWithRole(string $roleCode): User
-    {
-        $role = Role::where('code', $roleCode)->firstOrFail();
-        $user = User::where('username', 'admin')->firstOrFail();
-        $user->forceFill(['role_id' => $role->id, 'role_name' => $roleCode])->save();
-
-        return $user->fresh();
-    }
 }

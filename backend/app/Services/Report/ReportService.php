@@ -34,6 +34,8 @@ class ReportService
         'grand_total_pending_fund', 'grand_total_refund',
         // ticket & kartu
         'amount', 'diff', 'prev_balance', 'last_balance',
+        // sale_items (rincian produk di dalam transaksi)
+        'subtotal', 'quantity', 'discount', 'unit_price',
         // generik
         'id', 'merchant_id', 'outlet_id', 'terminal_id', 'product_id', 'ticket_id',
     ];

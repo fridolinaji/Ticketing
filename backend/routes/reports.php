@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\Report\DashboardController;
+use App\Http\Controllers\Api\Report\RevenueController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -51,4 +52,35 @@ Route::prefix('dashboard')->middleware(['auth', 'license'])->group(function () {
     Route::get('/ticket-merchant-operator', [DashboardController::class, 'ticketMerchantOperator'])
         ->middleware('permission:report.transaction')
         ->name('reports.dashboard.ticket_merchant_operator');
+});
+
+/*
+|--------------------------------------------------------------------------
+| ⭐ F4.3 — Laporan pendapatan (READ-ONLY)
+|--------------------------------------------------------------------------
+|
+| Prefix penuh: /api/reports/revenue/*
+|
+| Semua 4 endpoint berada di modul "laporan pendapatan" → butuh
+|| `report.revenue`. Permission `report.transaction` (dipakai Outlet) TIDAK
+|| cukup untuk laporan pendapatan — Outlet memang tidak boleh melihat rekap
+|| pendapatan.
+|
+*/
+Route::prefix('revenue')->middleware(['auth', 'license'])->group(function () {
+    Route::get('/revenue-report', [RevenueController::class, 'revenueReport'])
+        ->middleware('permission:report.revenue')
+        ->name('reports.revenue.revenue_report');
+
+    Route::get('/outlet-revenue-report', [RevenueController::class, 'outletRevenueReport'])
+        ->middleware('permission:report.revenue')
+        ->name('reports.revenue.outlet_revenue_report');
+
+    Route::get('/product-report', [RevenueController::class, 'productReport'])
+        ->middleware('permission:report.revenue')
+        ->name('reports.revenue.product_report');
+
+    Route::get('/terminal-report', [RevenueController::class, 'terminalReport'])
+        ->middleware('permission:report.revenue')
+        ->name('reports.revenue.terminal_report');
 });

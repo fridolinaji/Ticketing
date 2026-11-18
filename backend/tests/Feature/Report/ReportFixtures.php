@@ -5,6 +5,7 @@ namespace Tests\Feature\Report;
 use App\Models\Merchant;
 use App\Models\Outlet;
 use App\Models\Product;
+use App\Models\Role;
 use App\Models\Terminal;
 use App\Models\TerminalType;
 use App\Models\User;
@@ -62,9 +63,10 @@ trait ReportFixtures
     }
 
     /**
-     * Insert satu baris `sales`.
+     * Insert satu baris `sales` dengan komponen akuntansi opsional.
      *
      * @param  string  $saleAt  timestamp WITH offset, mis. '2026-11-17 00:30:00+07'
+     * @param  array<string,int>  $extra  kolom akuntansi tambahan (voucher, tax, ...)
      */
     protected function insertSale(
         string $saleAt,
@@ -73,11 +75,12 @@ trait ReportFixtures
         ?Terminal $terminal = null,
         string $paymentMethod = 'cash',
         ?string $invoiceNo = null,
+        array $extra = [],
     ): int {
         $outlet = $outlet ?? $this->outletA;
         $terminal = $terminal ?? $this->terminalA;
 
-        return (int) DB::table('sales')->insertGetId([
+        return (int) DB::table('sales')->insertGetId(array_merge([
             'merchant_id'                 => $this->merchant->id,
             'outlet_id'                   => $outlet->id,
             'terminal_id'                 => $terminal->id,
@@ -96,6 +99,52 @@ trait ReportFixtures
             'grand_total_refund'          => 0,
             'payment_method'              => $paymentMethod,
             'created_at'                  => now(),
+        ], $extra));
+    }
+
+    /** Insert satu baris `sale_items` (rincian produk dari sebuah sale). */
+    protected function insertSaleItem(
+        int $saleId,
+        Product $product,
+        int $quantity,
+        int $unitPrice,
+        ?int $subtotal = null,
+        int $discount = 0,
+        ?int $voucherId = null,
+    ): int {
+        return (int) DB::table('sale_items')->insertGetId([
+            'sale_id'      => $saleId,
+            'product_id'   => $product->id,
+            'product_name' => $product->name,
+            'product_code' => $product->code,
+            'quantity'     => $quantity,
+            'unit_price'   => $unitPrice,
+            'price_type'   => 'normal',
+            'discount'     => $discount,
+            'voucher_id'   => $voucherId,
+            'subtotal'     => $subtotal ?? ($quantity * $unitPrice),
+            'created_at'   => now(),
+        ]);
+    }
+
+    /**
+     * Insert aturan revenue share.
+     *
+     * @param  int|null  $productId  null = aturan level OUTLET (bukan per produk)
+     */
+    protected function insertRevenueShare(
+        Outlet $outlet,
+        ?Product $product,
+        string $percentage,
+        int $amountEarned,
+    ): int {
+        return (int) DB::table('revenue_shares')->insertGetId([
+            'merchant_id'   => $this->merchant->id,
+            'outlet_id'     => $outlet->id,
+            'product_id'    => $product?->id,
+            'percentage'    => $percentage,
+            'amount_earned' => $amountEarned,
+            'created_at'    => now(),
         ]);
     }
 
@@ -178,5 +227,20 @@ trait ReportFixtures
     protected function superAdmin(): User
     {
         return User::where('username', 'admin')->firstOrFail();
+    }
+
+    /**
+     * Ubah role admin seeded ke role tertentu.
+     *
+     * ⭐ `role_id` (FK) DAN `role_name` (wire contract) disetel BERSAMAAN —
+     * kalau tidak, resolusi role fail-closed dan akses jadi nol.
+     */
+    protected function userWithRole(string $roleCode): User
+    {
+        $role = Role::where('code', $roleCode)->firstOrFail();
+        $user = User::where('username', 'admin')->firstOrFail();
+        $user->forceFill(['role_id' => $role->id, 'role_name' => $roleCode])->save();
+
+        return $user->fresh();
     }
 }
