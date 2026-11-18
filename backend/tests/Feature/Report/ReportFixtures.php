@@ -12,6 +12,7 @@ use App\Models\TerminalType;
 use App\Models\User;
 use Database\Seeders\ProductCatalogSeeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 
 /**
  * Fixture bersama untuk tes report F4.2.
@@ -77,6 +78,7 @@ trait ReportFixtures
         string $paymentMethod = 'cash',
         ?string $invoiceNo = null,
         array $extra = [],
+        ?int $cashierSessionId = null,
     ): int {
         $outlet = $outlet ?? $this->outletA;
         $terminal = $terminal ?? $this->terminalA;
@@ -85,6 +87,7 @@ trait ReportFixtures
             'merchant_id'                 => $this->merchant->id,
             'outlet_id'                   => $outlet->id,
             'terminal_id'                 => $terminal->id,
+            'cashier_session_id'          => $cashierSessionId,
             'invoice_no'                  => $invoiceNo ?? 'INV-'.uniqid(),
             'sale_at'                     => $saleAt,
             'sales_total'                 => $grandTotal,
@@ -244,6 +247,60 @@ trait ReportFixtures
             'last_balance'     => $lastBalance,
             'diff'             => $lastBalance - $initialBalance,
             'synced_at'        => $syncedAt,
+        ]);
+    }
+
+    /**
+     * Insert satu sesi shift kasir.
+     */
+    protected function insertCashierSession(
+        User $user,
+        string $openedAt,
+        ?string $closedAt = null,
+        int $openingCash = 0,
+        ?int $closingCash = null,
+        ?int $expectedCash = null,
+        ?int $difference = null,
+        string $status = 'closed',
+        ?Outlet $outlet = null,
+        ?Terminal $terminal = null,
+    ): int {
+        $outlet = $outlet ?? $this->outletA;
+        $terminal = $terminal ?? $this->terminalA;
+
+        return (int) DB::table('cashier_sessions')->insertGetId([
+            'merchant_id'   => $this->merchant->id,
+            'outlet_id'     => $outlet->id,
+            'terminal_id'   => $terminal->id,
+            'user_id'       => $user->id,
+            'opened_at'     => $openedAt,
+            'closed_at'     => $closedAt,
+            'opening_cash'  => $openingCash,
+            'closing_cash'  => $closingCash,
+            'expected_cash' => $expectedCash,
+            'difference'    => $difference,
+            'status'        => $status,
+        ]);
+    }
+
+    /**
+     * Buat user kasir kedua (role Outlet) — untuk menguji laporan per kasir.
+     */
+    protected function insertCashierUser(string $username = 'kasir2'): User
+    {
+        $role = Role::where('code', 'Outlet')->firstOrFail();
+
+        return User::create([
+            'merchant_id'   => $this->merchant->id,
+            'outlet_id'     => $this->outletA->id,
+            'user_type'     => 'outlet_user',
+            'username'      => $username,
+            'email'         => $username.'@ecopark.local',
+            'password_hash' => Hash::make('secret-'.$username),
+            'full_name'     => ucfirst($username),
+            'role_id'       => $role->id,
+            'role_name'     => 'Outlet',
+            'is_active'     => true,
         ]);
     }
 

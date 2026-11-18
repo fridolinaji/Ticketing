@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\Report\CardController;
+use App\Http\Controllers\Api\Report\CashierController;
 use App\Http\Controllers\Api\Report\DashboardController;
 use App\Http\Controllers\Api\Report\RevenueController;
 use Illuminate\Support\Facades\Route;
@@ -109,4 +110,41 @@ Route::prefix('card')->middleware(['auth', 'license'])->group(function () {
     Route::get('/card-transaction-report', [CardController::class, 'cardTransactionReport'])
         ->middleware('permission:report.card')
         ->name('reports.card.transaction');
+});
+
+/*
+|--------------------------------------------------------------------------
+| ⭐ F4.5 — Laporan kasir & uang (READ-ONLY)
+|--------------------------------------------------------------------------
+|
+| Prefix penuh: /api/reports/cashier/* dan /api/reports/money/*
+|
+| Permission:
+|  - laporan kasir & penjualan  -> `report.revenue` (Operator/Finance/SuperAdmin)
+|  - saldo mengambang          -> `report.floating` (sensitif uang, Outlet
+|                                  TIDAK boleh akses)
+|
+*/
+Route::prefix('cashier')->middleware(['auth', 'license'])->group(function () {
+    Route::get('/cashier-report', [CashierController::class, 'cashierReport'])
+        ->middleware('permission:report.revenue')
+        ->name('reports.cashier.report');
+
+    Route::get('/daily-cashier-report', [CashierController::class, 'dailyCashierReport'])
+        ->middleware('permission:report.revenue')
+        ->name('reports.cashier.daily');
+
+    Route::get('/daily-sales-report', [CashierController::class, 'dailySalesReport'])
+        ->middleware('permission:report.revenue')
+        ->name('reports.cashier.daily_sales');
+});
+
+Route::prefix('money')->middleware(['auth', 'license'])->group(function () {
+    Route::get('/floating-money-report', [CashierController::class, 'floatingMoneyReport'])
+        ->middleware('permission:report.floating')
+        ->name('reports.money.floating');
+
+    Route::get('/non-cash-payment-report', [CashierController::class, 'nonCashPaymentReport'])
+        ->middleware('permission:report.revenue')
+        ->name('reports.money.non_cash');
 });

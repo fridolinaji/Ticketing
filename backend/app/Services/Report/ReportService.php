@@ -48,6 +48,8 @@ class ReportService
         'exited_at', 'expired_at',
         // kartu: waktu SERVER untuk rentang laporan
         'synced_at', 'request_timestamp',
+        // shift kasir
+        'opened_at', 'closed_at',
     ];
 
     /**
