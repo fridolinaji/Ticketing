@@ -28,4 +28,20 @@ class License extends Model
         ];
     }
     public function merchant() { return $this->belongsTo(Merchant::class); }
+
+    /**
+     * ⭐ F5.2 — Perangkat yang teraktivasi untuk lisensi ini.
+     */
+    public function activations()
+    {
+        return $this->hasMany(LicenseActivation::class, 'license_id');
+    }
+
+    /**
+     * ⭐ F5.2 — Riwayat event lisensi (penerbitan, aktivasi, heartbeat, renewal).
+     */
+    public function events()
+    {
+        return $this->hasMany(LicenseEvent::class, 'license_id');
+    }
 }
