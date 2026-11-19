@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\License;
 use App\Models\LicenseActivation;
 use App\Models\LicenseEvent;
+use App\Services\License\CloudLicenseProvider;
 use App\Services\License\InvalidActivationCodeException;
 use App\Services\License\LicenseEventWriter;
 use App\Services\License\LicenseGuard;
@@ -51,6 +52,7 @@ class LicenseController extends Controller
         private readonly ManualCodeProvider $codes,
         private readonly LicenseEventWriter $events,
         private readonly LicenseGuard $guard,
+        private readonly CloudLicenseProvider $cloud,
     ) {}
 
     /**
@@ -314,6 +316,29 @@ class LicenseController extends Controller
             'last_seen_at' => $activation->last_seen_at?->toIso8601String(),
             'license_id'   => $activation->license_id,
         ], 'Heartbeat diterima.');
+    }
+
+    /**
+     * Status koneksi cloud ("Test Koneksi Cloud" di panel).
+     *
+     * ⭐ Endpoint ini SELALU menjawab 200 — bahkan cloud gagal atau tidak
+     *   dikonfigurasi. Status `offline` dilaporkan di `data.status`, bukan
+     *   lewat HTTP error, supaya panel admin tetap hidup dan operator bisa
+     *   langsung beralih ke redeem kode manual.
+     */
+    public function cloudStatus(Request $request): JsonResponse
+    {
+        $merchantId = (int) $request->user()->merchant_id;
+
+        $result = $this->cloud->fetch($merchantId);
+
+        return $this->ok([
+            'status'  => $result['status'],
+            'updated' => $result['updated'],
+            'message' => $result['message'],
+        ], $result['status'] === CloudLicenseProvider::STATUS_OK
+            ? 'Koneksi cloud aktif.'
+            : 'Cloud tidak aktif — mode kode manual.');
     }
 
     // ── Helper ─────────────────────────────────────────────

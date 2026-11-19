@@ -16,6 +16,7 @@
         'eventsEndpoint'     => '/api/license/events',
         'activateEndpoint'   => '/api/license/activate',
         'renewEndpoint'      => '/api/license/renew-request',
+        'cloudEndpoint'      => '/api/license/cloud-status',
     ], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) !!}</script>
 
     <div x-data="licensePanel(JSON.parse(document.getElementById('license-config').textContent))" class="space-y-6">
@@ -86,9 +87,17 @@
                             class="rounded border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">
                         Minta perpanjangan
                     </button>
+                    <button type="button" @click="testCloud()" :disabled="busy"
+                            class="rounded border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+                        Test koneksi cloud
+                    </button>
                     <span x-show="notice" x-cloak class="text-sm text-emerald-700" x-text="notice"></span>
                 </div>
             </form>
+
+            {{-- Status koneksi cloud — gagal ≠ fatal, panel tetap hidup --}}
+            <p x-show="cloudStatus" x-cloak class="mt-3 text-xs text-slate-500"
+               x-text="'Cloud: ' + cloudStatus"></p>
         </div>
 
         {{-- Perangkat --}}
@@ -184,6 +193,7 @@
             notice: '',
             code: '',
             deviceId: '',
+            cloudStatus: '',
 
             init() {
                 this.load();
@@ -283,6 +293,27 @@
                     await this.load();
                 } catch (e) {
                     this.error = e.message;
+                }
+
+                this.busy = false;
+            },
+
+            /**
+             * ⭐ Test koneksi cloud. Endpoint ini SELALU 200 — status `offline`
+             * dilaporkan di body, jadi kegagalan cloud tidak mematikan panel.
+             */
+            async testCloud() {
+                this.busy = true;
+                this.error = '';
+                this.notice = '';
+
+                try {
+                    const body = await this.fetchJson(this.config.cloudEndpoint);
+                    this.cloudStatus = body.data?.status ?? 'offline';
+                    this.notice = body.response?.message ?? 'Status cloud: ' + this.cloudStatus;
+                } catch (e) {
+                    this.error = e.message;
+                    this.cloudStatus = 'offline';
                 }
 
                 this.busy = false;

@@ -39,6 +39,11 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('permission:license.view')
         ->name('api.license.events');
 
+    // ⭐ "Test Koneksi Cloud" — selalu 200, status offline dilaporkan di body.
+    Route::get('/cloud-status', [LicenseController::class, 'cloudStatus'])
+        ->middleware('permission:license.view')
+        ->name('api.license.cloud_status');
+
     Route::post('/activate', [LicenseController::class, 'activate'])
         ->middleware('permission:license.manage')
         ->name('api.license.activate');
