@@ -3,7 +3,12 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\License;
+use App\Models\LicenseActivation;
+use App\Models\LicenseEvent;
 use App\Services\License\InvalidActivationCodeException;
+use App\Services\License\LicenseEventWriter;
+use App\Services\License\LicenseGuard;
 use App\Services\License\LicenseMerchantMismatchException;
 use App\Services\License\ManualCodeProvider;
 use Illuminate\Http\JsonResponse;
@@ -28,7 +33,17 @@ use Illuminate\Http\Request;
  */
 class LicenseController extends Controller
 {
-    public function __construct(private readonly ManualCodeProvider $codes) {}
+    /** Batas default jumlah event yang dikembalikan. */
+    private const EVENTS_DEFAULT_LIMIT = 50;
+
+    /** Batas maksimum jumlah event yang dikembalikan. */
+    private const EVENTS_MAX_LIMIT = 200;
+
+    public function __construct(
+        private readonly ManualCodeProvider $codes,
+        private readonly LicenseEventWriter $events,
+        private readonly LicenseGuard $guard,
+    ) {}
 
     /**
      * Redeem kode aktivasi manual.
@@ -77,22 +92,148 @@ class LicenseController extends Controller
 
         return $this->ok([
             'license' => [
-                'id'         => $license->id,
+                'id'          => $license->id,
                 'merchant_id' => $license->merchant_id,
-                'period'     => $license->period,
-                'starts_at'  => $license->starts_at?->toIso8601String(),
-                'not_after'  => $license->not_after?->toIso8601String(),
-                'status'     => $license->status?->value,
+                'period'      => $license->period,
+                'starts_at'   => $license->starts_at?->toIso8601String(),
+                'not_after'   => $license->not_after?->toIso8601String(),
+                'status'      => $license->status?->value,
             ],
             'activation' => $activation === null ? null : [
-                'id'         => $activation->id,
-                'device_id'  => $activation->device_id,
+                'id'           => $activation->id,
+                'device_id'    => $activation->device_id,
                 'activated_at' => $activation->activated_at?->toIso8601String(),
             ],
         ], 'Kode aktivasi berhasil diredeem.');
     }
 
-    // ── Helper envelope ────────────────────────────────────
+    /**
+     * Status lisensi tenant.
+     *
+     * ⭐ `status` & `remaining_days` dihitung oleh `LicenseGuard` — SATU-SATUNYA
+     * sumber kebenaran status lisensi (status tersimpan bisa `locked`, sisanya
+     * diturunkan dari tanggal kedaluwarsa).
+     */
+    public function status(Request $request): JsonResponse
+    {
+        $license = $this->currentLicense($request);
+
+        if ($license === null) {
+            return $this->error(404, 'Lisensi tidak ditemukan untuk tenant ini.');
+        }
+
+        $status = $this->guard->status($license);
+
+        return $this->ok([
+            'status'            => $status->value,
+            'label'             => $status->label(),
+            'period'            => $license->period,
+            'starts_at'         => $license->starts_at?->toIso8601String(),
+            'not_after'         => $license->not_after?->toIso8601String(),
+            'remaining_days'    => $this->guard->remainingDays($license),
+            'activations_count' => $license->activations()->count(),
+            'issued_at'         => $license->issued_at?->toIso8601String(),
+        ]);
+    }
+
+    /**
+     * Daftar perangkat yang teraktivasi pada lisensi tenant.
+     */
+    public function activations(Request $request): JsonResponse
+    {
+        $license = $this->currentLicense($request);
+
+        if ($license === null) {
+            return $this->ok([]);
+        }
+
+        $rows = LicenseActivation::where('license_id', $license->id)
+            ->orderBy('id')
+            ->get()
+            ->map(fn (LicenseActivation $a) => [
+                'id'            => $a->id,
+                'device_id'     => $a->device_id,
+                'terminal_id'   => $a->terminal_id,
+                'imei'          => $a->imei,
+                'hw_fingerprint' => $a->hw_fingerprint,
+                'activated_at'  => $a->activated_at?->toIso8601String(),
+                'last_seen_at'  => $a->last_seen_at?->toIso8601String(),
+                'revoked_at'    => $a->revoked_at?->toIso8601String(),
+            ])
+            ->all();
+
+        return $this->ok($rows);
+    }
+
+    /**
+     * Riwayat event lisensi (terbaru lebih dulu), dibatasi `limit`.
+     */
+    public function events(Request $request): JsonResponse
+    {
+        $limit = (int) $request->query('limit', self::EVENTS_DEFAULT_LIMIT);
+        $limit = max(1, min($limit, self::EVENTS_MAX_LIMIT));
+
+        $merchantId = (int) $request->user()->merchant_id;
+
+        $rows = LicenseEvent::where('merchant_id', $merchantId)
+            // ⭐ Terakhir lebih dulu; `id` sebagai pemutus seri karena
+            //   beberapa event bisa punya `created_at` yang sama (detik sama).
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->limit($limit)
+            ->get()
+            ->map(fn (LicenseEvent $e) => [
+                'id'         => $e->id,
+                'license_id' => $e->license_id,
+                'event_type' => $e->event_type,
+                'source'     => $e->source,
+                'detail'     => $e->detail,
+                'created_at' => $e->created_at?->toIso8601String(),
+            ])
+            ->all();
+
+        return $this->ok($rows);
+    }
+
+    /**
+     * Permintaan perpanjangan lisensi.
+     *
+     * ⭐ Yang direkam hanya PERMINTAAN — penerbitan tetap di sisi vendor
+     * (kode baruissued dari mesin penerbit, bukan dari server klien).
+     */
+    public function renewRequest(Request $request): JsonResponse
+    {
+        $merchantId = (int) $request->user()->merchant_id;
+        $license = $this->currentLicense($request);
+
+        $this->events->record(
+            licenseId: $license?->id,
+            merchantId: $merchantId,
+            eventType: 'renewal_requested',
+            source: 'agent',
+            detail: array_filter([
+                'period'    => $license?->period,
+                'requested_by' => $request->user()->username,
+            ], fn ($v) => $v !== null),
+        );
+
+        return $this->ok([
+            'requested_at' => now()->toIso8601String(),
+            'period'       => $license?->period,
+        ], 'Permintaan perpanjangan tercatat.');
+    }
+
+    // ── Helper ─────────────────────────────────────────────
+
+    /** Lisensi terbaru milik tenant yang sedang login. */
+    private function currentLicense(Request $request): ?License
+    {
+        $merchantId = (int) $request->user()->merchant_id;
+
+        return License::where('merchant_id', $merchantId)
+            ->latest('id')
+            ->first();
+    }
 
     private function ok(mixed $data, string $message = 'OK'): JsonResponse
     {

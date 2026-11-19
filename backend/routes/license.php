@@ -27,7 +27,23 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::middleware(['auth'])->group(function () {
+    Route::get('/status', [LicenseController::class, 'status'])
+        ->middleware('permission:license.view')
+        ->name('api.license.status');
+
+    Route::get('/activations', [LicenseController::class, 'activations'])
+        ->middleware('permission:license.view')
+        ->name('api.license.activations');
+
+    Route::get('/events', [LicenseController::class, 'events'])
+        ->middleware('permission:license.view')
+        ->name('api.license.events');
+
     Route::post('/activate', [LicenseController::class, 'activate'])
         ->middleware('permission:license.manage')
         ->name('api.license.activate');
+
+    Route::post('/renew-request', [LicenseController::class, 'renewRequest'])
+        ->middleware('permission:license.manage')
+        ->name('api.license.renew_request');
 });
