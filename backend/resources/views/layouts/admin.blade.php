@@ -59,8 +59,8 @@
                     @foreach ($items as $perm => $label)
                         @if ($user?->role_name === 'SuperAdmin' || $user?->hasPermission($perm))
                             <li>
-                                <a href="{{ $perm === 'master.product' ? route('admin.products.import.page') : '#' }}"
-                                   class="block rounded px-3 py-2 hover:bg-slate-800 text-slate-300">
+                                <a href="{{ $perm === 'master.product' ? route('admin.products.import.page') : ($perm === 'license.view' ? route('admin.license.index') : '#') }}"
+                                   class="block rounded px-3 py-2 hover:bg-slate-800 text-slate-300 {{ request()->routeIs('admin.license.index') ? 'bg-slate-800 text-white' : '' }}">
                                     {{ $label }}
                                 </a>
                             </li>

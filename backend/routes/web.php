@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\LicenseController;
 use App\Http\Controllers\Admin\ReportPageController;
 use App\Http\Controllers\Admin\SettingsController;
 use App\Http\Controllers\Api\Master\ProductImportController;
@@ -25,6 +26,11 @@ Route::middleware('auth')->group(function () {
         Route::get('/admin/settings', [SettingsController::class, 'index'])->name('admin.settings');
         Route::post('/admin/settings', [SettingsController::class, 'update'])->name('admin.settings.update');
     });
+
+    // ⭐ F5.8 — Panel lisensi (permission `license.view`; hanya Super Admin).
+    Route::get('/admin/license', [LicenseController::class, 'index'])
+        ->middleware(['license', 'permission:license.view'])
+        ->name('admin.license.index');
 
     // ⭐ F4.7 — Halaman laporan generik (22 halaman dari 1 template).
     // Permission per laporan diperiksa SERVER-SIDE di ReportPageController.
