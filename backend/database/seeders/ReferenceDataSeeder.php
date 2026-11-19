@@ -202,8 +202,9 @@ class ReferenceDataSeeder extends Seeder
             ]
         );
 
-        // Kredensial device — token disimpan HASH, debug_token plaintext
-        // (device membutuhkannya saat provisioning & key ceremony).
+        // Kredensial device — token disimpan HASH. `debug_token` juga HASH
+        // (F6.7): device yang mengetahuinya tetap punya token yang sama,
+        // server tidak perlu menyimpan plaintext-nya.
         $deviceToken = env('SEED_DEVICE_TOKEN');
         if ($deviceToken === null || $deviceToken === '') {
             $deviceToken = Str::password(32);
@@ -219,7 +220,8 @@ class ReferenceDataSeeder extends Seeder
             [
                 'terminal_id'      => $terminal->id,
                 'token_hash'       => Hash::make($deviceToken),
-                'debug_token'      => $deviceToken,
+                'debug_token_hash' => Hash::make($deviceToken),
+                'debug_token'      => null,
                 'sn'               => 'SN-GATE01-0001',
                 'imei'             => '000000000000000',
                 'enable_mdd_card'  => true,

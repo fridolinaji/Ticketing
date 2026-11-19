@@ -1,0 +1,137 @@
+<?php
+
+namespace App\Services\Audit;
+
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * ⭐ F6.8 — Jejak audit untuk operasi kriptografi (crypto-service) & kartu.
+ *
+ * Kenapa: `audit_logs` sudah ada di skema tapi **tidak pernah ditulis** →
+ * tidak ada jejak kapan kunci dipakai, kapan key ceremony dijalankan, kapan
+ * master key dirotasi. Untuk sistem ticketing, jejak ini penting untuk audit
+ * klien & investigasi insiden.
+ *
+ * Aturan keras:
+ *  1. ⭐ **TIDAK PERNAH** memuat materi kunci (raw key, ciphertext, private key).
+ *     Hanya metadata: versi, fingerprint, jumlah, state. Daftar putih di bawah.
+ *  2. `audit_logs.merchant_id` NOT NULL → kalau tenant tidak diketahui, baris
+ *     **dilewati** (bukan diisi asal-asalan).
+ *  3. Kegagalan menulis audit **tidak boleh** menggagalkan operasi bisnis
+ *     (mis. scan tiket di gerbang) → try/catch + log.
+ */
+class CryptoAuditLogger
+{
+    /** Key ceremony — sertifikat kunci berhasil diterbitkan ke device. */
+    public const ACTION_KEY_CEREMONY_ISSUED = 'crypto.key_ceremony.issued';
+
+    /** Key ceremony — gagal (mis. device key belum diprovisioning). */
+    public const ACTION_KEY_CEREMONY_FAILED = 'crypto.key_ceremony.failed';
+
+    /** Rotasi master key at-rest. */
+    public const ACTION_MASTER_KEY_ROTATED = 'crypto.master_key_rotated';
+
+    /** Provisioning shared key device (kunci dibuat & disimpan terenkripsi). */
+    public const ACTION_DEVICE_KEY_PROVISIONED = 'crypto.device_key_provisioned';
+
+    /**
+     * ⭐ Mutasi kartu (topup / deduct / refund / redeem / void / postPerso).
+     *
+     * Bukan operasi kripto murni, TAPI menyentuh saldo kartu → harus ada
+     * jejaknya di `audit_logs` (tabel audit yang sama).
+     */
+    public const ACTION_CARD_OPERATION = 'card.operation';
+
+    /**
+     * ⭐ Daftar putih metadata yang boleh masuk jejak audit.
+     *
+     * Key di luar daftar ini **dibuang** — termasuk apa pun yangodds bisa
+     * menyerupai materi kunci.
+     */
+    private const ALLOWED_META = [
+        'state', 'reason', 'sn', 'terminal_code', 'device_id', 'merchant_id',
+        'imei', 'card_id', 'key_version', 'master_key_version', 'algorithm', 'fingerprint',
+        'rotated', 'failed', 'skipped', 'count', 'duration_ms', 'source',
+    ];
+
+    /**
+     * Catat satu peristiwa kriptografi.
+     *
+     * @param  array<string, mixed>  $meta
+     */
+    public function log(
+        string $action,
+        array $meta = [],
+        ?int $merchantId = null,
+        ?int $actorId = null,
+        string $actorType = 'system',
+        ?string $ip = null,
+    ): bool {
+        try {
+            // 1. Tenant wajib ada (kolom NOT NULL) → kalau tidak, lewati.
+            if ($merchantId === null || $merchantId <= 0) {
+                Log::warning('CryptoAuditLogger: tenant tidak diketahui, baris dilewati.', [
+                    'action' => $action,
+                ]);
+
+                return false;
+            }
+
+            // 2. Sanitasi metadata (daftar putih + tipe skalar + panjang batas).
+            $clean = $this->sanitize($meta);
+
+            DB::table('audit_logs')->insert([
+                'merchant_id'  => $merchantId,
+                'actor_id'     => $actorId,
+                'actor_type'   => $actorType,
+                'action'       => $action,
+                'entity_type'  => 'crypto',
+                'entity_id'    => null,
+                'before_data'  => null,
+                'after_data'   => json_encode($clean),
+                'ip_address'   => $ip,
+                'created_at'   => now(),
+            ]);
+
+            return true;
+        } catch (\Throwable $e) {
+            // 3. Audit tidak boleh menjatuhkan operasi bisnis.
+            Log::error('CryptoAuditLogger: gagal menulis audit log.', [
+                'action' => $action,
+                'error'  => $e->getMessage(),
+            ]);
+
+            return false;
+        }
+    }
+
+    /**
+     * Buang metadata di luar daftar putih / non-scalar / kepanjangan.
+     *
+     * @param  array<string, mixed>  $meta
+     * @return array<string, scalar|null>
+     */
+    private function sanitize(array $meta): array
+    {
+        $clean = [];
+
+        foreach ($meta as $key => $value) {
+            if (! is_string($key) || ! in_array($key, self::ALLOWED_META, true)) {
+                continue;
+            }
+
+            if ($value === null || is_bool($value) || is_int($value) || is_float($value)) {
+                $clean[$key] = $value;
+
+                continue;
+            }
+
+            if (is_string($value)) {
+                $clean[$key] = mb_substr($value, 0, 200);
+            }
+        }
+
+        return $clean;
+    }
+}

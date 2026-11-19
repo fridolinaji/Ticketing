@@ -5,7 +5,9 @@ use App\Http\Controllers\Api\Gate\GateController;
 use App\Http\Middleware\AuthenticateDevice;
 use App\Http\Middleware\AuthenticateInternalService;
 use App\Http\Middleware\EnsureLicenseIsActive;
+use App\Http\Middleware\ForceHttps;
 use App\Http\Middleware\RequirePermission;
+use App\Http\Middleware\TrustSiteCertificate;
 use App\Support\Prepaid\PrepaidResponse;
 use Illuminate\Foundation\Application;
 use Illuminate\Http\Request;
@@ -22,14 +24,17 @@ return Application::configure(basePath: dirname(__DIR__))
         then: function () {
             // ⭐ Route device gate TANPA prefix /api (device panggil path relatif).
             Route::middleware('api')
+                ->middleware('tls.cert')
                 ->group(base_path('routes/gate.php'));
 
             // ⭐ Route prepaid/loket
             Route::middleware('api')
+                ->middleware('tls.cert')
                 ->group(base_path('routes/prepaid.php'));
 
             // ⭐ Route sinkronisasi device (F3)
             Route::middleware('api')
+                ->middleware('tls.cert')
                 ->group(base_path('routes/sync.php'));
 
             // ⭐ Route INTERNAL (crypto-service -> server ticketing), F3b
@@ -64,8 +69,25 @@ return Application::configure(basePath: dirname(__DIR__))
             'permission' => RequirePermission::class,
             'device.auth'=> AuthenticateDevice::class,
             'internal.auth' => AuthenticateInternalService::class,
+            'tls.cert'   => TrustSiteCertificate::class,
         ]);
 
+        // ⭐ F6.6 — paksa HTTPS + header keamanan untuk SELURUH request.
+        //    Nonaktif saat `TLS_ENABLED=false` (dev lokal http://localhost).
+        $middleware->append(ForceHttps::class);
+
+        // ⭐ F6.6 — TLS di-terminate nginx di depan app ⇒ app WAJIB percaya
+        //   `X-Forwarded-Proto` dari proxy LOKAL. Tanpa ini: request https
+        //   dianggap http → redirect ke https → loop (app tidak bisa diakses).
+        //   ⭐ Hanya proxy lokal (127.0.0.1) — JANGAN '*' (server bisa
+        //   diakses langsung di LAN → header bisa dipalsukan).
+        $middleware->trustProxies(
+            at: ['127.0.0.1', '::1'],
+            headers: Request::HEADER_X_FORWARDED_FOR
+                | Request::HEADER_X_FORWARDED_HOST
+                | Request::HEADER_X_FORWARDED_PORT
+                | Request::HEADER_X_FORWARDED_PROTO,
+        );
 
         // Halaman admin wajib login; tamu diarahkan ke route 'login'.
         $middleware->redirectGuestsTo(fn () => route('login'));

@@ -37,12 +37,16 @@ class AuthenticateDevice
         }
 
         if ($terminalCode === null || $terminalCode === '') {
+            $this->auditRejection($request, 'terminal_identifier_required', null, $terminalCode);
+
             return DolanResponse::protocol(401, 'Terminal identifier required');
         }
 
         $terminal = Terminal::where('terminal_code', $terminalCode)->first();
 
         if (! $terminal || ! $terminal->active) {
+            $this->auditRejection($request, 'unknown_or_inactive_terminal', null, $terminalCode);
+
             return DolanResponse::protocol(401, 'Unknown or inactive terminal');
         }
 
@@ -52,11 +56,15 @@ class AuthenticateDevice
 
         // ⭐ Token yang SALAH selalu ditolak, baik di dev maupun produksi.
         if ($hasToken && $provided && ! $credential->verifyToken($token)) {
+            $this->auditRejection($request, 'invalid_device_token', $terminal, $terminalCode);
+
             return DolanResponse::protocol(401, 'Invalid device token');
         }
 
         // ⭐ Token tidak dikirim -> hanya ditolak bila token diwajibkan (produksi).
         if (! $provided && $requireToken) {
+            $this->auditRejection($request, 'device_token_required', $terminal, $terminalCode);
+
             return DolanResponse::protocol(401, 'Device token required');
         }
 
@@ -74,6 +82,46 @@ class AuthenticateDevice
         $request->attributes->set('gate_credential', $credential);
 
         return $next($request);
+    }
+
+    /**
+     * ⭐ F6.8 — jejak audit saat autentikasi device DITOLAK.
+     *
+     * Percobaan auth gagal adalah kejadian keamanan → harus terlihat.
+     * Tenant diambil dari terminal (kalau ada); kalau tidak, baris dilewati
+     * (`audit_logs.merchant_id` NOT NULL → tidak diisi asal-asalan).
+     */
+    private function auditRejection(
+        Request $request,
+        string $reason,
+        ?Terminal $terminal,
+        ?string $terminalCode,
+    ): void {
+        try {
+            $merchantId = $terminal?->merchant_id !== null ? (int) $terminal->merchant_id : null;
+
+            if ($merchantId === null && $terminalCode !== null) {
+                $merchantId = DeviceCredential::where('terminal_code', $terminalCode)
+                    ->value('merchant_id');
+                $merchantId = $merchantId !== null ? (int) $merchantId : null;
+            }
+
+            app(\App\Services\Audit\CryptoAuditLogger::class)->log(
+                \App\Services\Audit\CryptoAuditLogger::ACTION_KEY_CEREMONY_FAILED,
+                [
+                    'state'         => 'REJECTED',
+                    'reason'        => $reason,
+                    'source'        => 'device_auth',
+                    'terminal_code' => (string) ($terminalCode ?? ''),
+                    'sn'            => (string) ($request->input('sn') ?? $request->input('imei') ?? ''),
+                ],
+                merchantId: $merchantId,
+                actorType: 'device',
+                ip: $request->ip(),
+            );
+        } catch (\Throwable) {
+            // Audit tidak boleh menambah masalah baru.
+        }
     }
 
     /** Cari kredensial device berdasarkan debug_token, lalu sn, lalu terminal_code. */
@@ -171,6 +219,13 @@ class AuthenticateDevice
         }
 
         $body = $request->input('debug_token');
+        if (is_string($body) && $body !== '') {
+            return $body;
+        }
+
+        // ⭐ APK loket (prepaid) mengirim `debugToken` (camelCase) — kontrak wire
+        //   existing tidak boleh diubah, jadi keduanya diterima.
+        $body = $request->input('debugToken');
         if (is_string($body) && $body !== '') {
             return $body;
         }

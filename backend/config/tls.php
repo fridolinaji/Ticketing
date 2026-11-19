@@ -1,0 +1,76 @@
+<?php
+
+return [
+
+    /*
+    |--------------------------------------------------------------------------
+    | TLS Produksi (F6.6)
+    |--------------------------------------------------------------------------
+    |
+    | Server lokal onsite klien diakses dari tablet gate/loket lewat jaringan
+    | LAN. Wajib HTTPS karena:
+    |   - scan QR butuh `getUserMedia` → hanya jalan di "secure context"
+    |     (https:// atau localhost) → tanpa TLS, PWA + kamera MATI;
+    |   - token/kredensial device tidak boleh lewat plaintext;
+    |   - cookie sesi wajib `Secure`.
+    |
+    | Catatan jujur: konfigurasi ini tidak "mematikan" TLS — HTTPS
+    | termination dilakukan reverse proxy (nginx/Apache) di depan app.
+    | Yang dikontrol app: memaksa redirect HTTP→HTTPS, header keamanan,
+    | cookie sesi `secure`, dan certificate pinning CA internal.
+    |
+    */
+
+    // ⭐ Master switch. `false` hanya untuk development lokal (http://localhost).
+    'enabled' => (bool) env('TLS_ENABLED', false),
+
+    // Paksa redirect http→https untuk semua request (kecuali health check).
+    'force_https' => (bool) env('TLS_FORCE_HTTPS', true),
+
+    // Health check tidak boleh di-redirect (monitoring|http://localhost).
+    'exempt_paths' => [
+        'health',
+        'api/health',
+        'up',
+        'sanctum/csrf-cookie',
+    ],
+
+    // Host yang boleh diakses tanpa redirect (untuk dev lokal).
+    'exempt_hosts' => array_filter(array_map(
+        'trim',
+        explode(',', (string) env('TLS_EXEMPT_HOSTS', 'localhost,127.0.0.1'))
+    )),
+
+    // ⭐ HSTS (Strict-Transport-Security). Hanya bermakna di produksi & via HTTPS.
+    'hsts_max_age' => (int) env('TLS_HSTS_MAXAGE', 31536000),
+
+    'hsts_subdomains' => (bool) env('TLS_HSTS_SUBDOMAINS', false),
+
+    // Header keamanan lain (HSTS + friends).
+    'headers' => [
+        'X-Content-Type-Options' => 'nosniff',
+        'X-Frame-Options'        => 'SAMEORIGIN',
+        'Referrer-Policy'        => 'same-origin',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Certificate Authority internal (CA onsite)
+    |--------------------------------------------------------------------------
+    |
+    | Tablet harus **trust** CA ini agar:
+    |   - tidak ada warning sertifikat di browser,
+    |   - `getUserMedia` (kamera scan QR) boleh jalan,
+    |   - PWA bisa di-install.
+    |
+    | Path ke certificate CA (bundle) di server. Dipakai `TrustSiteCertificate`
+    | untuk memeriksa sertifikat yang disajikan device (kedaluwarsa / tidak dipercaya).
+    |
+    */
+
+    'trusted_ca_path' => env('TLS_TRUSTED_CA_PATH'),
+
+    // Verifikasi sertifikat client (mutual TLS) untuk device gate? default nonaktif.
+    'verify_client_certificate' => (bool) env('TLS_VERIFY_CLIENT_CERT', false),
+
+];

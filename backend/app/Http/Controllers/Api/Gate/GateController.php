@@ -136,6 +136,24 @@ class GateController extends Controller
             report($e);
         }
 
+        // ⭐ F6.8 — jejak audit kriptografi (TANPA materi kunci).
+        //   Yang dicatat: state, sn, terminal, versi master key — bukan kunci.
+        app(\App\Services\Audit\CryptoAuditLogger::class)->log(
+            $state === 'SUCCESS'
+                ? \App\Services\Audit\CryptoAuditLogger::ACTION_KEY_CEREMONY_ISSUED
+                : \App\Services\Audit\CryptoAuditLogger::ACTION_KEY_CEREMONY_FAILED,
+            [
+                'state'         => $state,
+                'sn'            => (string) $sn,
+                'terminal_code' => (string) ($terminal?->terminal_code ?? ''),
+                'key_version'   => (int) ($credential?->device_key_version ?? 0),
+                'reason'        => $state === 'SUCCESS' ? null : 'key_ceremony_failed',
+            ],
+            merchantId: $terminal?->merchant_id !== null ? (int) $terminal->merchant_id : null,
+            actorType: 'device',
+            ip: $request->ip(),
+        );
+
         // ⭐ NAMA FIELD = snake_case, KONSISTEN dengan kontrak existing:
         //   - `created_at`, `expired_at`, `debug_response`  (test GateApiTest
         //     mendokumentasikan bentuk ini sebagai kontrak APK)

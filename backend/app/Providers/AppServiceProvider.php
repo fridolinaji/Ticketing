@@ -30,5 +30,11 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(120)->by($key);
         });
+
+        // ⭐ F6.6 — saat TLS aktif, cookie sesi WAJIB `Secure`.
+        //   Tanpa ini sesi bisa bocor lewat http:// (mis. bookmark lama).
+        if (config('tls.enabled')) {
+            config(['session.secure' => true, 'session.http_only' => true]);
+        }
     }
 }

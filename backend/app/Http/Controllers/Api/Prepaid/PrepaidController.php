@@ -147,15 +147,53 @@ class PrepaidController extends Controller
     {
         $debugToken = (string) ($request->input('debugToken') ?? '');
 
-        $issued = app(\App\Services\Gate\DebugCertificate::class)->generate();
+        /** @var \App\Models\DeviceCredential|null $credential */
+        $credential = $request->attributes->get('gate_credential');
+
+        // ⭐ Sertifikat kunci memakai shared key milik device INI (24 byte).
+        //   Tanpa kredensial device tidak ada shared key ⇒ state PENDING,
+        //   BUKAN berpura-pura sukses.
+        $state    = 'PENDING';
+        $debugResponse = '';
+
+        try {
+            if (! $credential) {
+                throw new \RuntimeException('Kredensial device tidak ditemukan untuk key ceremony.');
+            }
+
+            $deviceKey = app(\App\Services\Gate\DeviceKeyService::class)->keyFor($credential);
+            $issued = app(\App\Services\Gate\DebugCertificate::class)->generate($deviceKey);
+
+            $debugResponse = (string) $issued['debug_response'];
+            $state = 'SUCCESS';
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
+        // ⭐ F6.8 — jejak audit kriptografi (TANPA materi kunci).
+        app(\App\Services\Audit\CryptoAuditLogger::class)->log(
+            $state === 'SUCCESS'
+                ? \App\Services\Audit\CryptoAuditLogger::ACTION_KEY_CEREMONY_ISSUED
+                : \App\Services\Audit\CryptoAuditLogger::ACTION_KEY_CEREMONY_FAILED,
+            [
+                'state'      => $state,
+                'source'     => 'prepaid',
+                'sn'         => (string) ($request->input('sn') ?? ''),
+                'key_version' => (int) ($credential?->device_key_version ?? 0),
+                'reason'     => $state === 'SUCCESS' ? null : 'key_ceremony_failed',
+            ],
+            merchantId: $this->merchantIdForAudit($request),
+            actorType: 'device',
+            ip: $request->ip(),
+        );
 
         return PrepaidResponse::make(TicketingCode::NO_ERROR, null, [
             'keyCeremonyData' => [
                 'createdAt'     => now()->format('Y-m-d H:i:s'),
-                'debugResponse' => $issued['debugResponse'],
+                'debugResponse' => $debugResponse,
                 'expiredAt'     => now()->addDays(1)->format('Y-m-d H:i:s'),
                 'imei'          => (string) ($request->input('imei') ?? ''),
-                'state'         => 'SUCCESS',
+                'state'         => $state,
             ],
             'keyCeremonyResponse' => [
                 'code'           => TicketingCode::NO_ERROR,
@@ -290,6 +328,23 @@ class PrepaidController extends Controller
     }
 
     // ── helper ───────────────────────────────────────────────────────────
+    /**
+     * ⭐ F6.8 — tenant untuk jejak audit (`audit_logs.merchant_id` NOT NULL).
+     *
+     * Kalau konteks tidak bisa ditentukan → null → baris audit dilewati
+     * (tidak diisi asal-asalan).
+     */
+    private function merchantIdForAudit(Request $request): ?int
+    {
+        try {
+            $ctx = PrepaidContext::fromRequest($request);
+
+            return (int) $ctx->merchant->id;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
     /**
      * Nominal top-up dari settings (JSONB array), fallback ke config.
      *

@@ -37,10 +37,36 @@ class DebugTokenHashTest extends TestCase
         return DeviceCredential::where('terminal_code', 'GATE01')->firstOrFail();
     }
 
+    /**
+     * Token asli device.
+     *
+     * ⭐ sejak F6.7 seeder menyimpan `debug_token` sebagai HASH → nilai
+     *   plaintext tidak ada di DB. Test skenario legacy harus mem-PRAWAY
+     *   kondisi lama (plaintext) secara eksplisit.
+     */
+    private function token(): string
+    {
+        return (string) env('SEED_DEVICE_TOKEN');
+    }
+
+    /**
+     * Simulasikan device LAMA: `debug_token` masih plaintext.
+     */
+    private function makeLegacyPlaintext(): DeviceCredential
+    {
+        $credential = $this->credential();
+        $credential->forceFill([
+            'debug_token'      => $this->token(),
+            'debug_token_hash' => null,
+        ])->save();
+
+        return $credential;
+    }
+
     public function test_debug_token_sudah_di_hash_tetap_bisa_auth(): void
     {
         $credential = $this->credential();
-        $token = (string) $credential->debug_token;
+        $token = $this->token();
 
         // Simulasikan kondisi SETELAH migrasi: hanya hash yang tersimpan.
         $credential->forceFill([
@@ -57,10 +83,10 @@ class DebugTokenHashTest extends TestCase
 
     public function test_debug_token_plaintext_lama_tetak_bisa_auth(): void
     {
-        $credential = $this->credential();
-        $token = (string) $credential->debug_token;
+        $this->makeLegacyPlaintext();
+        $token = $this->token();
 
-        $this->assertNotSame('', $token, 'Fixture harus punya debug_token plaintext.');
+        $this->assertNotSame('', $token, 'Token device harus ada.');
 
         $this->postJson('/dolan/v1/key-ceremony', [
             'debug_token'     => $token,
@@ -71,8 +97,8 @@ class DebugTokenHashTest extends TestCase
 
     public function test_plaintext_di_hapus_setelah_dipakai_lazy_rehash(): void
     {
-        $credential = $this->credential();
-        $token = (string) $credential->debug_token;
+        $credential = $this->makeLegacyPlaintext();
+        $token = $this->token();
 
         $this->postJson('/dolan/v1/key-ceremony', [
             'debug_token' => $token,
@@ -89,7 +115,7 @@ class DebugTokenHashTest extends TestCase
     public function test_token_salah_ditolak(): void
     {
         $credential = $this->credential();
-        $token = (string) $credential->debug_token;
+        $token = $this->token();
 
         $credential->forceFill([
             'debug_token_hash' => Hash::make($token),
@@ -105,7 +131,7 @@ class DebugTokenHashTest extends TestCase
     public function test_lookup_hanya_dengan_token_tanpa_sn_tetap_berhasil(): void
     {
         $credential = $this->credential();
-        $token = (string) $credential->debug_token;
+        $token = $this->token();
 
         $credential->forceFill([
             'debug_token_hash' => Hash::make($token),

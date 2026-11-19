@@ -505,6 +505,22 @@ class LibraryCardService
     {
         $card->refresh();
 
+        // ⭐ F6.8 — jejak audit mutasi kartu. Semua jalur mutasi (topup/deduct/
+        //   refund/redeem/void/postPerso) lewat fungsi ini → 1 titik audit.
+        //   Yang dicatat: id kartu internal + saldo akhir — BUKAN nomor kartu
+        //   dan BUKAN data kartu sensitif.
+        app(\App\Services\Audit\CryptoAuditLogger::class)->log(
+            \App\Services\Audit\CryptoAuditLogger::ACTION_CARD_OPERATION,
+            [
+                'source'  => 'library',
+                'state'   => 'SUCCESS',
+                'card_id' => (int) $card->id,
+                'count'   => 1,
+            ],
+            merchantId: (int) $ctx->merchant->id,
+            actorType: 'device',
+        );
+
         return LibraryTicket::fromCard(
             card: $card,
             balance: $balance,

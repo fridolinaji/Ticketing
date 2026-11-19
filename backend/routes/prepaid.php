@@ -24,7 +24,11 @@ Route::prefix('api/v1')->group(function () {
     // Referensi
     Route::post('/get-block-list',      [PrepaidController::class, 'blockList']);
     Route::post('/card-validation',     [PrepaidController::class, 'cardValidation']);
-    Route::post('/key-ceremony',        [PrepaidController::class, 'keyCeremony']);
+    // ⭐ Key ceremony WAJIB device-auth: sertifikat kunci memakai shared key
+    //   milik device itu sendiri (24 byte). Tanpa kredensial → state PENDING,
+    //   bukan berpura-pura sukses.
+    Route::post('/key-ceremony',        [PrepaidController::class, 'keyCeremony'])
+        ->middleware('device.auth');
 
     // Pembacaan tambahan
     Route::post('/dolan/v1/edc/card-history',        [PrepaidController::class, 'cardHistory']);
