@@ -64,3 +64,41 @@ gradle :shared:testDebugUnitTest :gate:assembleDebug :loket:assembleDebug
 4. ⭐ **Kartu existing wajib kompatibel** — MAC/CRC harus identik dengan native.
 5. ⭐ **Tanpa pustaka vendor** — layer I/O MIFARE ditulis sendiri (D15).
 6. ⭐ **Harus jalan offline** — gate & loket tidak boleh bergantung pada koneksi cloud.
+
+---
+
+## ⭐ Toolchain build (environment ini)
+
+Toolchain **tidak** ada di PATH secara default → dipakai eksplisit:
+
+```bash
+export JAVA_HOME=/home/hype_amd/jdk17            # Temurin JDK 17 (dipasang manual, tanpa root)
+export ANDROID_HOME=/home/hype_amd/android-sdk   # sudah ada (3.1G), sdk.dir di local.properties
+
+cd device-apps
+/home/hype_amd/gradle-8.13/bin/gradle :bridge:test --console=plain
+```
+
+| Catatan | Detail |
+|:--|:--|
+| Gradle | Distribution **8.13** di `/home/hype_amd/gradle-8.13` (wrapper `gradlew` tidak ikut ter-commit) |
+| JDK | **17** wajib (AGP 8.7.3 + Kotlin 2.0.21) → `jdkTarget = 17` |
+| Android SDK | `local.properties` → `sdk.dir=/home/hype_amd/android-sdk` (platform 34/35/36, build-tools 34/36) |
+| ⚠️ Classpath Android | `java.net.http.HttpClient` **tidak ada** di android.jar → untuk test HTTP pakai **raw socket** (`java.net.Socket`) |
+| ⚠️ Test HTTP | `HttpURLConnection` tidak mendukung method `OPTIONS` (butuh preflight CORS) → raw socket |
+
+### Modul bridge (F6.9)
+
+`bridge/` = **1 aplikasi, 2 mode** (gate/loket), **tanpa UI** — UI pindah ke web app (PWA).
+Bridge hanya "tangan hardware": baca kartu, gerbang, cetak struk.
+
+| File | Isi |
+|:--|:--|
+| `bridge/http/BridgeServer.kt` | Server HTTP lokal (`ServerSocket`, **tanpa dependency**), bind **loopback** saja, body dibatasi 64 KB |
+| `bridge/http/BridgeRouter.kt` | Routing + mode gating + auth token (constant-time) |
+| `bridge/http/BridgeCors.kt` | CORS **whitelist origin** + `Access-Control-Allow-Private-Network` (PNA) |
+| `bridge/http/BridgeHttp.kt` | `BridgeRequest` / `BridgeResponse` (parser JSON minimal) |
+| `bridge/BridgeMode.kt` | `GATE` / `LOKET` |
+
+⭐ **Kenapa auth token**: bridge hidup di jaringan lokal → tanpa token, halaman web
+apa pun yang bisa dibuka di browser tablet bisa memanggilnya (mis. membuka gerbang).

@@ -22,6 +22,10 @@ include(":shared")
 // ⭐ Modul adapter vendor reader — SATU-SATUNYA modul terikat vendor.
 include(":card-reader-vendor")
 
+// ⭐ Modul BRIDGE — 1 aplikasi, 2 mode (gate/loket), tanpa UI.
+//   Menyediakan HTTP lokal 127.0.0.1:8xxx untuk web app (PWA).
+include(":bridge")
+
 // ⭐ APK gate
 include(":gate")
 
