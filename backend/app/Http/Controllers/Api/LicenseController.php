@@ -347,7 +347,95 @@ class LicenseController extends Controller
             : 'Cloud tidak aktif — mode kode manual.');
     }
 
+    /**
+     * Cabut aktivasi perangkat.
+     *
+     * ⭐ Perangkat yang dicabut TIDAK lagi bisa heartbeat (dijawab 403) — ini
+     *   jaluroperative untuk mencabut perangkat yang hilang/dicuri tanpa
+     *   menerbitkan lisensi baru.
+     */
+    public function revoke(Request $request, int $id): JsonResponse
+    {
+        $activation = $this->tenantActivation($request, $id);
+
+        if ($activation === null) {
+            return $this->error(404, 'Aktivasi perangkat tidak ditemukan.');
+        }
+
+        if ($activation->revoked_at === null) {
+            $activation->forceFill(['revoked_at' => now()])->save();
+
+            $this->events->record(
+                licenseId: $activation->license_id,
+                merchantId: (int) $request->user()->merchant_id,
+                eventType: 'revoked',
+                source: 'server',
+                detail: array_filter([
+                    'device_id'     => $activation->device_id,
+                    'hw_fingerprint' => $activation->hw_fingerprint,
+                ], fn ($v) => $v !== null),
+            );
+        }
+
+        return $this->ok([
+            'id'          => $activation->id,
+            'device_id'   => $activation->device_id,
+            'revoked_at'  => $activation->revoked_at?->toIso8601String(),
+        ], 'Aktivasi perangkat dicabut.');
+    }
+
+    /**
+     * Pulihkan aktivasi perangkat yang dicabut.
+     *
+     * ⭐ `device_secret` TIDAK diubah saat dipulihkan — perangkat yang sudah
+     *   heartbeat tetap punya secret yang sama (kalau secret berubah, perangkat
+     *   yang sebenarnya akan kehilangan akses heartbeat).
+     */
+    public function restore(Request $request, int $id): JsonResponse
+    {
+        $activation = $this->tenantActivation($request, $id);
+
+        if ($activation === null) {
+            return $this->error(404, 'Aktivasi perangkat tidak ditemukan.');
+        }
+
+        if ($activation->revoked_at !== null) {
+            $activation->forceFill(['revoked_at' => null])->save();
+
+            $this->events->record(
+                licenseId: $activation->license_id,
+                merchantId: (int) $request->user()->merchant_id,
+                eventType: 'restored',
+                source: 'server',
+                detail: array_filter([
+                    'device_id' => $activation->device_id,
+                ], fn ($v) => $v !== null),
+            );
+        }
+
+        return $this->ok([
+            'id'         => $activation->id,
+            'device_id'  => $activation->device_id,
+            'revoked_at' => $activation->revoked_at?->toIso8601String(),
+        ], 'Aktivasi perangkat dipulihkan.');
+    }
+
     // ── Helper ─────────────────────────────────────────────
+
+    /**
+     * Aktivasi perangkat milik tenant yang sedang login.
+     *
+     * ⭐ Discope lewat `license_id` milik tenant → perangkat tenant lain
+     *   menghasilkan **404** (bukan 403), supaya keberadaannya tidak bocor.
+     */
+    private function tenantActivation(Request $request, int $id): ?LicenseActivation
+    {
+        $merchantId = (int) $request->user()->merchant_id;
+
+        $licenseIds = License::where('merchant_id', $merchantId)->pluck('id');
+
+        return LicenseActivation::whereIn('license_id', $licenseIds)->find($id);
+    }
 
     /** Lisensi terbaru milik tenant yang sedang login. */
     private function currentLicense(Request $request): ?License

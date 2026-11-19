@@ -51,4 +51,16 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/renew-request', [LicenseController::class, 'renewRequest'])
         ->middleware('permission:license.manage')
         ->name('api.license.renew_request');
+
+    // ⭐ F5.10 — Cabut / pulihkan aktivasi perangkat.
+    //   Perangkat yang dicabut tidak lagi bisa heartbeat (dijawab 403).
+    Route::post('/activations/{id}/revoke', [LicenseController::class, 'revoke'])
+        ->middleware('permission:license.manage')
+        ->whereNumber('id')
+        ->name('api.license.activations.revoke');
+
+    Route::post('/activations/{id}/restore', [LicenseController::class, 'restore'])
+        ->middleware('permission:license.manage')
+        ->whereNumber('id')
+        ->name('api.license.activations.restore');
 });

@@ -50,7 +50,10 @@ $business = array_values(array_diff($names, $framework));
 printf("  total tabel publik : %d\n", count($names));
 printf("  tabel bisnis       : %d\n", count($business));
 printf("  tabel framework    : %d\n", count(array_intersect($names, $framework)));
-check('50 tabel bisnis terbentuk (47 ACC + 3 M10)', count($business) === 50, count($business) . '/50');
+// ⭐ 51 tabel bisnis = 47 ACC + 3 M10 + 1 F5.1 (`license_trusted_keys`).
+//   Tabel F5.1 ditambahkan F5 (18 Nov 2026) untuk public key tepercaya penerbit —
+//   tidak bisa ditaruh di `settings` karena CHECK `scope IN ('merchant','outlet')`.
+check('51 tabel bisnis terbentuk (47 ACC + 3 M10 + 1 F5.1)', count($business) === 51, count($business) . '/51');
 
 section('3) INTEGRITAS FOREIGN KEY');
 $fks = DB::select("

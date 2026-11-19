@@ -17,6 +17,8 @@
         'activateEndpoint'   => '/api/license/activate',
         'renewEndpoint'      => '/api/license/renew-request',
         'cloudEndpoint'      => '/api/license/cloud-status',
+        'revokeEndpoint'     => '/api/license/activations/{id}/revoke',
+        'restoreEndpoint'    => '/api/license/activations/{id}/restore',
     ], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) !!}</script>
 
     <div x-data="licensePanel(JSON.parse(document.getElementById('license-config').textContent))" class="space-y-6">
@@ -116,6 +118,7 @@
                             <th class="py-2 pr-4">HW Fingerprint</th>
                             <th class="py-2 pr-4">Terakhir Seen</th>
                             <th class="py-2 pr-4">Status</th>
+                            <th class="py-2 pr-4">Aksi</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -130,10 +133,18 @@
                                           :class="a.revoked_at ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-800'"
                                           x-text="a.revoked_at ? 'Dicabut' : 'Aktif'"></span>
                                 </td>
+                                <td class="py-2 pr-4">
+                                    <button type="button" @click="toggleActivation(a)" :disabled="busy"
+                                            class="rounded border px-2 py-1 text-xs disabled:opacity-50"
+                                            :class="a.revoked_at
+                                                ? 'border-emerald-300 text-emerald-700 hover:bg-emerald-50'
+                                                : 'border-red-300 text-red-700 hover:bg-red-50'"
+                                            x-text="a.revoked_at ? 'Pulihkan' : 'Cabut'"></button>
+                                </td>
                             </tr>
                         </template>
                         <tr x-show="!loading && activations.length === 0">
-                            <td colspan="5" class="py-3 text-center text-slate-400">Belum ada perangkat teraktivasi.</td>
+                            <td colspan="6" class="py-3 text-center text-slate-400">Belum ada perangkat teraktivasi.</td>
                         </tr>
                     </tbody>
                 </table>
@@ -253,6 +264,34 @@
                     'X-Requested-With': 'XMLHttpRequest',
                     'X-CSRF-TOKEN': meta ? meta.getAttribute('content') : '',
                 };
+            },
+
+            /**
+             * ⭐ Cabut / pulihkan aktivasi perangkat.
+             * Perangkat yang dicabut tidak lagi bisa heartbeat.
+             */
+            async toggleActivation(activation) {
+                this.busy = true;
+                this.error = '';
+                this.notice = '';
+
+                const template = activation.revoked_at ? this.config.restoreEndpoint : this.config.revokeEndpoint;
+                const url = template.replace('{id}', encodeURIComponent(activation.id));
+
+                try {
+                    const body = await this.fetchJson(url, {
+                        method: 'POST',
+                        headers: this.csrfHeaders(),
+                        body: JSON.stringify({}),
+                    });
+
+                    this.notice = body.response?.message ?? 'Status perangkat diperbarui.';
+                    await this.load();
+                } catch (e) {
+                    this.error = e.message;
+                }
+
+                this.busy = false;
             },
 
             async redeem() {

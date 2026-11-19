@@ -23,7 +23,7 @@ class LicenseEventWriter
      */
     public const EVENT_TYPES = [
         'issued', 'activated', 'activation_rejected', 'heartbeat',
-        'renewal_requested', 'revoked', 'expired',
+        'renewal_requested', 'revoked', 'restored', 'expired',
     ];
 
     /**
