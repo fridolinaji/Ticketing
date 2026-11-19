@@ -36,4 +36,17 @@ return [
     'rc_ticket_expired'    => 601,
     'rc_ticket_already_used'=> 602,
     'rc_ticket_not_found'  => 404,
+
+    /*
+    |--------------------------------------------------------------------------
+    | Bridge native (F6.9) — HTTP lokal di tablet
+    |--------------------------------------------------------------------------
+    | Web app (PWA) memanggil bridge di `127.0.0.1:8xxx` untuk operasi
+    | hardware (buka gerbang, baca kartu, cetak struk). Bridge hanya bind
+    | loopback & WAJIB token (bridge-client.js mengirim header X-Bridge-Token).
+    */
+    'bridge_url' => env('BRIDGE_URL', 'http://127.0.0.1:8143'),
+
+    // Token bridge (wajib diisi di produksi; null = auth bridge dimatikan).
+    'bridge_token' => env('BRIDGE_TOKEN'),
 ];

@@ -4,8 +4,11 @@ use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\LicenseController;
 use App\Http\Controllers\Admin\ReportPageController;
 use App\Http\Controllers\Admin\SettingsController;
+use App\Http\Controllers\Api\Gate\GateWebController;
 use App\Http\Controllers\Api\Master\ProductImportController;
 use App\Http\Controllers\Auth\AuthController;
+use App\Http\Controllers\Page\GatePageController;
+use App\Http\Controllers\Page\LoketPageController;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/dashboard');
@@ -28,6 +31,33 @@ Route::middleware('auth')->group(function () {
     });
 
     // ⭐ F5.8 — Panel lisensi (permission `license.view`; hanya Super Admin).
+    // ⭐ F6.12 — WEB APP (PWA): halaman gate & loket.
+    //    UI pindah dari APK ke web; hardware ditangani bridge native (F6.9).
+    //    ⭐ Halaman TIDAK memakai middleware `license` (biar operator tetap
+    //    bisa membuka halaman & melihat status lisensi) — pemblokiranlisensi
+    //    ditegakkan di endpoint yang MENULIS (redeem).
+    Route::middleware('permission:transaction.redeem')->group(function () {
+        Route::get('/gate', [GatePageController::class, 'index'])->name('gate.index');
+    });
+
+    Route::middleware('permission:transaction.topup')->group(function () {
+        Route::get('/loket', [LoketPageController::class, 'index'])->name('loket.index');
+    });
+
+    // ⭐ API web app (sesi staf, bukan token device).
+    Route::prefix('api/web/gate')->group(function () {
+        Route::middleware('permission:transaction.redeem')->group(function () {
+            // Read-only → tetap jalan walau lisensi kedaluwarsa.
+            Route::post('/ticket/inquiry', [GateWebController::class, 'inquiry']);
+
+            // Menulis → butuh lisensi aktif.
+            Route::middleware('license')->group(function () {
+                Route::post('/ticket/redeem', [GateWebController::class, 'redeem']);
+                Route::post('/ticket/exit', [GateWebController::class, 'exitTicket']);
+            });
+        });
+    });
+
     Route::get('/admin/license', [LicenseController::class, 'index'])
         ->middleware(['license', 'permission:license.view'])
         ->name('admin.license.index');
