@@ -113,6 +113,12 @@ class LicenseController extends Controller
                 'id'           => $activation->id,
                 'device_id'    => $activation->device_id,
                 'activated_at' => $activation->activated_at?->toIso8601String(),
+                // ⭐ `device_secret` dikembalikan HANYA di sini (saat aktivasi).
+                //   Secret ini = bearer token heartbeat — tanpa dikembalikan ke
+                //   perangkat, perangkat tidak akan bisa melapor heartbeat.
+                //   ⚠️ Jangan pernah ditampilkan lagi di endpoint lain
+                //   (status / activations / events) — hanya di respons aktivasi.
+                'device_secret' => $activation->device_secret,
             ],
         ], 'Kode aktivasi berhasil diredeem.');
     }
