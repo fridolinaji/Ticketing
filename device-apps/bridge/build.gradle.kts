@@ -31,11 +31,23 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
+
+    sourceSets {
+        getByName("main") {
+            // ⭐ Re-use `GateBarrierProtocol.kt` **byte-per-byte** dari modul gate.
+            // File TIDAK dipindah & TIDAK diubah — hanya dimuat ke bridge.
+            // (Modul `gate` adalah *application* → tidak bisa jadi dependency.)
+            java.srcDir("../gate/src/main/java/id/mdd/ticketing/gate/hardware")
+        }
+    }
 }
 
 dependencies {
+    // ⭐ Logika kartu (shared/card/*) — dipakai ulang, **tidak ditulis ulang**.
+    implementation(project(":shared"))
+
     // ⭐ Bridge TANPA dependency runtime: hanya JDK (ServerSocket) + Kotlin stdlib.
-    //  tohok untuk jadi APK kecil & tidak menambah surface serang.
+    //  Tujuannya APK kecil & permukaan serang tetap kecil.
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
