@@ -41,6 +41,13 @@ return Application::configure(basePath: dirname(__DIR__))
             Route::middleware('web')
                 ->prefix('api/reports')
                 ->group(base_path('routes/reports.php'));
+
+            // ⭐ F5 — Route lisensi (panel admin, SESI).
+            //    Sama seperti laporan: dipanggil panel admin via cookie sesi
+            //    + token CSRF, jadi butuh middleware group `web`.
+            Route::middleware('web')
+                ->prefix('api/license')
+                ->group(base_path('routes/license.php'));
         },
     )
     ->withMiddleware(function (Middleware $middleware) {
