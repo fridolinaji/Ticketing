@@ -16,15 +16,17 @@ class DeviceCredential extends Model
 
     protected $fillable = [
         'merchant_id', 'terminal_id', 'terminal_code',
-        'token_hash', 'debug_token', 'sn', 'imei',
+        'token_hash', 'debug_token', 'debug_token_hash', 'sn', 'imei',
         'enable_mdd_card', 'last_seen_at',
         'device_key_ciphertext',
         'device_key_provisioned_at',
+        'device_key_version',
     ];
 
     protected $casts = [
-        'enable_mdd_card' => 'boolean',
-        'last_seen_at'    => 'datetime',
+        'enable_mdd_card'   => 'boolean',
+        'last_seen_at'      => 'datetime',
+        'device_key_version' => 'integer',
     ];
 
     public function terminal() { return $this->belongsTo(Terminal::class); }
@@ -41,5 +43,20 @@ class DeviceCredential extends Model
     public static function hashToken(string $token): string
     {
         return Hash::make($token);
+    }
+
+    /**
+     * ⭐ F6.7 — verifikasi `debug_token` yang sudah di-hash (bcrypt).
+     *
+     * Token yang sudah di-hash tidak pernah diubah → perangkat yang sudah
+     * heartbeat tetap punya token yang sama.
+     */
+    public function verifyDebugToken(?string $token): bool
+    {
+        if ($token === null || $token === '' || $this->debug_token_hash === null || $this->debug_token_hash === '') {
+            return false;
+        }
+
+        return Hash::check($token, $this->debug_token_hash);
     }
 }

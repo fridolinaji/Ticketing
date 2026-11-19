@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\DeviceCredential;
 use App\Models\Terminal;
+use App\Services\Gate\DebugTokenHasher;
 use App\Support\Gate\DolanResponse;
 use Closure;
 use Illuminate\Http\Request;
@@ -21,6 +22,8 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class AuthenticateDevice
 {
+    public function __construct(private readonly DebugTokenHasher $hasher) {}
+
     public function handle(Request $request, Closure $next): Response
     {
         $token        = $this->resolveToken($request);
@@ -77,9 +80,21 @@ class AuthenticateDevice
     private function resolveCredential(Request $request, ?string $token, ?string $terminalCode): ?DeviceCredential
     {
         if ($token !== null && $token !== '') {
-            $byToken = DeviceCredential::where('debug_token', $token)->first();
-            if ($byToken) {
-                return $byToken;
+            // ⭐ F6.7 — device LEGACY: `debug_token` masih plaintext (belum di-backfill).
+            //   Ditemukan lalu LANGSUNG di-upgrade ke hash (lazy re-hash) supaya
+            //   plaintext tidak menetap di DB.
+            $legacy = DeviceCredential::where('debug_token', $token)->first();
+            if ($legacy) {
+                $this->hasher->migrate($legacy);
+
+                return $legacy;
+            }
+
+            // ⭐ Device dengan token ter-hash → kandidat dicocokkan lalu dicek bcrypt.
+            foreach ($this->debugTokenCandidates($request, $terminalCode) as $candidate) {
+                if ($candidate->verifyDebugToken($token)) {
+                    return $candidate;
+                }
             }
         }
 
@@ -96,6 +111,42 @@ class AuthenticateDevice
         }
 
         return null;
+    }
+
+    /**
+     * Kandidat device untuk verifikasi `debug_token` ter-hash.
+     *
+     * ⭐ Diperkecil lewat `sn` / `terminal_code` supaya tidak perlu memeriksa
+     *   seluruh device (bcrypt mahal). Fallback terakhir: device yang punya hash
+     *   (dibatasi) — dipakai saat request hanya membawa token.
+     *
+     * @return array<int, DeviceCredential>
+     */
+    private function debugTokenCandidates(Request $request, ?string $terminalCode): array
+    {
+        $sn = $request->input('sn');
+
+        if (is_string($sn) && $sn !== '') {
+            $bySn = DeviceCredential::where('sn', $sn)->get();
+            if ($bySn->isNotEmpty()) {
+                return $bySn->all();
+            }
+        }
+
+        if ($terminalCode !== null && $terminalCode !== '') {
+            $byTerminal = DeviceCredential::where('terminal_code', $terminalCode)->get();
+            if ($byTerminal->isNotEmpty()) {
+                return $byTerminal->all();
+            }
+        }
+
+        // Fallback: device yang punya hash (dibatasi 50 agar tidak melelahkan).
+        return DeviceCredential::whereNotNull('debug_token_hash')
+            ->where('debug_token_hash', '!=', '')
+            ->orderBy('id')
+            ->limit(50)
+            ->get()
+            ->all();
     }
 
     private function resolveTerminalCode(Request $request): ?string

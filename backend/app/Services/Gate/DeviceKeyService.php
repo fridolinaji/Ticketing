@@ -34,17 +34,103 @@ class DeviceKeyService
         $stored = $credential->device_key_ciphertext;
 
         if ($stored !== null && $stored !== '') {
-            return $this->decrypt($stored);
+            return $this->decrypt($stored, $this->versionOf($credential));
         }
 
         $plain = $this->generateKey();
+        $version = $this->material->activeVersion();
+
         $credential->forceFill([
-            'device_key_ciphertext'    => $this->encrypt($plain),
+            'device_key_ciphertext'    => $this->encrypt($plain, $version),
             'device_key_provisioned_at' => now(),
+            'device_key_version'        => $version,
         ])->save();
 
         return $plain;
     }
+
+    // ── Rotasi master key (F6.7) ─────────────────────────────────────────
+
+    /**
+     * Rotasi enkripsi at-rest satu device ke versi master key lain.
+     *
+     * ⭐ INVARIAN: plaintext shared key **TIDAK BERUBAH**. Device tidak perlu
+     *   disentuh — yang berubah hanya kunci at-rest di server. Inilah yang
+     *   membuat rotasi tidak memutus device yang sedang melayani.
+     *
+     * @throws \InvalidArgumentException bila versi target tidak ada di keyring
+     */
+    public function rotateTo(DeviceCredential $credential, int $targetVersion): bool
+    {
+        if (! $this->material->hasVersion($targetVersion)) {
+            throw new \InvalidArgumentException("Versi master key {$targetVersion} tidak ada di keyring.");
+        }
+
+        // Dekripsi dengan versi saat ini, lalu enkripsi ulang dengan versi target.
+        $plain = $this->keyFor($credential);
+
+        $credential->forceFill([
+            'device_key_ciphertext' => $this->encrypt($plain, $targetVersion),
+            'device_key_version'     => $targetVersion,
+        ])->save();
+
+        return true;
+    }
+
+    /**
+     * Rotasi semua device yang punya shared key.
+     *
+     * @return array{rotated:int,skipped:int,failed:int,errors:array<int,string>,merchants:array<int,int>}
+     */
+    public function rotateAll(int $targetVersion): array
+    {
+        $report = ['rotated' => 0, 'skipped' => 0, 'failed' => 0, 'errors' => [], 'merchants' => []];
+
+        if (! $this->material->hasVersion($targetVersion)) {
+            $report['failed'] = 1;
+            $report['errors'][] = "Versi master key {$targetVersion} tidak ada di keyring.";
+
+            return $report;
+        }
+
+        $credentials = DeviceCredential::whereNotNull('device_key_ciphertext')
+            ->where('device_key_ciphertext', '!=', '')
+            ->orderBy('id')
+            ->get();
+
+        $merchants = [];
+
+        foreach ($credentials as $credential) {
+            try {
+                $this->rotateTo($credential, $targetVersion);
+                $report['rotated']++;
+
+                if ($credential->merchant_id !== null) {
+                    $merchants[(int) $credential->merchant_id] = true;
+                }
+            } catch (\Throwable $e) {
+                $report['failed']++;
+                $report['errors'][] = 'device #'.$credential->id.': '.$e->getMessage();
+            }
+        }
+
+        $report['skipped'] = DeviceCredential::whereNull('device_key_ciphertext')
+            ->orWhere('device_key_ciphertext', '=', '')
+            ->count();
+
+        $report['merchants'] = array_map('intval', array_keys($merchants));
+
+        return $report;
+    }
+
+    /** Versi master key yang dipakai device ini (default 1 untuk device lama). */
+    public function versionOf(DeviceCredential $credential): int
+    {
+        $version = (int) ($credential->device_key_version ?? 1);
+
+        return $version >= 1 ? $version : 1;
+    }
+
 
     /**
      * Shared key device kalau sudah ada (tanpa mem-provision).
@@ -57,7 +143,7 @@ class DeviceKeyService
             return null;
         }
 
-        return $this->decrypt($stored);
+        return $this->decrypt($stored, $this->versionOf($credential));
     }
 
     /**
@@ -80,8 +166,9 @@ class DeviceKeyService
         }
 
         $credential->forceFill([
-            'device_key_ciphertext'    => $this->encrypt($plain),
+            'device_key_ciphertext'    => $this->encrypt($plain, $this->material->activeVersion()),
             'device_key_provisioned_at' => now(),
+            'device_key_version'        => $this->material->activeVersion(),
         ])->save();
     }
 
@@ -93,10 +180,15 @@ class DeviceKeyService
         return random_bytes(24);
     }
 
-    /** Enkripsi at-rest dengan master key server. */
-    private function encrypt(string $plain): string
+    /**
+     * Enkripsi at-rest dengan master key versi tertentu.
+     *
+     * ⭐ IV diturunkan dari kunci versi tsb → ciphertext berbeda antar versi,
+     *   tapi plaintext-nya (shared key device) TIDAK berubah saat rotasi.
+     */
+    private function encrypt(string $plain, ?int $version = null): string
     {
-        $master = $this->material->key();
+        $master = $version === null ? $this->material->key() : $this->material->keyForVersion($version);
 
         if (strlen($master) !== 24) {
             throw new \RuntimeException('Master key server harus 24 byte.');
@@ -108,10 +200,10 @@ class DeviceKeyService
         return strtoupper(bin2hex($des->cbcEncrypt($plain, $iv)));
     }
 
-    /** Dekripsi at-rest dengan master key server. */
-    private function decrypt(string $cipherHex): string
+    /** Dekripsi at-rest dengan master key versi tertentu. */
+    private function decrypt(string $cipherHex, ?int $version = null): string
     {
-        $master = $this->material->key();
+        $master = $version === null ? $this->material->key() : $this->material->keyForVersion($version);
 
         if (strlen($master) !== 24) {
             throw new \RuntimeException('Master key server harus 24 byte.');
