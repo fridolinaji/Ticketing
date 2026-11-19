@@ -39,6 +39,14 @@ class LicenseController extends Controller
     /** Batas maksimum jumlah event yang dikembalikan. */
     private const EVENTS_MAX_LIMIT = 200;
 
+    /**
+     * ⭐ Header pembawa `device_secret` untuk heartbeat perangkat.
+     *
+     * Header (bukan body) karena body request bisa ikut ter-log oleh
+     * proxy/APM/access-log — secret tidak boleh bocor ke sana.
+     */
+    private const DEVICE_TOKEN_HEADER = 'X-License-Device-Token';
+
     public function __construct(
         private readonly ManualCodeProvider $codes,
         private readonly LicenseEventWriter $events,
@@ -221,6 +229,91 @@ class LicenseController extends Controller
             'requested_at' => now()->toIso8601String(),
             'period'       => $license?->period,
         ], 'Permintaan perpanjangan tercatat.');
+    }
+
+    /**
+     * Heartbeat perangkat.
+     *
+     * ⭐ AUTH (keputusan desain):
+     *   Endpoint ini dipakai BRIDGE NATIVE — bukan user admin. Bridge tidak
+     *   punya cookie sesi dan tidak bisa membawa token CSRF, jadi endpoint ini
+     *   TIDAK memakai middleware `auth`/session, melainkan otentikasi lewat
+     *   `device_secret` (bearer token per perangkat, 32 byte acak).
+     *
+     *   ⭐ Secret dikirim lewat HEADER `X-License-Device-Token` (utama) atau
+     *   body `device_secret` (fallback untuk klien sederhana). Alasannya:
+     *   header tidak pernah masuk body request yang bisa ikut ter-log oleh
+     *   proxy/APM/access-log, sedangkan `device_id` (bukan rahasia) tetap
+     *   dikirim di body supaya bridge tetap sederhana.
+     *
+     * ⭐ Perbandingan secret memakai `hash_equals` (timing-safe) supaya
+     *   secret tidak bisa ditebak lewat selisih waktu respons.
+     *
+     * ⭐ Endpoint ini TIDAK memakai middleware `license`: heartbeat adalah
+     *   laporan perangkat masih hidup — harus tetap diterima walau lisensi
+     *   kedaluwarsa, justru di saat itu diagnosesnya paling dibutuhkan.
+     */
+    public function heartbeat(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'device_id'     => ['required', 'string', 'max:128'],
+            'device_secret' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $secret = (string) ($request->header(self::DEVICE_TOKEN_HEADER) ?? '');
+        if ($secret === '') {
+            $secret = (string) ($validated['device_secret'] ?? '');
+        }
+
+        if ($secret === '') {
+            return $this->error(422, 'Device secret wajib diisi (header '.self::DEVICE_TOKEN_HEADER.' atau body device_secret).');
+        }
+
+        $deviceId = $validated['device_id'];
+
+        // ⭐-device_id TIDAK unik lintas tenant (UNIQUE-nya per lisensi),
+        //   jadi kandidat dicari lebih dulu, lalu dicocokkan dengan secret.
+        $candidates = LicenseActivation::where('device_id', $deviceId)->get();
+
+        if ($candidates->isEmpty()) {
+            return $this->error(404, 'Perangkat belum teraktivasi.');
+        }
+
+        $activation = null;
+        foreach ($candidates as $candidate) {
+            $stored = (string) $candidate->device_secret;
+            if ($stored !== '' && hash_equals($stored, $secret)) {
+                $activation = $candidate;
+                break;
+            }
+        }
+
+        if ($activation === null) {
+            return $this->error(403, 'Device secret tidak valid.');
+        }
+
+        if ($activation->revoked_at !== null) {
+            return $this->error(403, 'Aktivasi perangkat sudah dicabut.');
+        }
+
+        $activation->forceFill(['last_seen_at' => now()])->save();
+
+        $this->events->record(
+            licenseId: $activation->license_id,
+            merchantId: (int) $activation->license?->merchant_id,
+            eventType: 'heartbeat',
+            source: 'device',
+            detail: [
+                'device_id' => $activation->device_id,
+                'terminal_id' => $activation->terminal_id,
+            ],
+        );
+
+        return $this->ok([
+            'device_id'    => $activation->device_id,
+            'last_seen_at' => $activation->last_seen_at?->toIso8601String(),
+            'license_id'   => $activation->license_id,
+        ], 'Heartbeat diterima.');
     }
 
     // ── Helper ─────────────────────────────────────────────

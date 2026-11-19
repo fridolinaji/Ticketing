@@ -11,6 +11,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Http\Request;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Support\Facades\Route;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -48,6 +49,13 @@ return Application::configure(basePath: dirname(__DIR__))
             Route::middleware('web')
                 ->prefix('api/license')
                 ->group(base_path('routes/license.php'));
+
+            // ⭐ F5 — Route lisensi untuk PERANGKAT (bridge native).
+            //    Group `api` (stateless): bridge tidak punya cookie sesi/CSRF,
+            //    otentikasi lewat `device_secret` (bearer token per perangkat).
+            Route::middleware('api')
+                ->prefix('api/license')
+                ->group(base_path('routes/license_device.php'));
         },
     )
     ->withMiddleware(function (Middleware $middleware) {
