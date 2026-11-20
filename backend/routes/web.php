@@ -54,6 +54,10 @@ Route::middleware('auth')->group(function () {
             Route::middleware('license')->group(function () {
                 Route::post('/ticket/redeem', [GateWebController::class, 'redeem']);
                 Route::post('/ticket/exit', [GateWebController::class, 'exitTicket']);
+
+                // ⭐ F6.13 — Antrean validasi offline (kontrak F3, tabel
+                //   `device_sync_batches`). Menulis ⇒ butuh lisensi aktif.
+                Route::post('/sync/batch', [GateWebController::class, 'syncBatch']);
             });
         });
     });

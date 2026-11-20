@@ -10,6 +10,8 @@ import Alpine from 'alpinejs';
 
 import { bridgeFetch, bridgeHealth } from './bridge-client';
 import { createScanner, extractTicketCode } from './qr-scanner';
+import { OfflineQueue } from './offline-queue';
+import { RC, buildBatchRef, buildQueueItem, validateOffline } from './offline-validator';
 
 window.Alpine = Alpine;
 
@@ -72,10 +74,34 @@ Alpine.data('gateApp', () => ({
     bridge: { online: false, label: 'Bridge: belum dicek' },
     history: [],
     scanner: null,
+    // ⭐ F6.13 — antrean offline
+    queue: new OfflineQueue(),
+    pendingSync: 0,
+    offlineMode: false,
 
-    init() {
+    async init() {
         this.loadHistory();
         this.checkBridge();
+
+        try {
+            await this.queue.open();
+            this.pendingSync = await this.queue.count();
+        } catch (e) {
+            this.queue = null;
+        }
+
+        // ⭐ Saat koneksi kembali, antrean langsung dikirim.
+        window.addEventListener('online', () => this.flushQueue());
+        this.flushQueue();
+
+        // ⭐ Service worker minta flush (background sync).
+        if (navigator.serviceWorker && 'serviceWorker' in navigator) {
+            navigator.serviceWorker.addEventListener('message', (event) => {
+                if (event.data && event.data.type === 'flush-offline-queue') {
+                    this.flushQueue();
+                }
+            });
+        }
     },
 
     // ── bridge ──────────────────────────────────────────────────────
@@ -153,6 +179,12 @@ Alpine.data('gateApp', () => ({
 
         this.busy = false;
 
+        // ⭐ Server mati (status 0) → Validasi OFFLINE dari cache lokal.
+        if (res.status === 0) {
+            await this.inquiryOffline();
+            return;
+        }
+
         if (!res.ok) {
             this.tone = 'error';
             this.message = res.message || 'Gagal memvalidasi tiket.';
@@ -165,10 +197,46 @@ Alpine.data('gateApp', () => ({
         if (code === 0 || code === 200) {
             this.tone = 'ok';
             this.message = 'Tiket valid.';
+            this.offlineMode = false;
+
+            // ⭐ Cache tiket untuk validasi offline nanti.
+            if (this.ticket && this.queue) {
+                await this.queue.cacheTicket({
+                    ticket_no: this.ticket.ticket_no,
+                    expired_at: this.ticket.expired_at ?? null,
+                    redeemed_at: this.ticket.redeemed_at ?? null,
+                });
+            }
         } else {
             this.tone = 'error';
             this.message = (res.body && res.body.response && res.body.response.message) || 'Tiket tidak valid.';
         }
+    },
+
+    /**
+     * ⭐ Validasi offline: pakai cache tiket terakhir yang diketahui sah.
+     */
+    async inquiryOffline() {
+        this.offlineMode = true;
+
+        if (!this.queue) {
+            this.tone = 'error';
+            this.message = 'Server tidak bisa dihubungi dan penyimpanan offline tidak tersedia.';
+            return;
+        }
+
+        const cached = await this.queue.getTicket(this.ticketNo);
+        const result = validateOffline(cached, { now: Date.now() });
+
+        if (result.code === RC.OK) {
+            this.ticket = cached;
+            this.tone = 'warn';
+            this.message = 'Tiket valid (offline) — hasil menunggu sinkron ke server.';
+            return;
+        }
+
+        this.tone = 'error';
+        this.message = result.message;
     },
 
     async redeem() {
@@ -183,6 +251,12 @@ Alpine.data('gateApp', () => ({
 
         this.busy = false;
 
+        // ⭐ Server mati → validasi offline + masuk antrean (menunggu sinkron).
+        if (res.status === 0) {
+            await this.redeemOffline();
+            return;
+        }
+
         const code = res.body && res.body.response ? res.body.response.code : 0;
 
         if (res.ok && (code === 0 || code === 200)) {
@@ -195,6 +269,151 @@ Alpine.data('gateApp', () => ({
             this.tone = 'error';
             this.message = (res.body && res.body.response && res.body.response.message) || 'Gagal redeem tiket.';
             this.pushHistory({ ticket_no: this.ticketNo, ok: false, at: Date.now() });
+        }
+    },
+
+    /**
+     * ⭐ Redeem offline: validasi lokal → tandai dipakai → masuk antrean.
+     *
+     * Tiket yang sudah dipakai di perangkat ini akan ditolak (anti pakai
+     * ganda walau server mati).
+     */
+    async redeemOffline() {
+        this.offlineMode = true;
+
+        if (!this.queue) {
+            this.tone = 'error';
+            this.message = 'Server tidak bisa dihubungi dan penyimpanan offline tidak tersedia.';
+            return;
+        }
+
+        const cached = await this.queue.getTicket(this.ticketNo);
+        const result = validateOffline(cached, { now: Date.now() });
+
+        if (result.code !== RC.OK) {
+            this.tone = 'error';
+            this.message = result.message;
+            this.pushHistory({ ticket_no: this.ticketNo, ok: false, at: Date.now(), offline: true });
+            return;
+        }
+
+        await this.queue.markUsed(this.ticketNo);
+
+        const item = buildQueueItem({
+            ticket_no: this.ticketNo,
+            terminal: this.terminal,
+            action: 'redeem',
+        });
+
+        await this.queue.enqueue(item);
+        this.pendingSync = await this.queue.count();
+
+        // ⭐ Minta browser menjalankan flush saat koneksi kembali (kalau didukung).
+        this.requestBackgroundSync();
+
+        this.tone = 'warn';
+        this.message = `Validasi offline tersimpan — menunggu sinkron (${this.pendingSync} antrean).`;
+        this.pushHistory({ ticket_no: this.ticketNo, ok: true, at: Date.now(), offline: true });
+        this.ticketNo = '';
+        this.ticket = null;
+    },
+
+    /** ⭐ Daftarkan Background Sync (opsional — browser fallback ke event `online`). */
+    async requestBackgroundSync() {
+        try {
+            if (!('serviceWorker' in navigator)) return;
+
+            const registration = await navigator.serviceWorker.ready;
+
+            if (registration.sync && typeof registration.sync.register === 'function') {
+                await registration.sync.register('ticketing-offline-queue');
+            }
+        } catch (e) {
+            /* tidak didukung / ditolak → fallback event `online` tetap jalan */
+        }
+    },
+
+    /**
+     * ⭐ Kirim antrean offline ke server (kontrak F3 `device_sync_batches`).
+     */
+    async flushQueue() {
+        if (!this.queue) return;
+
+        let items = [];
+
+        try {
+            items = await this.queue.listQueue();
+        } catch (e) {
+            return;
+        }
+
+        if (!items.length) {
+            this.pendingSync = 0;
+            return;
+        }
+
+        const batchRef = buildBatchRef(items, this.terminal || 'unknown');
+
+        const res = await postJson('/api/web/gate/sync/batch', {
+            batch_ref: batchRef,
+            terminal: this.terminal,
+            device_id: this.terminal,
+            items: items.map((item) => ({
+                type: item.type,
+                reff_no: item.reff_no,
+                ticket_no: item.ticket_no,
+                scanned_at: item.scanned_at,
+            })),
+        });
+
+        if (!res.ok) {
+            // ⭐ Server masih tak bisa dihubungi → antrean tetap tersimpan.
+            return;
+        }
+
+        const results = (res.body && res.body.data && res.body.data.results) || [];
+        const accepted = [];
+        const rejected = [];
+        const processed = [];
+
+        items.forEach((item, index) => {
+            const result = results[index];
+            processed.push(item.id);
+
+            if (result && result.code === 0) {
+                accepted.push(item.id);
+            } else {
+                rejected.push({
+                    ticket_no: item.ticket_no,
+                    message: (result && result.message) || 'Ditolak server.',
+                    gate_code: result ? result.gate_code : null,
+                });
+            }
+        });
+
+        // ⭐ Item yang ditolak server TIDAK boleh menggantung di antrean
+        //   (bakal dikirim selamanya) — tapi dicatat di riwayat ✓.
+        await this.queue.removeItems(processed);
+
+        // ⭐ Item yang ditolak server tetap dicatat di riwayat (tidak hilang diam-diam).
+        rejected.forEach((item) => {
+            this.pushHistory({
+                ticket_no: item.ticket_no,
+                ok: false,
+                at: Date.now(),
+                conflict: true,
+                message: item.message,
+            });
+        });
+
+        this.pendingSync = await this.queue.count();
+
+        if (rejected.length) {
+            this.tone = 'error';
+            this.message = `${accepted.length} antrean tersinkron, ${rejected.length} ditolak server (lihat riwayat).`;
+        } else if (accepted.length) {
+            this.tone = 'ok';
+            this.message = `${accepted.length} validasi offline tersinkron ke server.`;
         }
     },
 

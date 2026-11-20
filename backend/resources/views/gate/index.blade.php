@@ -36,6 +36,11 @@
             @endif
         </span>
 
+        {{-- ⭐ F6.13 — badge antrean offline (menunggu sinkron) --}}
+        <span x-show="pendingSync > 0"
+              class="rounded-full bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300 ring-1 ring-amber-500/40"
+              x-text="'Menunggu sinkron: ' + pendingSync"></span>
+
         <span class="ml-auto text-xs text-slate-500">{{ $userName }}</span>
     </header>
 
@@ -91,7 +96,8 @@
                      :class="{
                         'bg-emerald-500/10 text-emerald-200 ring-emerald-500/40': tone === 'ok',
                         'bg-rose-500/10 text-rose-200 ring-rose-500/40': tone === 'error',
-                        'bg-sky-500/10 text-sky-200 ring-sky-500/40': tone === 'info'
+                        'bg-sky-500/10 text-sky-200 ring-sky-500/40': tone === 'info',
+                        'bg-amber-500/10 text-amber-200 ring-amber-500/40': tone === 'warn'
                      }"
                      x-text="message"></div>
 

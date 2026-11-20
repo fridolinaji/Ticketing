@@ -12,7 +12,7 @@
  *  - Aset statis: cache-first.
  * ============================================================================= */
 
-const VERSION = 'ticketing-shell-v1';
+const VERSION = 'ticketing-shell-v2';
 const PRECACHE = ['/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -86,5 +86,34 @@ self.addEventListener('fetch', (event) => {
                 })
                 .catch(() => new Response('', { status: 504 }));
         })
+    );
+});
+
+
+/* =============================================================================
+ * ⭐ F6.13 — Background sync antrean offline.
+ *
+ * Saat browser mendukung Background Sync (`sync` event), browser memberi tahu
+ * SW saat koneksi kembali. SW lalu meminta halaman yang terbuka untuk
+ * mengirim antrean.
+ *
+ * ⚠️ Kenapa tidak POST langsung dari SW? Karena endpoint sinkron butuh
+ *   **sesi staf + CSRF token** — SW tidak memegang sesi itu. Yang punya sesi
+ *   adalah halaman → jadi SW hanya "menyiapkan" halaman ✓.
+ *
+ * Fallback: event `online` di halaman + flush saat halaman dibuka ✓
+ * (selalu ada, tidak bergantung dukungan browser).
+ * ============================================================================= */
+
+self.addEventListener('sync', (event) => {
+    if (event.tag !== 'ticketing-offline-queue') return;
+
+    event.waitUntil(
+        self.clients
+            .matchAll({ type: 'window', includeUncontrolled: true })
+            .then((clients) => {
+                clients.forEach((client) => client.postMessage({ type: 'flush-offline-queue' }));
+            })
+            .catch(() => {})
     );
 });

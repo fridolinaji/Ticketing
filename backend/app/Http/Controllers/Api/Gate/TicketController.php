@@ -6,10 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Models\Terminal;
 use App\Models\Ticket;
 use App\Models\TicketUsage;
+use App\Services\Ticket\TicketGateService;
 use App\Support\Gate\DolanResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
 /**
  * ⭐ Alur tiket QR di gerbang (device gate).
@@ -24,6 +24,11 @@ use Illuminate\Support\Facades\DB;
  */
 class TicketController extends Controller
 {
+    public function __construct(
+        private readonly TicketGateService $gate,
+    ) {
+    }
+
     /** Validasi tiket tanpa memotong kuota. */
     public function inquiry(Request $request): JsonResponse
     {
@@ -34,20 +39,13 @@ class TicketController extends Controller
 
         [$ticket, $terminal] = $data;
 
-        $payload = $ticket->toDolanPayload();
-
         $this->logUsage($ticket, $terminal, 'inquiry', $request);
 
-        // Server bersifat otoritatif; client juga memvalidasi ulang (belt & braces).
-        if ($ticket->expired_at !== null && $ticket->expired_at->lt(now())) {
-            return DolanResponse::business(DolanResponse::RC_TICKET_EXPIRED, 'Ticket Expired', $payload);
-        }
+        // ⭐ Aturan bisnisdelegasi ke `TicketGateService` (sumber kebenaran
+        //   tunggal: device API, web app, dan sinkron antrean offline).
+        $result = $this->gate->inquiry($ticket);
 
-        if ($ticket->redeemed_at !== null) {
-            return DolanResponse::business(DolanResponse::RC_TICKET_ALREADY_USED, 'Ticket Already Used', $payload);
-        }
-
-        return DolanResponse::business(DolanResponse::RC_OK, 'OK', $payload);
+        return DolanResponse::business($result->code, $result->message, $result->payload);
     }
 
     /** ⭐ Redeem (potong kuota / tanda tiket terpakai) — ATOMIK. */
@@ -60,41 +58,12 @@ class TicketController extends Controller
 
         [$ticket, $terminal] = $data;
 
-        $payload = $ticket->toDolanPayload();
+        // ⭐ Redeem ATOMIK (conditional UPDATE) — sekarang di `TicketGateService`.
+        $result = $this->gate->redeem($ticket);
 
-        if ($ticket->expired_at !== null && $ticket->expired_at->lt(now())) {
-            $this->logUsage($ticket, $terminal, 'reject', $request);
+        $this->logUsage($ticket, $terminal, $result->action, $request);
 
-            return DolanResponse::business(DolanResponse::RC_TICKET_EXPIRED, 'Ticket Expired', $payload);
-        }
-
-        // ⭐ Conditional UPDATE = row lock Postgres.
-        // Hanya satu transaksi yang bisa mengubah redeemed_at dari NULL -> nilai.
-        //(read-then-write akan race dan bisa redeemed dua kali.)
-        $affected = DB::table('tickets')
-            ->where('id', $ticket->id)
-            ->whereNull('redeemed_at')
-            ->update([
-                'redeemed_at' => now(),
-                'status'      => 'redeemed',
-                'updated_at'  => now(),
-            ]);
-
-        if ($affected === 0) {
-            //Tiket sudah dipakai (mungkin scan paralel).
-            $this->logUsage($ticket->fresh(), $terminal, 'reject', $request);
-
-            return DolanResponse::business(
-                DolanResponse::RC_TICKET_ALREADY_USED,
-                'Ticket Already Used',
-                $ticket->fresh()->toDolanPayload()
-            );
-        }
-
-        $ticket->refresh();
-        $this->logUsage($ticket, $terminal, 'redeem', $request);
-
-        return DolanResponse::business(DolanResponse::RC_OK, 'OK', $ticket->toDolanPayload());
+        return DolanResponse::business($result->code, $result->message, $result->payload);
     }
 
     /** Catat tiket keluar (idempoten). */
@@ -107,19 +76,11 @@ class TicketController extends Controller
 
         [$ticket, $terminal] = $data;
 
-        DB::table('tickets')
-            ->where('id', $ticket->id)
-            ->whereNull('exited_at')
-            ->update([
-                'exited_at'  => now(),
-                'status'     => DB::raw("CASE WHEN redeemed_at IS NOT NULL THEN 'exited' ELSE status END"),
-                'updated_at' => now(),
-            ]);
+        $result = $this->gate->exit($ticket);
 
-        $ticket->refresh();
         $this->logUsage($ticket, $terminal, 'exit', $request);
 
-        return DolanResponse::business(DolanResponse::RC_OK, 'OK', $ticket->toDolanPayload());
+        return DolanResponse::business($result->code, $result->message, $result->payload);
     }
 
     /**

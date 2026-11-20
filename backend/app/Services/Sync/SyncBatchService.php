@@ -6,6 +6,8 @@ use App\Exceptions\PrepaidBusinessException;
 use App\Models\Card;
 use App\Models\CardTransaction;
 use App\Models\DeviceSyncBatch;
+use App\Models\Ticket;
+use App\Services\Ticket\TicketGateService;
 use App\Support\Prepaid\TicketingCode;
 use App\Support\Prepaid\PrepaidResponse;
 use Illuminate\Support\Facades\DB;
@@ -31,10 +33,23 @@ use Illuminate\Support\Facades\DB;
  */
 class SyncBatchService
 {
+    public function __construct(
+        private readonly TicketGateService $ticketGate,
+    ) {
+    }
+
     public const TYPE_TOPUP         = 'topup';
     public const TYPE_SALE          = 'sale';
     public const TYPE_REFUND        = 'refund';
     public const TYPE_CLOSE_CASHIER = 'close_cashier';
+
+    /**
+     * ⭐ F6.13 — Redeem tiket hasil validasi offline (web app gate).
+     *
+     * Memakai kontrak batch yang SAMA (tabel `device_sync_batches`) — bukan
+     * kontrak baru. Bedanya hanya tipe item.
+     */
+    public const TYPE_TICKET_REDEEM = 'ticket_redeem';
 
     /**
      * ⭐ Peta tipe antrean device → tipe ledger kartu.
@@ -119,11 +134,13 @@ class SyncBatchService
                 $results[] = $result;
             } catch (PrepaidBusinessException $e) {
                 $rejected++;
-                $results[] = [
+                // ⭐ `errors` ikut dibawa (mis. `gate_code` = 601/602) supaya
+                //   tablet tahu alasan penolakan tanpa mengubah kosakata F3.
+                $results[] = array_merge([
                     'reff_no' => (string) ($item['reff_no'] ?? ''),
                     'code'    => $e->ticketingCode,
                     'message' => $e->getMessage(),
-                ];
+                ], $e->errors);
             }
         }
 
@@ -143,6 +160,59 @@ class SyncBatchService
     }
 
     /**
+     * ⭐ F6.13 — Terapkan redeem tiket dari antrean offline.
+     *
+     * - Tiket WAJIB milik tenant batch (isolasi tenant, fail-closed).
+     * - Memakai `TicketGateService` ⇒ redeem tetap ATOMIK (conditional UPDATE)
+     *   dan tidak bisa dipakai dua kali walau datang dari 2 tablet.
+     * - ⭐ Kosakata kode item tetap F3 (`TicketingCode`); kode aturan tiket
+     *   (200/601/602) dibawa di field terpisah `gate_code` supaya kontrak F3
+     *   tidak berubah tapi tablet tetap tahu alasan penolakan.
+     *
+     * @return array<string,mixed>
+     */
+    private function applyTicketRedeem(array $item, int $merchantId, string $reffNo): array
+    {
+        $ticketNo = trim((string) ($item['ticket_no'] ?? $reffNo));
+
+        if ($ticketNo === '') {
+            throw new PrepaidBusinessException(TicketingCode::ERROR_UNKNOWN, 'ticket_no wajib diisi');
+        }
+
+        $ticket = Ticket::query()
+            ->where('merchant_id', $merchantId)
+            ->where('ticket_no', $ticketNo)
+            ->first();
+
+        if (! $ticket) {
+            throw new PrepaidBusinessException(
+                TicketingCode::ERROR_UNKNOWN,
+                'Tiket tidak ditemukan: '.$ticketNo,
+            );
+        }
+
+        $result = $this->ticketGate->redeem($ticket);
+
+        if (! $result->isOk()) {
+            throw new PrepaidBusinessException(
+                TicketingCode::ERROR_UNKNOWN,
+                $result->message,
+                ['gate_code' => $result->code],
+            );
+        }
+
+        return [
+            'reff_no'   => $reffNo,
+            'code'      => TicketingCode::NO_ERROR,
+            'message'   => 'OK',
+            'type'      => self::TYPE_TICKET_REDEEM,
+            'ticket_no' => $ticketNo,
+            'gate_code' => $result->code,
+            'ledger'    => null,
+        ];
+    }
+
+    /**
      * @return array<string,mixed>
      */
     private function applyItem(array $item, int $merchantId, ?int $terminalId): array
@@ -154,6 +224,10 @@ class SyncBatchService
 
         if ($reffNo === '') {
             throw new PrepaidBusinessException(TicketingCode::ERROR_UNKNOWN, 'reff_no wajib diisi');
+        }
+
+        if ($type === self::TYPE_TICKET_REDEEM) {
+            return $this->applyTicketRedeem($item, $merchantId, $reffNo);
         }
 
         if ($type === self::TYPE_CLOSE_CASHIER) {
