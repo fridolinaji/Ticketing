@@ -5,6 +5,7 @@ use App\Http\Controllers\Admin\LicenseController;
 use App\Http\Controllers\Admin\ReportPageController;
 use App\Http\Controllers\Admin\SettingsController;
 use App\Http\Controllers\Api\Gate\GateWebController;
+use App\Http\Controllers\Api\Loket\LoketWebController;
 use App\Http\Controllers\Api\Master\ProductImportController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Page\GatePageController;
@@ -45,6 +46,21 @@ Route::middleware('auth')->group(function () {
     });
 
     // ⭐ API web app (sesi staf, bukan token device).
+    // ⭐ F6.14 — API web app LOKET (kasir): katalog + shift + penjualan.
+    Route::prefix('api/web/loket')->group(function () {
+        Route::middleware('permission:transaction.topup')->group(function () {
+            // Read-only → tetap jalan walau lisensi kedaluwarsa.
+            Route::get('/catalog', [LoketWebController::class, 'catalog']);
+
+            // Menulis → butuh lisensi aktif.
+            Route::middleware('license')->group(function () {
+                Route::post('/session/open', [LoketWebController::class, 'openSession']);
+                Route::post('/session/close', [LoketWebController::class, 'closeSession']);
+                Route::post('/sale', [LoketWebController::class, 'sale']);
+            });
+        });
+    });
+
     Route::prefix('api/web/gate')->group(function () {
         Route::middleware('permission:transaction.redeem')->group(function () {
             // Read-only → tetap jalan walau lisensi kedaluwarsa.

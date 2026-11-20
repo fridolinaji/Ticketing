@@ -8,6 +8,8 @@
 import './bootstrap';
 import Alpine from 'alpinejs';
 
+import QRCode from 'qrcode';
+
 import { bridgeFetch, bridgeHealth } from './bridge-client';
 import { createScanner, extractTicketCode } from './qr-scanner';
 import { OfflineQueue } from './offline-queue';
@@ -443,14 +445,206 @@ Alpine.data('loketApp', () => ({
     message: null,
     tone: 'info',
 
+    // ⭐ F6.14 — katalog + shift kasir + penjualan
+    terminal: '',
+    products: [],
+    categories: [],
+    cart: [],
+    shift: null,
+    paymentMethod: 'cash',
+    openingCash: 0,
+    closingCash: 0,
+    lastSale: null,
+    ticketQr: [],
+    busy: false,
+    loadingCatalog: false,
+
     init() {
         this.checkBridge();
+        this.loadCatalog();
+        // ⭐ Shift TIDAK dibuka otomatis — kasir menekan "Buka Shift" sendiri
+        //   (modal awal harus diketik sadar, bukan default 0).
     },
 
     async checkBridge() {
         const res = await bridgeHealth();
         this.bridge.online = res.ok;
         this.bridge.label = res.ok ? 'Bridge: online' : 'Bridge: offline';
+    },
+
+    // ── katalog ─────────────────────────────────────────────────────
+    async loadCatalog() {
+        this.loadingCatalog = true;
+
+        try {
+            const response = await fetch('/api/web/loket/catalog', {
+                headers: { Accept: 'application/json' },
+                credentials: 'same-origin',
+            });
+
+            if (!response.ok) {
+                this.tone = 'error';
+                this.message = 'Katalog tidak bisa dimuat. Periksa sesi login.';
+                return;
+            }
+
+            const body = await response.json();
+
+            this.products = (body.data && body.data.products) || [];
+            this.categories = (body.data && body.data.categories) || [];
+        } catch (e) {
+            this.tone = 'error';
+            this.message = 'Katalog tidak bisa dimuat (server tidak bisa dihubungi).';
+        } finally {
+            this.loadingCatalog = false;
+        }
+    },
+
+    categoryName(id) {
+        const found = this.categories.find((c) => c.id === id);
+
+        return found ? found.name : 'Umum';
+    },
+
+    // ── keranjang ───────────────────────────────────────────────────
+    addToCart(product) {
+        const existing = this.cart.find((item) => item.product_id === product.id);
+
+        if (existing) {
+            existing.quantity += 1;
+        } else {
+            this.cart.push({
+                product_id: product.id,
+                code: product.code,
+                name: product.name,
+                unit_price: product.price,
+                quantity: 1,
+            });
+        }
+    },
+
+    removeFromCart(index) {
+        this.cart.splice(index, 1);
+    },
+
+    setQuantity(index, delta) {
+        const item = this.cart[index];
+
+        if (!item) return;
+
+        item.quantity += delta;
+
+        if (item.quantity <= 0) {
+            this.cart.splice(index, 1);
+        }
+    },
+
+    get cartTotal() {
+        return this.cart.reduce((sum, item) => sum + item.unit_price * item.quantity, 0);
+    },
+
+    formatRupiah(value) {
+        const number = Number(value || 0);
+
+        return 'Rp ' + number.toLocaleString('id-ID');
+    },
+
+    // ── shift kasir ─────────────────────────────────────────────────
+    async openShift() {
+        this.busy = true;
+
+        const res = await postJson('/api/web/loket/session/open', {
+            terminal: this.terminal,
+            opening_cash: Number(this.openingCash || 0),
+        });
+
+        this.busy = false;
+
+        if (!res.ok) {
+            this.tone = 'error';
+            this.message = res.message || 'Gagal membuka shift.';
+            return;
+        }
+
+        this.shift = res.body.data.session;
+        this.tone = 'ok';
+        this.message = 'Shift kasir dibuka.';
+    },
+
+    async closeShift() {
+        this.busy = true;
+
+        const res = await postJson('/api/web/loket/session/close', {
+            terminal: this.terminal,
+            closing_cash: Number(this.closingCash || 0),
+        });
+
+        this.busy = false;
+
+        if (!res.ok) {
+            this.tone = 'error';
+            this.message = res.message || 'Gagal menutup shift.';
+            return;
+        }
+
+        this.shift = res.body.data.session;
+        this.tone = 'ok';
+        this.message = 'Shift kasir ditutup.';
+    },
+
+    // ── penjualan ───────────────────────────────────────────────────
+    async checkout() {
+        if (!this.terminal) {
+            this.tone = 'error';
+            this.message = 'Pilih terminal terlebih dahulu.';
+            return;
+        }
+
+        if (!this.shift || this.shift.status !== 'open') {
+            this.tone = 'error';
+            this.message = 'Shift kasir belum dibuka.';
+            return;
+        }
+
+        if (this.cart.length === 0) {
+            this.tone = 'error';
+            this.message = 'Keranjang masih kosong.';
+            return;
+        }
+
+        this.busy = true;
+
+        const res = await postJson('/api/web/loket/sale', {
+            terminal: this.terminal,
+            payment_method: this.paymentMethod,
+            items: this.cart.map((item) => ({
+                product_id: item.product_id,
+                quantity: item.quantity,
+            })),
+            // ⭐ Idempotensi: key sama tidak akan menggandakan penjualan.
+            idempotency_key: `loket-${this.terminal}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
+        });
+
+        this.busy = false;
+
+        if (!res.ok) {
+            this.tone = 'error';
+            this.message = res.message || 'Penjualan gagal.';
+            return;
+        }
+
+        this.lastSale = res.body.data.sale;
+        this.tone = 'ok';
+        this.message = `Penjualan ${res.body.data.sale.invoice_no} berhasil.`;
+        this.cart = [];
+
+        // ⭐ Tampilkan QR tiap tiket yang terbit.
+        this.ticketQr = await Promise.all((res.body.data.tickets || []).map(async (ticket) => ({
+            ticket_no: ticket.ticket_no,
+            amount: ticket.amount,
+            expired_at: ticket.expired_at,
+            url: await QRCode.toDataURL(ticket.qr_payload || ticket.ticket_no, { width: 220, margin: 1 }),
+        })));
     },
 }));
 
