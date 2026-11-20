@@ -13,6 +13,7 @@ import QRCode from 'qrcode';
 import { bridgeFetch, bridgeHealth } from './bridge-client';
 import { createScanner, extractTicketCode } from './qr-scanner';
 import { OfflineQueue } from './offline-queue';
+import { buildReceiptPayload, formatRupiah as rupiah } from './receipt';
 import { RC, buildBatchRef, buildQueueItem, validateOffline } from './offline-validator';
 
 window.Alpine = Alpine;
@@ -458,6 +459,7 @@ Alpine.data('loketApp', () => ({
     ticketQr: [],
     busy: false,
     loadingCatalog: false,
+    cashierName: '',
 
     init() {
         this.checkBridge();
@@ -543,10 +545,15 @@ Alpine.data('loketApp', () => ({
         return this.cart.reduce((sum, item) => sum + item.unit_price * item.quantity, 0);
     },
 
+    /**
+     * ⭐ Format rupiah untuk template.
+     *
+     * ⭐ Method ini memanggil helper dari `receipt.js` (satu sumber ✓) —
+     *   import modul **tidak** otomatis masuk scope Alpine, jadi harus
+     *   diekspos lewat method ✓.
+     */
     formatRupiah(value) {
-        const number = Number(value || 0);
-
-        return 'Rp ' + number.toLocaleString('id-ID');
+        return rupiah(value);
     },
 
     // ── shift kasir ─────────────────────────────────────────────────
@@ -645,6 +652,48 @@ Alpine.data('loketApp', () => ({
             expired_at: ticket.expired_at,
             url: await QRCode.toDataURL(ticket.qr_payload || ticket.ticket_no, { width: 220, margin: 1 }),
         })));
+    },
+
+    // ── cetak struk (F6.15) ─────────────────────────────────────────
+    /**
+     * ⭐ Cetak struk: susun baris → bridge (loopback) → printer.
+     *
+     * ⭐ Printer tidak pernah dihubungi langsung dari browser ✓ — hanya lewat
+     *   bridge (satu-satunya yang boleh bicara ke hardware ✓).
+     */
+    async printReceipt() {
+        if (!this.lastSale) {
+            this.tone = 'error';
+            this.message = 'Belum ada penjualan untuk dicetak.';
+            return;
+        }
+
+        this.busy = true;
+
+        const payload = buildReceiptPayload({
+            sale: this.lastSale,
+            tickets: this.ticketQr,
+            cashier: this.cashierName,
+            terminal: this.terminal,
+            printedAt: new Date().toLocaleString('id-ID'),
+        });
+
+        const res = await bridgeFetch('/print/receipt', {
+            method: 'POST',
+            body: payload,
+        });
+
+        this.busy = false;
+
+        // ⭐ `bridgeFetch` mengembalikan payload di `res.data` (bukan `res.body`).
+        if (res.ok && res.data && res.data.printed) {
+            this.tone = 'ok';
+            this.message = `Struk tercetak (${res.data.bytes} byte).`;
+            return;
+        }
+
+        this.tone = 'error';
+        this.message = (res.data && res.data.error) || res.error || 'Gagal mencetak struk.';
     },
 }));
 

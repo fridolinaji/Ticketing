@@ -394,6 +394,19 @@ class LoketWebController extends Controller
             'deposit_total'  => (int) $sale->rental_deposit_total,
             'grand_total'    => (int) $sale->grand_total_transaction,
             'sale_at'        => (string) $sale->sale_at,
+            // ⭐ F6.15 — item penjualan ikut dikirim supaya struk bisa
+            //   mencantumkan produk (bukan cuma total).
+            'items'          => DB::table('sale_items')
+                ->where('sale_id', $sale->id)
+                ->orderBy('id')
+                ->get(['product_name', 'product_code', 'quantity', 'unit_price', 'subtotal'])
+                ->map(fn ($item) => [
+                    'product_name' => (string) $item->product_name,
+                    'product_code' => (string) $item->product_code,
+                    'quantity'     => (int) $item->quantity,
+                    'unit_price'   => (int) $item->unit_price,
+                    'subtotal'     => (int) $item->subtotal,
+                ])->values(),
         ];
     }
 

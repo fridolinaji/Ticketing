@@ -117,12 +117,21 @@ object BridgeRoutes {
             val lines = JsonFields.stringArray(request.body, "lines").orEmpty()
 
             if (lines.isEmpty()) {
-                BridgeResponse.json(422, """{"error":"lines_required"}""")
-            } else {
-                val bytes = service.buildReceipt(lines)
+                return@BridgeHandler BridgeResponse.json(422, """{"error":"lines_required"}""")
+            }
+
+            // ⭐ F6.15 — benar-benar kirim ke printer (bukan cuma hitung byte).
+            val result = service.print(lines)
+
+            if (result.printed) {
                 BridgeResponse.json(
                     200,
-                    """{"printed":true,"bytes":${bytes.size},"lines":${lines.size}}""",
+                    """{"printed":true,"bytes":${result.bytes},"lines":${lines.size}}""",
+                )
+            } else {
+                BridgeResponse.json(
+                    502,
+                    """{"printed":false,"bytes":${result.bytes},"error":"${sanitize(result.error)}"}""",
                 )
             }
         },

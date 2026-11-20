@@ -116,7 +116,8 @@ class BridgeRoutesTest {
 
     @Test
     fun `print receipt hanya boleh di mode loket`() {
-        val printer = PrintService()
+        // ⭐ Printer palsu yang selalu menerima (transport ✓).
+        val printer = PrintService { true }
 
         val diLoket = router(mode = BridgeMode.LOKET, printer = printer).handle(
             BridgeRequest(
@@ -137,6 +138,47 @@ class BridgeRoutesTest {
             ),
         )
         assertEquals(403, diGate.status)
+    }
+
+    @Test
+    fun `print receipt benar-benar mengirim ke printer`() {
+        val sent = mutableListOf<ByteArray>()
+        val printer = PrintService { bytes ->
+            sent.add(bytes)
+            true
+        }
+
+        val response = router(mode = BridgeMode.LOKET, printer = printer).handle(
+            BridgeRequest(
+                "POST",
+                "/print/receipt",
+                headers = mapOf("x-bridge-token" to "secret-token"),
+                body = """{"lines":["STRUK","TOTAL 50000"]}""",
+            ),
+        )
+
+        assertEquals(200, response.status)
+        assertTrue(response.body.contains("\"printed\":true"))
+        assertEquals(1, sent.size)
+        assertTrue(String(sent[0], Charsets.UTF_8).contains("TOTAL 50000"))
+    }
+
+    @Test
+    fun `print receipt yang gagal menjawab 502 dengan alasan`() {
+        val printer = PrintService { false }
+
+        val response = router(mode = BridgeMode.LOKET, printer = printer).handle(
+            BridgeRequest(
+                "POST",
+                "/print/receipt",
+                headers = mapOf("x-bridge-token" to "secret-token"),
+                body = """{"lines":["STRUK"]}""",
+            ),
+        )
+
+        assertEquals(502, response.status)
+        assertTrue(response.body.contains("\"printed\":false"))
+        assertTrue(response.body.contains("Printer tidak merespons"))
     }
 
     @Test

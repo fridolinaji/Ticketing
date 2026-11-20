@@ -3,7 +3,7 @@
 @section('title', 'Loket · Ticketing Wahana')
 
 @section('content')
-<div x-data="loketApp" class="flex min-h-screen flex-col">
+<div x-data="loketApp" x-init="cashierName = @js($userName)" class="flex min-h-screen flex-col">
 
     <header class="flex flex-wrap items-center gap-3 border-b border-slate-800 bg-slate-900/60 px-4 py-3">
         <span class="rounded-lg bg-sky-500/15 px-3 py-1.5 text-sm font-bold tracking-widest text-sky-300 ring-1 ring-sky-500/40">
@@ -183,8 +183,17 @@
                 Tiket Terbit — <span x-text="lastSale?.invoice_no ?? ''"></span>
                 · <span x-text="lastSale ? formatRupiah(lastSale.grand_total) : ''"></span>
             </h1>
-            <button type="button" @click="ticketQr = []"
-                    class="rounded-lg border border-slate-700 px-3 py-1 text-xs text-slate-300">Tutup</button>
+            <div class="flex items-center gap-2">
+                {{-- ⭐ F6.15 — cetak struk lewat bridge (satu-satunya yang boleh bicara printer) --}}
+                <button type="button"
+                        @click="printReceipt()"
+                        :disabled="busy"
+                        class="rounded-lg bg-sky-500 px-4 py-1.5 text-xs font-bold text-slate-950 disabled:opacity-50">
+                    Cetak Struk
+                </button>
+                <button type="button" @click="ticketQr = []"
+                        class="rounded-lg border border-slate-700 px-3 py-1 text-xs text-slate-300">Tutup</button>
+            </div>
         </div>
 
         <div class="grid grid-cols-2 gap-4 sm:grid-cols-4">
