@@ -15,6 +15,12 @@ import { createScanner, extractTicketCode } from './qr-scanner';
 import { OfflineQueue } from './offline-queue';
 import { buildReceiptPayload, formatRupiah as rupiah } from './receipt';
 import { RC, buildBatchRef, buildQueueItem, validateOffline } from './offline-validator';
+import {
+    FLUSH_TICK_SECONDS,
+    afterFailedFlush,
+    afterSuccessfulFlush,
+    shouldAutoFlush,
+} from './flush-scheduler';
 
 window.Alpine = Alpine;
 
@@ -25,10 +31,29 @@ function csrfToken() {
 }
 
 /**
+ * ⭐ P0-4 — Timeout request (detik).
+ *
+ * ⭐ Kenapa wajib: tanpa timeout, `fetch` yang menggantung (server lokal
+ *   restart / query berat / koneksi putus) membuat state `busy` **macet
+ *   selamanya** ⇒ operator gate tidak bisa scan apa-apa lagi ⇒ req apa pun
+ *   berikutnya diabaikan. Timeout mengubah "menggantung" jadi "gagal cepat"
+ *   ⇒ UI tetap bisa dipakai ✓.
+ */
+export const REQUEST_TIMEOUT_MS = 10000;
+
+/**
  * POST JSON ke server (web app API).
  * Error dikembalikan sebagai nilai — tidak dilempar.
  */
-async function postJson(url, body) {
+async function postJson(url, body, timeoutMs = REQUEST_TIMEOUT_MS) {
+    // ⭐ AbortController: batalkan request kalau lewat batas waktu.
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timer = null;
+
+    if (controller) {
+        timer = setTimeout(() => controller.abort(), timeoutMs);
+    }
+
     try {
         const response = await fetch(url, {
             method: 'POST',
@@ -38,6 +63,7 @@ async function postJson(url, body) {
                 'X-CSRF-TOKEN': csrfToken(),
             },
             body: JSON.stringify(body),
+            signal: controller ? controller.signal : undefined,
         });
 
         let json = null;
@@ -54,12 +80,20 @@ async function postJson(url, body) {
             message: json && json.response ? json.response.message : null,
         };
     } catch (error) {
+        // ⭐ status 0 dipakai flow OFFLINE ✓ (server mati / timeout).
+        const timedOut = error && error.name === 'AbortError';
+
         return {
             ok: false,
             status: 0,
             body: null,
-            message: 'Server tidak bisa dihubungi. Mode offline aktif.',
+            message: timedOut
+                ? 'Server tidak merespons (timeout). Mode offline aktif.'
+                : 'Server tidak bisa dihubungi. Mode offline aktif.',
+            error: timedOut ? 'timeout' : 'jaringan',
         };
+    } finally {
+        if (timer) clearTimeout(timer);
     }
 }
 
@@ -77,6 +111,11 @@ Alpine.data('gateApp', () => ({
     bridge: { online: false, label: 'Bridge: belum dicek' },
     history: [],
     scanner: null,
+    // ⭐ P0-4 — penjadwal flush (retry berkala, bukan hanya event `online`)
+    flushAttempt: 0,
+    nextFlushAt: 0,
+    flushTimer: null,
+
     // ⭐ F6.13 — antrean offline
     queue: new OfflineQueue(),
     pendingSync: 0,
@@ -95,7 +134,23 @@ Alpine.data('gateApp', () => ({
 
         // ⭐ Saat koneksi kembali, antrean langsung dikirim.
         window.addEventListener('online', () => this.flushQueue());
+
+        // ⭐ P0-4 — flush juga saat app kembali ke foreground (operator buka
+        //   PWA lagi setelah server sempat mati) & pemeriksaan berkala.
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                this.flushQueue();
+            }
+        });
+
+        window.addEventListener('focus', () => this.flushQueue());
+
         this.flushQueue();
+
+        // ⭐ P0-4 — pemeriksaan berkala dengan backoff.
+        //   Event `online` TIDAK cukup: WiFi tetap nyala tapi server lokal
+        //   restart ⇒ event tidak pernah datang ⇒ antrean tersangkut ✗
+        this.flushTimer = setInterval(() => this.maybeAutoFlush(), FLUSH_TICK_SECONDS * 1000);
 
         // ⭐ Service worker minta flush (background sync).
         if (navigator.serviceWorker && 'serviceWorker' in navigator) {
@@ -209,6 +264,12 @@ Alpine.data('gateApp', () => ({
                     expired_at: this.ticket.expired_at ?? null,
                     redeemed_at: this.ticket.redeemed_at ?? null,
                 });
+            }
+
+            // ⭐ P0-4 — server hidup ⇒ antrean offline (jika ada) langsung
+            //   dikirim. Ini menutup kasus "WiFi nyala tapi server sempat mati".
+            if (this.pendingSync > 0) {
+                this.flushQueue();
             }
         } else {
             this.tone = 'error';
@@ -339,6 +400,28 @@ Alpine.data('gateApp', () => ({
     /**
      * ⭐ Kirim antrean offline ke server (kontrak F3 `device_sync_batches`).
      */
+    /**
+     * ⭐ P0-4 — Flush otomatis bila ada antrean & backoff sudah jatuh tempo.
+     *
+     * @returns {boolean} true kalau flush dicoba.
+     */
+    maybeAutoFlush() {
+        const pending = Number(this.pendingSync) || 0;
+
+        if (!shouldAutoFlush({
+            pendingCount: pending,
+            attempt: this.flushAttempt,
+            nextAllowedAt: this.nextFlushAt,
+            now: Date.now(),
+        })) {
+            return false;
+        }
+
+        this.flushQueue();
+
+        return true;
+    },
+
     async flushQueue() {
         if (!this.queue) return;
 
@@ -370,9 +453,20 @@ Alpine.data('gateApp', () => ({
         });
 
         if (!res.ok) {
-            // ⭐ Server masih tak bisa dihubungi → antrean tetap tersimpan.
+            // ⭐ Server masih tak bisa dihubungi → antrean tetap tersimpan
+            //   dan we'll coba lagi dengan backoff (P0-4).
+            const next = afterFailedFlush({ attempt: this.flushAttempt, now: Date.now() });
+
+            this.flushAttempt = next.attempt;
+            this.nextFlushAt = next.nextAllowedAt;
+
             return;
         }
+
+        // ⭐ P0-4 — server bisa dihubungi ⇒ antrean bisa dikirim.
+        //   Backoff direset supaya kegagalan berikutnya mulai dari awal.
+        this.flushAttempt = 0;
+        this.nextFlushAt = 0;
 
         const results = (res.body && res.body.data && res.body.data.results) || [];
         const accepted = [];
