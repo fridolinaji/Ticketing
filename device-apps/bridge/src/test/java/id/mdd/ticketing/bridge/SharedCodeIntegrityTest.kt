@@ -60,7 +60,7 @@ class SharedCodeIntegrityTest {
                 "a03462a362d97beed29cba93950b2804fe6cc2c812578113fad98de394bfdb30",
             "shared/src/main/java/id/mdd/ticketing/shared/crypto/TripleDes.kt" to
                 "bd763f570c5bdf1d19e391c2ef42639c8e81a2920b3e85e56a2efe3059277bc1",
-            "gate/src/main/java/id/mdd/ticketing/gate/hardware/GateBarrierProtocol.kt" to
+            "shared/src/main/java/id/mdd/ticketing/gate/hardware/GateBarrierProtocol.kt" to
                 "8f9d9ee37314ba7bd6603297eb09d6a96724773892ac0c5cbd32ba8c46f318d4",
         )
 

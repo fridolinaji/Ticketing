@@ -3,6 +3,7 @@ package id.mdd.ticketing.shared.device
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -35,6 +36,21 @@ data class DeviceSettings(
     val sharedKeyHex: String = "",
     /** Device id untuk sync antrean offline. */
     val deviceId: String = "",
+    // ── ⭐ P0-1 — konfigurasi bridge (F6.9/F6.15) ───────────────────
+    /** Mode bridge: `gate` atau `loket`. */
+    val bridgeMode: String = "gate",
+    /** Port HTTP lokal bridge. */
+    val bridgePort: Int = 8143,
+    /** Token bridge (wajib diisi di produksi; kosong = auth dimatikan). */
+    val bridgeToken: String = "",
+    /** Device secret untuk heartbeat lisensi. */
+    val deviceSecret: String = "",
+    /** Origin web app yang boleh memanggil bridge (dipisah koma). */
+    val bridgeOrigins: String = "",
+    /** Host printer ESC/POS (kosong = printer belum dikonfigurasi). */
+    val printerHost: String = "",
+    /** Port printer ESC/POS (standar kiosk = 9100). */
+    val printerPort: Int = 9100,
 ) {
     val isConfigured: Boolean get() = baseUrl.isNotBlank() && tid.isNotBlank()
     val isKeyCeremonyReady: Boolean get() = sharedKeyHex.length == 48
@@ -53,6 +69,14 @@ class DeviceConfig(private val context: Context) {
         val SN = stringPreferencesKey("sn")
         val SHARED_KEY = stringPreferencesKey("shared_key_hex")
         val DEVICE_ID = stringPreferencesKey("device_id")
+        // ⭐ P0-1
+        val BRIDGE_MODE = stringPreferencesKey("bridge_mode")
+        val BRIDGE_PORT = intPreferencesKey("bridge_port")
+        val BRIDGE_TOKEN = stringPreferencesKey("bridge_token")
+        val DEVICE_SECRET = stringPreferencesKey("device_secret")
+        val BRIDGE_ORIGINS = stringPreferencesKey("bridge_origins")
+        val PRINTER_HOST = stringPreferencesKey("printer_host")
+        val PRINTER_PORT = intPreferencesKey("printer_port")
     }
 
     /** Alur konfigurasi saat ini. */
@@ -65,6 +89,13 @@ class DeviceConfig(private val context: Context) {
             sn = p[Keys.SN].orEmpty(),
             sharedKeyHex = p[Keys.SHARED_KEY].orEmpty(),
             deviceId = p[Keys.DEVICE_ID].orEmpty(),
+            bridgeMode = p[Keys.BRIDGE_MODE] ?: "gate",
+            bridgePort = p[Keys.BRIDGE_PORT] ?: 8143,
+            bridgeToken = p[Keys.BRIDGE_TOKEN].orEmpty(),
+            deviceSecret = p[Keys.DEVICE_SECRET].orEmpty(),
+            bridgeOrigins = p[Keys.BRIDGE_ORIGINS].orEmpty(),
+            printerHost = p[Keys.PRINTER_HOST].orEmpty(),
+            printerPort = p[Keys.PRINTER_PORT] ?: 9100,
         )
     }
 
@@ -78,6 +109,14 @@ class DeviceConfig(private val context: Context) {
             p[Keys.SN] = settings.sn
             p[Keys.SHARED_KEY] = settings.sharedKeyHex
             p[Keys.DEVICE_ID] = settings.deviceId
+            // ⭐ P0-1
+            p[Keys.BRIDGE_MODE] = settings.bridgeMode
+            p[Keys.BRIDGE_PORT] = settings.bridgePort
+            p[Keys.BRIDGE_TOKEN] = settings.bridgeToken
+            p[Keys.DEVICE_SECRET] = settings.deviceSecret
+            p[Keys.BRIDGE_ORIGINS] = settings.bridgeOrigins
+            p[Keys.PRINTER_HOST] = settings.printerHost
+            p[Keys.PRINTER_PORT] = settings.printerPort
         }
     }
 }

@@ -8,6 +8,15 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import id.mdd.ticketing.bridge.BridgeRuntime
+import id.mdd.ticketing.bridge.InMemoryBridgeConfig
+import id.mdd.ticketing.bridge.print.PrintService
+import id.mdd.ticketing.bridge.print.TcpPrintTransport
+import id.mdd.ticketing.shared.device.DeviceConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * ⭐ F6.11 — Foreground service yang holding bridge tetap hidup.
@@ -25,8 +34,44 @@ class BridgeForegroundService : Service() {
         createChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
 
-        // ⭐ Gagal start TIDAK boleh crash service (mis. port sudah dipakai).
-        BridgeRuntime.start()
+        // ⭐ P0-1 — konfigurasi device (mode/port/token/printer) dimuat dulu,
+        //   baru server dinyalakan. Gagal start TIDAK boleh crash service.
+        BridgeRuntime.config = InMemoryBridgeConfig()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            applyDeviceSettings()
+            BridgeRuntime.start()
+        }
+    }
+
+    /**
+     * ⭐ Terapkan konfigurasi tersimpan ke [BridgeRuntime].
+     *
+     * Printer hanya dipasang kalau host-nya diisi — kalau kosong, endpoint
+     * cetak akan menjawab "printer belum dikonfigurasi" (bukan crash) ✓.
+     */
+    private suspend fun applyDeviceSettings() {
+        val settings = DeviceConfig(applicationContext).settings.first()
+
+        BridgeRuntime.configure(
+            mode = BridgeLauncher.resolveMode(settings.bridgeMode),
+            port = settings.bridgePort,
+            token = settings.bridgeToken,
+            deviceId = settings.deviceId,
+            deviceSecret = settings.deviceSecret,
+            serverBaseUrl = settings.baseUrl,
+        )
+
+        val origins = BridgeLauncher.parseOrigins(settings.bridgeOrigins)
+
+        if (origins.isNotEmpty()) {
+            BridgeRuntime.allowedOrigins = origins
+        }
+
+        if (settings.printerHost.isNotBlank()) {
+            BridgeRuntime.printer = PrintService(
+                TcpPrintTransport(settings.printerHost, settings.printerPort),
+            )
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

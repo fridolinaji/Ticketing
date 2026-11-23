@@ -34,10 +34,9 @@ android {
 
     sourceSets {
         getByName("main") {
-            // ⭐ Re-use `GateBarrierProtocol.kt` **byte-per-byte** dari modul gate.
-            // File TIDAK dipindah & TIDAK diubah — hanya dimuat ke bridge.
-            // (Modul `gate` adalah *application* → tidak bisa jadi dependency.)
-            java.srcDir("../gate/src/main/java/id/mdd/ticketing/gate/hardware")
+            // ⭐ P0-1 — `GateBarrierProtocol.kt` kini tinggal di modul `:shared`
+            // (byte-per-byte sama, package sama) supaya bisa dipakai gate DAN
+            // bridge tanpa kelas dobel saat digabung ke satu APK.
         }
     }
 }
@@ -49,6 +48,9 @@ dependencies {
     // ⭐ Bridge TANPA dependency runtime: hanya JDK (ServerSocket) + Kotlin stdlib.
     //  Tujuannya APK kecil & permukaan serang tetap kecil.
     implementation(libs.kotlinx.coroutines.android)
+
+    // ⭐ P0-1 — DeviceConfig (shared) memakai DataStore Preferences.
+    implementation(libs.datastore.preferences)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

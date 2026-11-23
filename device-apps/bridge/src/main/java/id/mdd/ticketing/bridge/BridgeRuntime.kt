@@ -25,6 +25,15 @@ object BridgeRuntime {
     @Volatile
     var config: BridgeConfig = InMemoryBridgeConfig()
 
+    /**
+     * ⭐ P0-1 — Printer opsional (diisi dari konfigurasi device).
+     *
+     * Kosong = printer belum dikonfigurasi ⇒ endpoint cetak menjawab
+     * "printer belum dikonfigurasi" (bukan crash) ✓.
+     */
+    @Volatile
+    var printer: PrintService? = null
+
     /** Origin yang boleh memanggil bridge (halaman web di perangkat ini). */
     @Volatile
     var allowedOrigins: Set<String> = setOf("http://127.0.0.1:8137", "https://127.0.0.1:8137")
@@ -38,6 +47,30 @@ object BridgeRuntime {
         get() = server?.isRunning == true
 
     /**
+     * ⭐ P0-1 — Terapkan konfigurasi perangkat ke bridge.
+     *
+     * Dipanggil oleh `BridgeForegroundService` sebelum server dinyalakan,
+     * supaya mode / port / token **tidak pernah** hardcode.
+     */
+    fun configure(
+        mode: String,
+        port: Int,
+        token: String,
+        deviceId: String = "",
+        deviceSecret: String = "",
+        serverBaseUrl: String = "",
+    ) {
+        config = InMemoryBridgeConfig(
+            deviceId = deviceId,
+            deviceSecret = deviceSecret,
+            bridgeToken = token,
+            serverBaseUrl = serverBaseUrl,
+            mode = mode,
+            port = if (port > 0) port else 8143,
+        )
+    }
+
+    /**
      * Jalankan server bridge + heartbeat.
      *
      * @return true kalau server berhasil bind.
@@ -45,7 +78,7 @@ object BridgeRuntime {
     fun start(
         card: CardService? = null,
         barrier: BarrierService? = null,
-        printer: PrintService? = null,
+        printer: PrintService? = this.printer,
     ): Boolean {
         if (server?.isRunning == true) return true
 

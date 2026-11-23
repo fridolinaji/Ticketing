@@ -26,7 +26,7 @@
 
         <!-- ⭐ Receiver NFC untuk tag kartu -->
         <receiver
-            android:name=".nfc.CardReaderActivity"
+            android:name=".nfc.CardReaderReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.nfc.action.TAG_DISCOVERED" />

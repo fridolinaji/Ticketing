@@ -16,6 +16,7 @@ import id.mdd.ticketing.loket.data.LoketRepository
 import id.mdd.ticketing.loket.ui.LoketScreen
 import id.mdd.ticketing.loket.ui.LoketViewModel
 import id.mdd.ticketing.shared.api.PrepaidApi
+import id.mdd.ticketing.bridge.android.BridgeLauncher
 import id.mdd.ticketing.shared.device.DeviceConfig
 import id.mdd.ticketing.shared.device.DeviceSettings
 import id.mdd.ticketing.shared.device.DeviceSetupScreen
@@ -33,6 +34,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // ⭐ P0-1 — nyalakan bridge lokal (HTTP 127.0.0.1:8xxx) supaya PWA
+        //   bisa buka gerbang & cetak struk di perangkat ini.
+        BridgeLauncher.start(applicationContext, BridgeLauncher.MODE_LOKET)
 
         val config = DeviceConfig(applicationContext)
 

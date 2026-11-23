@@ -15,6 +15,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import id.mdd.ticketing.gate.data.GateRepository
 import id.mdd.ticketing.gate.ui.GateScreen
 import id.mdd.ticketing.gate.ui.GateViewModel
+import id.mdd.ticketing.bridge.android.BridgeLauncher
 import id.mdd.ticketing.shared.device.DeviceConfig
 import id.mdd.ticketing.shared.device.DeviceSetupScreen
 import id.mdd.ticketing.shared.device.DeviceSettings
@@ -34,6 +35,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // ⭐ P0-1 — nyalakan bridge lokal (HTTP 127.0.0.1:8xxx) supaya PWA
+        //   bisa buka gerbang & cetak struk di perangkat ini.
+        BridgeLauncher.start(applicationContext, BridgeLauncher.MODE_GATE)
 
         val config = DeviceConfig(applicationContext)
 

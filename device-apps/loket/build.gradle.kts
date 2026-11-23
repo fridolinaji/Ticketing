@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -18,10 +20,39 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // ⭐ P0-1 — signing APK.
+    // Kalau `keystore.properties` tersedia (kunci klien) → dipakai.
+    // Kalau tidak → fallback ke debug key agar APK pilot tetap bisa di-install.
+    val keystorePropsFile = rootProject.file("keystore.properties")
+    val keystoreProps = Properties().apply {
+        if (keystorePropsFile.exists()) {
+            keystorePropsFile.inputStream().use { load(it) }
+        }
+    }
+    val hasReleaseKeystore = keystoreProps.getProperty("storeFile") != null
+
+    signingConfigs {
+        create("release") {
+            if (hasReleaseKeystore) {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // ⭐ Signed dengan kunci klien bila tersedia; kalau tidak, tetap
+            //   pakai debug key supaya APK bisa di-install untuk uji lapangan.
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
         debug {
             applicationIdSuffix = ".debug"
@@ -49,6 +80,11 @@ android {
 
 dependencies {
     implementation(project(":shared"))
+
+    // ⭐ P0-1 — modul BRIDGE (HTTP lokal 127.0.0.1:8xxx).
+    // Tanpa depend ini, service/receiver bridge TIDAK ikut ter-merge ke APK
+    // ⇒ PWA tidak bisa buka gerbang / cetak struk di tablet.
+    implementation(project(":bridge"))
 
     // ⭐ BOM Compose WAJIB dipakai sebagai platform — tanpa ini library
     //   Compose tidak punya versi dan build gagal.
