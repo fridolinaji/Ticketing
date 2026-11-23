@@ -1,7 +1,7 @@
 # Runbook Deploy — Ticketing Wahana (server lokal onsite)
 
 > **Owner:** Hermes (profile `ticketing`) · **Target:** server onsite klien (LAN lokal, 24 tablet gate/loket)
-> **Status dokumen:** 19 Nov 2026 · berlaku untuk F0–F6.7
+> **Status dokumen:** 23 Nov 2026 · berlaku untuk F0–F6.15 + **P0-2 (config produksi)** + **P0-3 (backup)**
 > **Acuan:** `Design-Doc-Ticketing-Wahana.md` v2.2 · `Plan-F6-Kriptografi-TLS.md` · `Plan-F5-Lisensi-Bulanan.md`
 
 ---
@@ -16,6 +16,9 @@
 | 4 | Migrasi DB | Tabel/kolom baru (lisensi, keyring, `debug_token_hash`) | `php artisan migrate --force` |
 | 5 | Build aset frontend | `public/build` **tidak di-git** → tanpa build, CSS/JS tidak termuat | `npm ci && npm run build` |
 | 6 | Public key penerbit | Server klien hanya punya public key → tidak bisa terbitkan lisensi sendiri | `license_trusted_keys` |
+| 7 | ⭐ **`.env` produksi aman** | `ProductionGuard` **mengakhiri app** kalau `APP_DEBUG=true`, `APP_KEY` kosong, `SESSION_SECURE_COOKIE` bukan true, atau `INTERNAL_SERVICE_TOKEN` kosong | `backend/.env.example` (P0-2) |
+| 8 | ⭐ **Backup DB + uji restore** | Tanpa backup, satu galat = data penjualan hilang. Uji restore wajib (backup tanpa uji = bukan backup) | `backend/tools/backup-db.sh` + `restore-db.sh --drill` (P0-3) |
+| 9 | ⭐ **Bridge dalam APK** | Tanpa modul bridge di APK, tombol "Buka Gerbang" & "Cetak Struk" mati di tablet | `device-apps` → `assembleRelease` (P0-1) |
 
 ---
 
@@ -47,6 +50,63 @@ php ../tools/verify_f0.php      # 48/48
 php ../tools/verify_tls.php     # kesiapan TLS
 php artisan gate:master-key status   # keyring master key
 ```
+
+---
+
+## 1B. ⭐ P0-2 — Konfigurasi produksi (wajib)
+
+```bash
+# 1. Acuan produksi
+cp .env.example .env
+php artisan key:generate
+
+# 2. Isi WAJIB (lihat .env.example):
+#    APP_ENV=production      APP_DEBUG=false
+#    APP_URL=https://<host onsite>
+#    SESSION_SECURE_COOKIE=true   SESSION_HTTP_ONLY=true
+#    INTERNAL_SERVICE_TOKEN=<random panjang>
+#    BRIDGE_TOKEN=<random panjang>
+#    DB_* → PostgreSQL produksi
+
+# 3. Verifikasi — app HARUS gagal boot bila konfigurasi belum aman:
+php artisan about
+#   Kalau muncul "Konfigurasi produksi tidak aman: ..." → perbaiki dulu.
+#   Kalau Environment=production & Debug Mode=OFF → aman.
+
+# 4. Jangan lupa cache setelah ubah .env
+php artisan config:cache && php artisan route:cache && php artisan view:cache
+```
+
+⭐ `ProductionGuard` hanya aktif di `APP_ENV=production` — lokal & testing tidak terpengaruh ✓.
+
+---
+
+## 1C. ⭐ P0-3 — Backup DB & uji restore (wajib)
+
+```bash
+# Backup sekali (verifikasi otomatis: file ada, tidak nol, DAPAT DIBACA pg_restore)
+backend/tools/backup-db.sh
+
+# Uji restore ke DB uji (data asli TIDAK disentuh) + cek isi + bersihkan
+backend/tools/restore-db.sh --drill
+```
+
+⏰ Jadwal (sudah dipasang di crontab server dev — pasang juga di produksi):
+```cron
+15 2 * * * /path/ke/backend/tools/backup-db.sh      >> /var/log/ticketing-backup.log 2>&1
+30 3 * * 0 /path/ke/backend/tools/restore-db.sh --drill >> /var/log/ticketing-backup.log 2>&1
+```
+
+| Aspek | Nilai |
+|:--|:--|
+| Lokasi default | `/home/hype_amd/backups/ticketing` (**bukan /tmp** — tmpfs = RAM) |
+| Format | `pg_dump -Fc` (custom, compressed) ⇒ bisa `pg_restore` per objek |
+| Verifikasi | ukuran ≥ 1 KB **dan** `pg_restore --list` berhasil |
+| Retensi | harian 14 hari · mingguan 8 minggu (file Senin) |
+| Restore ke produksi | `restore-db.sh <file> --prod` → minta konfirmasi ketik nama DB |
+
+⭐ **Cek restore tiap minggu** — file backup yang tidak pernah diuji restore
+   sering kali sudah korup/ketimpa tanpa disadari ✓.
 
 ---
 
