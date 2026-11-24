@@ -26,7 +26,15 @@ android {
 
     // ⭐ P0-1 — signing APK.
     // Kalau `keystore.properties` tersedia (kunci klien) → dipakai.
-    // Kalau tidak → fallback ke debug key agar APK pilot tetap bisa di-install.
+    //
+    // ⭐⭐ P1 — WAJIB ada keystore untuk release build. Alasannya:
+    //   1. APK tanpa signature → Android menolak install.
+    //   2. Yang lebih penting: kalau signature-nya NANTI BERUBAH, Android
+    //      menolak update → APK lama harus di-uninstall → **data lisensi,
+    //      cache master data, dan antrean offline ikut HILANG**.
+    //   3. Debug key itu PUBLIK diketahui semua orang (password "android")
+    //      → tidak boleh jadi tanda tangan produksi.
+    //   ⇒ release build TIDAK BOLEH diam-diam fallback ke debug key.
     val keystorePropsFile = rootProject.file("keystore.properties")
     val keystoreProps = Properties().apply {
         if (keystorePropsFile.exists()) {
@@ -34,6 +42,9 @@ android {
         }
     }
     val hasReleaseKeystore = keystoreProps.getProperty("storeFile") != null
+    // Opt-in eksplisit untuk APK pilot (signature debug) — harus conscious.
+    val allowDebugSignedRelease =
+        (project.findProperty("allowDebugSignedRelease") as String?)?.toBoolean() ?: false
 
     signingConfigs {
         create("release") {
@@ -50,11 +61,12 @@ android {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // ⭐ Signed dengan kunci klien bila tersedia; kalau tidak, tetap
-            //   pakai debug key supaya APK bisa di-install untuk uji lapangan.
+            // ⭐ Signed dengan kunci klien bila tersedia.
+            // ⭐ Kalau TIDAK ada → BUILD GAGAL (kecuali opt-in eksplisit).
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {
+                logger.lifecycle("⚠️  Release build memakai DEBUG key (pilot) — jangan dipakai produksi!")
                 signingConfigs.getByName("debug")
             }
         }
@@ -62,6 +74,33 @@ android {
             applicationIdSuffix = ".debug"
         }
     }
+
+    // ⭐⭐ P1 — GERUNG WAJIB: release build TANPA keystore klien harus GAGAL.
+    //
+    //   Ditaruh di level TASK (bukan saat konfigurasi) supaya:
+    //     • `assembleDebug` tetap jalan normal (tidak terganggu) ✓
+    //     • `assembleRelease` baru gagal — dan gagal SEBELUM APKproduced ✓
+    //
+    //   Kenapa wajib: debug key itu publik diketahui semua orang (password
+    //   "android") ⇒ APK produksi signed dengan debug key bisa ditiru /
+    //   di-"update" orang lain. Dan kalau signature berubah belakangan,
+    //   Android menolak update ⇒ APK lama harus di-uninstall ⇒ data lisensi,
+    //   cache master data, dan antrean offline ikut hilang.
+    tasks.matching { it.name == "assembleRelease" || it.name.endsWith("Release") && it.name.startsWith("assemble") }
+        .configureEach {
+            doFirst {
+                if (!hasReleaseKeystore && !allowDebugSignedRelease) {
+                    throw GradleException(
+                        "\n" +
+                        "  ⛔ RELEASE BUILD butuh keystore klien (device-apps/keystore.properties).\n" +
+                        "     Lihat: device-apps/keystore.properties.example\n" +
+                        "          device-apps/tools/generate-keystore.sh\n" +
+                        "     Untuk APK pilot sementara saja, tambahkan:\n" +
+                        "        gradle assembleRelease -PallowDebugSignedRelease=true\n"
+                    )
+                }
+            }
+        }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

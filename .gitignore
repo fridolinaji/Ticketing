@@ -14,3 +14,14 @@
 .DS_Store
 /.hermes/
 /.corpus/
+
+# ⭐ P0-6/P1 — KUNCI RAHASIA TANDA TANGAN APK.
+# File ini berisi private key. JANGAN pernah masuk git (private key bocor
+# = orang lain bisa menandatangani "update" APK kita).
+*.keystore
+*.jks
+*.p12
+keystore.properties
+device-apps/keystore.properties
+device-apps/release/*.keystore
+device-apps/release/*.jks
