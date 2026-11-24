@@ -1,7 +1,11 @@
 # Design Doc — Trial Kartu End-to-End (TKL Ecopark)
 
 > **Tanggal:** 24 Nov 2026 · **Fase:** P1-Trial · **Status:** ⏳ menunggu persetujuan
-> **Sumber kebenaran domain:** audit binary `docs/device/Kontrak-Device.md`
+> **Sumber kebenaran domain:** audit binary `docs/device/Kontrak-Device.md` + decompile vendor
+> (`docs/card-engine/Analisis-Korpus-APK-Loket.md`)
+> ⭐ **Aturan urutan di §1 berasal dari kutipan klien**, diperkuat bukti decompile vendor —
+> **bukan** dari `Kontrak-Device.md` (dokumen itu tidak menyebut urutan potong-vs-palang;
+> yang tertulis hanya alur *tiket*: "server validasi → tablet buka barrier → sensor").
 > (decompile `co_id_mdd_gatep18q.apk` / `GP18Q_1.56` + `dolan_tablet.apk`)
 
 ---
@@ -85,7 +89,7 @@ product_id, kode_gate`
 | Sensor | — | `INPUT ON` / `INPUT OFF` |
 
 **9600 baud, 4 channel.** Tablet = gate controller.
-⭐ `GateBarrierProtocol.kt` (sudah ada, terverifikasi byte-per-byte) **tidak diubah**.
+⭐ `GateBarrierProtocol.kt` (sudah ada; terkunci lewat *unit test perilaku*) **tidak diubah**.
 
 ### 2.5 Setting device (`SettingsFragment`)
 
@@ -179,7 +183,8 @@ Body = `SecureApiRequest { "data": "<base64>" }`, terenkripsi **AES/CBC/PKCS5Pad
 TERMINAL (GATE01) ──gate_sectors──> PRODUCT_SECTOR ──> PRODUCTS (code, price)
         │
         └─ TAP KARTU → potong harga produk dari saldo (CardLedger::debit)
-                       → catat card_transactions → lanjutkan card_session
+                       → catat card_transactions (lewat `CardLedger::debit`) → catat `card_session`
+  ⭐ **writer `card_sessions` BELUM ada di produksi** (hanya report yang membacanya) ⇒ pekerjaan BARU
 ```
 
 ⭐ `product_prices` + `gate_sectors` + `product_sectors` sudah ada; tinggal diisi
@@ -213,8 +218,15 @@ interface CardReader {
 tidak ada crypto yang diduplikasi (server & device tetap 1 sumber kebenaran
 per bidangnya: value block = device, ledger saldo = server).
 
-⭐ Verifikasi silang wajib: **CRC PHP (`ValueBlockCrc.php`) harus cocok byte-per-byte
-dengan CRC Kotlin** untuk blok yang sama.
+⭐ **Status paritas CRC (hasil builder check):** algoritma PHP & Kotlin **sudah IDENTIK**
+(tabel CRC-32 & semantik xor sama; MAC blok `50c30000010000000200000000000000` →
+`98807df5` di kedua sisi).
+⭐ **Yang BELUM ada: fixture bersama** — vektor PHP (12) & Kotlin (17) **0 yang identik**,
+jadi paritasnya kebetulan benar tapi belum *terkunci*.
+⭐ **Pola sudah ada** → `crypto-service/tests/Fixtures/golden_vectors.json` +
+`parity_vectors.txt` + `docs/crypto-service/Kontrak-Library-Crypto.md`.
+⇒ **Perbaikan: satu fixture JSON yang dibaca PHP & Kotlin** (di luar cakupan trial,
+tapi wajib sebelum kartu fisik dipakai).
 
 ---
 
@@ -241,7 +253,7 @@ dengan CRC Kotlin** untuk blok yang sama.
 
 | # | Komponen | Lokasi | Peran |
 |:-:|:--|:--|:--|
-| 1 | `CardRegistrationService` | `backend/app/Services/Card/` | registrasi kartu (loket): buat `cards` + `card_sessions` awal |
+| 1 | `CardRegistrationService` | `backend/app/Services/Card/` | registrasi kartu (loket): buat `cards` + **writer `card_sessions` baru** (tabel & report sudah ada, writer-nya belum) |
 | 2 | `CardGateService` | `backend/app/Services/Card/` | ⭐ **orchestrasi tap kartu di gerbang** (urutan §5.3) |
 | 3 | `GateWebController` (+method kartu) | `backend/app/Http/Controllers/Api/Gate/` | endpoint web mode kartu |
 | 4 | `LoketWebController` (+method kartu) | `backend/app/Http/Controllers/Api/Loket/` | registrasi + top-up kartu |
@@ -283,6 +295,8 @@ tap(cardUid)
        cards.balance_cached + card_histories). Tabel punya
        UNIQUE(merchant_id, idempotency_key) ⇒ insert kedua akan GAGAL.
  7. if palang GAGAL → rollback: refund LANGSUNG KE KARTU + catat refund
+    ⭐ **Keputusan audit: 2 baris** (`deduct` lalu `refund`), bukan 1 baris `void`
+       — lebih mudah direkonsiliasi dengan mutasi yang terjadi di kartu
  8. sync ke server saat online              (async, boleh offline)
 ```
 
@@ -301,10 +315,13 @@ Untuk trial: server membangkitkan bahan kunci **per-terminal-per-sesi**, dipakai
 | Data | Nilai |
 |:--|:--|
 | Tenant | `ECOPARK` |
-| Produk 1 | `ENT-001` "Tiket Masuk Taman" — harga **10.000** |
+| Produk 1 | `ENT-001` "Tiket Masuk Taman" — harga **10.000** ⭐ **BELUM ADA di DB** |
 | Produk 2 | `WHA-001` "Wahana Utama" — harga **50.000** (sudah ada) |
 | Produk 3 | `WHA-002` "Kereta Mini" — harga **25.000** |
-| Terminal | `GATE01` (pintu masuk → ENT-001), `GATE02` (wahana → WHA-001) |
+| Terminal | `GATE01` (pintu masuk → ENT-001), `GATE02` (wahana → WHA-001) ⭐ **`GATE02` belum ada** (hanya GATE01) |
+
+⭐ **Data trial harus DIBUAT** (bukan "diisi") — 4 tabel: `products` + `product_prices` +
+`product_sectors` (kode_gate) + `gate_sectors` (terminal_id → product_sector_id).
 | Kartu demo | 3 kartu, saldo awal 0 |
 
 ---
