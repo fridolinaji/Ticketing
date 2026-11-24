@@ -33,6 +33,15 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(120)->by($key);
         });
 
+        // ⭐ P0-6 — AUDIT KEAMANAN: route login TIDAK punya rate limit
+        //   ⇒ brute force password tak terbatas. Batasi 5 percobaan/menit
+        //   per (IP + username) ✓.
+        RateLimiter::for('login', function (Request $request) {
+            $key = 'login:'.strtolower((string) $request->input('username')).'|'.$request->ip();
+
+            return Limit::perMinute(5)->by($key);
+        });
+
         // ⭐ F6.6 — saat TLS aktif, cookie sesi WAJIB `Secure`.
         //   Tanpa ini sesi bisa bocor lewat http:// (mis. bookmark lama).
         if (config('tls.enabled')) {
@@ -73,6 +82,9 @@ class AppServiceProvider extends ServiceProvider
             ],
             'logging' => [
                 'default' => config('logging.default'),
+            ],
+            'gate' => [
+                'require_device_token' => config('gate.require_device_token'),
             ],
         ]);
 

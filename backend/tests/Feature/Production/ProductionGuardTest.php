@@ -31,6 +31,11 @@ class ProductionGuardTest extends TestCase
             'logging' => [
                 'default' => 'stack',
             ],
+            // ⭐ P0-6 — device token WAJIB di produksi: tanpa ini API device
+            //   hanya dijaga kode terminal yang bisa ditebak (mis. GATE01).
+            'gate' => [
+                'require_device_token' => true,
+            ],
         ], $override);
     }
 
@@ -54,6 +59,15 @@ class ProductionGuardTest extends TestCase
         $codes = array_column($guard->fatals(), 'code');
 
         $this->assertContains('debug_on', $codes);
+    }
+
+    public function test_device_token_tidak_di_wajibkan_adalah_fatal(): void
+    {
+        $guard = new ProductionGuard();
+
+        $guard->check($this->safeConfig(['gate' => ['require_device_token' => false]]));
+
+        $this->assertContains('device_token_not_required', array_column($guard->fatals(), 'code'));
     }
 
     public function test_app_key_kosong_adalah_fatal(): void

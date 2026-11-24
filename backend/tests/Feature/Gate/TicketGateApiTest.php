@@ -45,7 +45,7 @@ class TicketGateApiTest extends TestCase
     // ────────────────────────────── envelope ──────────────────────────────
     public function test_envelope_has_exactly_the_expected_shape(): void
     {
-        $res = $this->postJson('/dolan/v1/ticket/inquiry', [
+        $res = $this->devicePost('/dolan/v1/ticket/inquiry', [
             'ticket_no' => 'TKT-ACTIVE-001',
             'terminal'  => 'GATE01',
         ]);
@@ -66,7 +66,7 @@ class TicketGateApiTest extends TestCase
 
     public function test_payload_field_names_match_the_apk_exactly(): void
     {
-        $body = $this->postJson('/dolan/v1/ticket/inquiry', [
+        $body = $this->devicePost('/dolan/v1/ticket/inquiry', [
             'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
         ])->assertOk()->json();
 
@@ -79,7 +79,7 @@ class TicketGateApiTest extends TestCase
 
     public function test_datetime_format_matches_simple_date_format_of_the_apk(): void
     {
-        $body = $this->postJson('/dolan/v1/ticket/inquiry', [
+        $body = $this->devicePost('/dolan/v1/ticket/inquiry', [
             'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
         ])->assertOk()->json();
 
@@ -92,7 +92,7 @@ class TicketGateApiTest extends TestCase
 
     public function test_empty_datetime_fields_are_empty_strings_not_null(): void
     {
-        $body = $this->postJson('/dolan/v1/ticket/inquiry', [
+        $body = $this->devicePost('/dolan/v1/ticket/inquiry', [
             'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
         ])->assertOk()->json();
 
@@ -104,7 +104,7 @@ class TicketGateApiTest extends TestCase
     // ────────────────────────────── inquiry ──────────────────────────────
     public function test_inquiry_valid_ticket_returns_200(): void
     {
-        $body = $this->postJson('/dolan/v1/ticket/inquiry', [
+        $body = $this->devicePost('/dolan/v1/ticket/inquiry', [
             'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
         ])->assertOk()->json();
 
@@ -114,7 +114,7 @@ class TicketGateApiTest extends TestCase
 
     public function test_inquiry_expired_ticket_returns_601_with_http_200(): void
     {
-        $res = $this->postJson('/dolan/v1/ticket/inquiry', [
+        $res = $this->devicePost('/dolan/v1/ticket/inquiry', [
             'ticket_no' => 'TKT-EXPIRED-001', 'terminal' => 'GATE01',
         ]);
 
@@ -125,7 +125,7 @@ class TicketGateApiTest extends TestCase
 
     public function test_inquiry_unknown_ticket_returns_404_with_http_200(): void
     {
-        $res = $this->postJson('/dolan/v1/ticket/inquiry', [
+        $res = $this->devicePost('/dolan/v1/ticket/inquiry', [
             'ticket_no' => 'TKT-TIDAK-ADA', 'terminal' => 'GATE01',
         ]);
 
@@ -135,7 +135,7 @@ class TicketGateApiTest extends TestCase
 
     public function test_inquiry_writes_audit_usage(): void
     {
-        $this->postJson('/dolan/v1/ticket/inquiry', [
+        $this->devicePost('/dolan/v1/ticket/inquiry', [
             'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
         ])->assertOk();
 
@@ -145,7 +145,7 @@ class TicketGateApiTest extends TestCase
     // ────────────────────────────── redeem ──────────────────────────────
     public function test_redeem_marks_ticket_as_redeemed(): void
     {
-        $body = $this->postJson('/dolan/v1/ticket/redeem', [
+        $body = $this->devicePost('/dolan/v1/ticket/redeem', [
             'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
         ])->assertOk()->json();
 
@@ -157,11 +157,11 @@ class TicketGateApiTest extends TestCase
 
     public function test_double_scan_is_rejected_with_602(): void
     {
-        $this->postJson('/dolan/v1/ticket/redeem', [
+        $this->devicePost('/dolan/v1/ticket/redeem', [
             'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
         ])->assertOk();
 
-        $second = $this->postJson('/dolan/v1/ticket/redeem', [
+        $second = $this->devicePost('/dolan/v1/ticket/redeem', [
             'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
         ])->assertOk();
 
@@ -185,7 +185,7 @@ class TicketGateApiTest extends TestCase
 
     public function test_redeem_expired_ticket_returns_601(): void
     {
-        $res = $this->postJson('/dolan/v1/ticket/redeem', [
+        $res = $this->devicePost('/dolan/v1/ticket/redeem', [
             'ticket_no' => 'TKT-EXPIRED-001', 'terminal' => 'GATE01',
         ])->assertOk();
 
@@ -201,7 +201,7 @@ class TicketGateApiTest extends TestCase
         ]);
         DB::table('tickets')->where('ticket_no', 'TKT-ACTIVE-001')->update(['merchant_id' => $other]);
 
-        $res = $this->postJson('/dolan/v1/ticket/inquiry', [
+        $res = $this->devicePost('/dolan/v1/ticket/inquiry', [
             'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
         ])->assertOk();
 
@@ -211,11 +211,11 @@ class TicketGateApiTest extends TestCase
     // ────────────────────────────── exit ──────────────────────────────
     public function test_exit_records_exit_time(): void
     {
-        $this->postJson('/dolan/v1/ticket/redeem', [
+        $this->devicePost('/dolan/v1/ticket/redeem', [
             'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
         ])->assertOk();
 
-        $body = $this->postJson('/dolan/v1/ticket/exit', [
+        $body = $this->devicePost('/dolan/v1/ticket/exit', [
             'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
         ])->assertOk()->json();
 
@@ -225,13 +225,13 @@ class TicketGateApiTest extends TestCase
 
     public function test_exit_is_idempotent(): void
     {
-        $this->postJson('/dolan/v1/ticket/exit', [
+        $this->devicePost('/dolan/v1/ticket/exit', [
             'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
         ])->assertOk();
 
         $first = $this->ticket()->exited_at;
 
-        $this->postJson('/dolan/v1/ticket/exit', [
+        $this->devicePost('/dolan/v1/ticket/exit', [
             'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
         ])->assertOk();
 
@@ -241,13 +241,16 @@ class TicketGateApiTest extends TestCase
     // ────────────────────────────── auth device ──────────────────────────────
     public function test_request_without_terminal_is_rejected(): void
     {
+        // ⭐ P0-6 — TANPA kredensial apa pun (tanpa token, tanpa terminal) → 401.
+        //   Catatan: dengan token yang sah, terminal diturunkan otomatis dari
+        //   kredensial device (device.auth) ⇒ request sah tetap jalan.
         $this->postJson('/dolan/v1/ticket/inquiry', ['ticket_no' => 'TKT-ACTIVE-001'])
             ->assertStatus(401);
     }
 
     public function test_unknown_terminal_is_rejected(): void
     {
-        $this->postJson('/dolan/v1/ticket/inquiry', [
+        $this->devicePost('/dolan/v1/ticket/inquiry', [
             'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE99',
         ])->assertStatus(401);
     }
@@ -282,7 +285,7 @@ class TicketGateApiTest extends TestCase
     {
         config(['gate.require_device_token' => true]);
 
-        $this->postJson('/dolan/v1/ticket/inquiry', [
+        $this->devicePost('/dolan/v1/ticket/inquiry', [
             'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
         ], ['X-Device-Token' => env('SEED_DEVICE_TOKEN')])->assertOk();
     }
@@ -292,5 +295,19 @@ class TicketGateApiTest extends TestCase
         $credential = DeviceCredential::where('terminal_code', 'GATE01')->firstOrFail();
         $this->assertNotSame(env('SEED_DEVICE_TOKEN'), $credential->token_hash);
         $this->assertStringStartsWith('$2y$', $credential->token_hash, 'harus bcrypt hash');
+    }
+
+    /**
+     * ⭐ P0-6 — API device WAJIB device token (production guard + middleware).
+     *
+     * Helper ini menyisipkan `debug_token` ke payload bila belum ada.
+     * Payload eksplisit SELALU menang (array_merge) ⇒ test yang sengaja
+     * mengirim token salah tetap aman ✓.
+     */
+    private function devicePost(string $path, array $payload = [])
+    {
+        return $this->postJson($path, array_merge([
+            'debug_token' => env('SEED_DEVICE_TOKEN'),
+        ], $payload));
     }
 }

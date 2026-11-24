@@ -82,8 +82,14 @@ class AuthTest extends TestCase
         for ($i = 0; $i < 5; $i++) {
             $this->post('/login', ['username' => 'admin', 'password' => 'salah']);
         }
+
+        // ⭐ P0-6 — `throttle:login` kini memblokir percobaan ke-6 **sebelum**
+        //   password dicek ⇒ responsnya 429, bukan error validasi.
+        //   Inilah perilaku yang diinginkan: brute force terputus, dan admin
+        //   yang lockout 1 menit lalu bisa login lagi.
         $r = $this->post('/login', ['username' => 'admin', 'password' => env('SEED_ADMIN_PASSWORD')]);
-        $r->assertSessionHasErrors('username');
+        $r->assertStatus(429);
+
         // Percobaan ke-6 diblokir walau password benar.
         $this->assertGuest();
     }

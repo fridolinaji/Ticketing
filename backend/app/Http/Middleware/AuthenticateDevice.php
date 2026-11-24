@@ -144,6 +144,18 @@ class AuthenticateDevice
                     return $candidate;
                 }
             }
+
+            // ⭐ P0-6 — DEVICE TOKEN (header `X-Device-Token`) adalah kredensial
+            //  utama yang sebelumnya TIDAK pernah dipakai mencari kredensial.
+            //   Akibatnya request yang hanya membawa device token (mis.
+            //   `sync/status` yang tidak punya `tid`) tidak pernah ketemu
+            //   kredensial ⇒ 401 padahal tokennya benar.
+            //   Dicoba SETELAH jalur debug token ⇒ perilaku lama utuh.
+            foreach ($this->deviceTokenCandidates($request, $terminalCode) as $candidate) {
+                if ($candidate->verifyToken($token)) {
+                    return $candidate;
+                }
+            }
         }
 
         $sn = $request->input('sn');
@@ -159,6 +171,43 @@ class AuthenticateDevice
         }
 
         return null;
+    }
+
+    /**
+     * ⭐ P0-6 — Kandidat device untuk verifikasi **device token**
+     * (`X-Device-Token` / `token_hash`).
+     *
+     * Sama seperti `debugTokenCandidates()`: dipersempit lewat `sn` /
+     * `terminal_code` supaya tidak perlu memeriksa seluruh device (bcrypt
+     * mahal), dengan fallback terbatas 50 device.
+     *
+     * @return array<int, DeviceCredential>
+     */
+    private function deviceTokenCandidates(Request $request, ?string $terminalCode): array
+    {
+        $sn = $request->input('sn');
+
+        if (is_string($sn) && $sn !== '') {
+            $bySn = DeviceCredential::where('sn', $sn)->get();
+            if ($bySn->isNotEmpty()) {
+                return $bySn->all();
+            }
+        }
+
+        if ($terminalCode !== null && $terminalCode !== '') {
+            $byTerminal = DeviceCredential::where('terminal_code', $terminalCode)->get();
+            if ($byTerminal->isNotEmpty()) {
+                return $byTerminal->all();
+            }
+        }
+
+        // Fallback: device yang punya device token (dibatasi 50).
+        return DeviceCredential::whereNotNull('token_hash')
+            ->where('token_hash', '!=', '')
+            ->orderBy('id')
+            ->limit(50)
+            ->get()
+            ->all();
     }
 
     /**
@@ -199,7 +248,9 @@ class AuthenticateDevice
 
     private function resolveTerminalCode(Request $request): ?string
     {
-        foreach (['terminal', 'gate_id', 'terminal_code'] as $field) {
+        // ⭐ P0-6 — `tid` dipakai kontrak sinkron F3 (`mid`/`tid`).
+        //   Tanpa ini device tidak pernah terbaca ⇒ sync 401.
+        foreach (['terminal', 'gate_id', 'terminal_code', 'tid'] as $field) {
             $value = $request->input($field);
             if (is_string($value) && $value !== '') {
                 return $value;

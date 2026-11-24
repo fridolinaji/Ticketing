@@ -61,7 +61,7 @@ class SyncApiTest extends TestCase
     // ───────────────────────── master data ─────────────────────────
     public function test_master_returns_gates_products_and_terminals(): void
     {
-        $body = $this->postJson('/api/v1/sync/master', ['mid' => 'ECOPARK'])
+        $body = $this->syncPost('/api/v1/sync/master', ['mid' => 'ECOPARK'])
             ->assertOk()
             ->json();
 
@@ -87,7 +87,7 @@ class SyncApiTest extends TestCase
             'quota_number'=> 25,
         ])->save();
 
-        $body = $this->postJson('/api/v1/sync/master', ['mid' => 'ECOPARK'])
+        $body = $this->syncPost('/api/v1/sync/master', ['mid' => 'ECOPARK'])
             ->assertOk()
             ->json();
 
@@ -113,17 +113,26 @@ class SyncApiTest extends TestCase
             'active'       => true,
         ]);
 
-        $all = $this->postJson('/api/v1/sync/master', ['mid' => 'ECOPARK'])->json('data.gates');
+        // ⭐ P0-6 — endpoint sinkron kini WAJIB device token. Dengan token,
+        //   terminal diturunkan otomatis dari kredensial device; `tid` kosong
+        //   berarti "semua gate milik device itu" (mode unscoped, masih sah).
+        $all = $this->syncPost('/api/v1/sync/master', ['mid' => 'ECOPARK', 'tid' => ''])->json('data.gates');
         $this->assertContains(99, array_column($all, 'kodeGate'));
 
-        $scoped = $this->postJson('/api/v1/sync/master', ['mid' => 'ECOPARK', 'tid' => 'GATE01'])->json('data.gates');
+        $scoped = $this->syncPost('/api/v1/sync/master', ['mid' => 'ECOPARK', 'tid' => 'GATE01'])->json('data.gates');
+
+        $this->assertNotEmpty($scoped, 'gate yang ditugaskan ke GATE01 harus muncul');
         $this->assertNotContains(99, array_column($scoped, 'kodeGate'), 'gate yang tidak ditugaskan tidak boleh muncul');
+
+        // ⭐ P0-6 — tanpa device token ⇒ DITOLAK (sebelumnya route ini terbuka).
+        $unauth = $this->postJson('/api/v1/sync/master', ['mid' => 'ECOPARK', 'tid' => 'GATE01']);
+        $this->assertSame(401, $unauth->status(), 'sinkron tanpa device token harus ditolak');
     }
 
     // ───────────────────────── batch offline ─────────────────────────
     public function test_batch_applies_topup_item(): void
     {
-        $body = $this->postJson('/api/v1/sync/batch', [
+        $body = $this->syncPost('/api/v1/sync/batch', [
             'mid'       => 'ECOPARK',
             'tid'       => 'GATE01',
             'device_id' => 'DEV01',
@@ -147,7 +156,7 @@ class SyncApiTest extends TestCase
     {
         $this->seedBalance(100000);
 
-        $this->postJson('/api/v1/sync/batch', [
+        $this->syncPost('/api/v1/sync/batch', [
             'mid' => 'ECOPARK', 'tid' => 'GATE01', 'device_id' => 'DEV01',
             'batch_ref' => 'DEV01-SALE',
             'items' => [
@@ -162,7 +171,7 @@ class SyncApiTest extends TestCase
     {
         $this->seedBalance(50000);
 
-        $this->postJson('/api/v1/sync/batch', [
+        $this->syncPost('/api/v1/sync/batch', [
             'mid' => 'ECOPARK', 'tid' => 'GATE01', 'device_id' => 'DEV01',
             'batch_ref' => 'DEV01-REF',
             'items' => [
@@ -177,7 +186,7 @@ class SyncApiTest extends TestCase
     {
         $this->seedBalance(50000);
 
-        $body = $this->postJson('/api/v1/sync/batch', [
+        $body = $this->syncPost('/api/v1/sync/batch', [
             'mid' => 'ECOPARK', 'tid' => 'GATE01', 'device_id' => 'DEV01',
             'batch_ref' => 'DEV01-CLOSE',
             'items' => [
@@ -203,7 +212,7 @@ class SyncApiTest extends TestCase
     {
         $this->seedBalance(100000);
 
-        $this->postJson('/api/v1/sync/batch', [
+        $this->syncPost('/api/v1/sync/batch', [
             'mid' => 'ECOPARK', 'tid' => 'GATE01', 'device_id' => 'DEV01',
             'batch_ref' => 'DEV01-MAP',
             'items' => [
@@ -234,8 +243,8 @@ class SyncApiTest extends TestCase
             ],
         ];
 
-        $first  = $this->postJson('/api/v1/sync/batch', $payload)->assertOk()->json('data');
-        $second = $this->postJson('/api/v1/sync/batch', $payload)->assertOk()->json('data');
+        $first  = $this->syncPost('/api/v1/sync/batch', $payload)->assertOk()->json('data');
+        $second = $this->syncPost('/api/v1/sync/batch', $payload)->assertOk()->json('data');
 
         $this->assertSame($first['status'], $second['status']);
         $this->assertSame(1, $first['accepted']);
@@ -250,12 +259,12 @@ class SyncApiTest extends TestCase
     {
         $item = ['type' => 'topup', 'card_number' => '6281000000000099', 'amount' => 50000, 'reff_no' => 'SYNC-SAME-REFF'];
 
-        $this->postJson('/api/v1/sync/batch', [
+        $this->syncPost('/api/v1/sync/batch', [
             'mid' => 'ECOPARK', 'tid' => 'GATE01', 'device_id' => 'DEV01',
             'batch_ref' => 'DEV01-A', 'items' => [$item],
         ])->assertOk();
 
-        $this->postJson('/api/v1/sync/batch', [
+        $this->syncPost('/api/v1/sync/batch', [
             'mid' => 'ECOPARK', 'tid' => 'GATE01', 'device_id' => 'DEV01',
             'batch_ref' => 'DEV01-B', 'items' => [$item],
         ])->assertOk();
@@ -269,7 +278,7 @@ class SyncApiTest extends TestCase
     // ───────────────────────── error handling ─────────────────────────
     public function test_batch_without_batch_ref_is_business_error_http_200(): void
     {
-        $res = $this->postJson('/api/v1/sync/batch', [
+        $res = $this->syncPost('/api/v1/sync/batch', [
             'mid' => 'ECOPARK', 'items' => [],
         ]);
 
@@ -280,7 +289,7 @@ class SyncApiTest extends TestCase
 
     public function test_unknown_card_item_is_rejected_but_batch_is_partial(): void
     {
-        $body = $this->postJson('/api/v1/sync/batch', [
+        $body = $this->syncPost('/api/v1/sync/batch', [
             'mid' => 'ECOPARK', 'tid' => 'GATE01', 'device_id' => 'DEV01',
             'batch_ref' => 'DEV01-MIX',
             'items' => [
@@ -302,7 +311,7 @@ class SyncApiTest extends TestCase
 
     public function test_unknown_item_type_is_rejected(): void
     {
-        $body = $this->postJson('/api/v1/sync/batch', [
+        $body = $this->syncPost('/api/v1/sync/batch', [
             'mid' => 'ECOPARK', 'tid' => 'GATE01', 'device_id' => 'DEV01',
             'batch_ref' => 'DEV01-BADTYPE',
             'items' => [
@@ -317,7 +326,7 @@ class SyncApiTest extends TestCase
     // ───────────────────────── status ─────────────────────────
     public function test_status_lists_batches_of_device(): void
     {
-        $this->postJson('/api/v1/sync/batch', [
+        $this->syncPost('/api/v1/sync/batch', [
             'mid' => 'ECOPARK', 'tid' => 'GATE01', 'device_id' => 'DEV01',
             'batch_ref' => 'DEV01-ST-1',
             'items' => [
@@ -325,7 +334,7 @@ class SyncApiTest extends TestCase
             ],
         ])->assertOk();
 
-        $body = $this->postJson('/api/v1/sync/status', [
+        $body = $this->syncPost('/api/v1/sync/status', [
             'mid' => 'ECOPARK', 'device_id' => 'DEV01',
         ])->assertOk()->json();
 
@@ -354,5 +363,22 @@ class SyncApiTest extends TestCase
             ['card_id' => $this->card->id],
             ['prev_balance' => 0, 'last_balance' => $amount, 'diff' => $amount, 'updated_at' => now()]
         );
+    }
+
+    /**
+     * ⭐ P0-6 — Helper request sinkron yang **wajib** membawa kredensial device.
+     *
+     * ⭐ Sebelumnya route `api/v1/sync/*` tidak punya middleware sama sekali
+     *   ⇒ master data bocor & batch bisa disuntik. Sekarang route itu
+     *   memakai `device.auth` ⇒ test WAJIB mengirim:
+     *   - `debug_token` (device token, sama seperti API gate/prepaid) ✓
+     *   - `tid` (kode terminal) ✓
+     */
+    private function syncPost(string $path, array $payload = [])
+    {
+        return $this->postJson($path, array_merge([
+            'tid' => 'GATE01',
+            'debug_token' => env('SEED_DEVICE_TOKEN'),
+        ], $payload));
     }
 }

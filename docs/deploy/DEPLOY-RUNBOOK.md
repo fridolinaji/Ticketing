@@ -222,5 +222,61 @@ Jangan menjanjikan rotasi kartu sebelum itu terverifikasi.
 
 ---
 
+---
+
+## 8. Hardening server (P0-6 — audit keamanan pra-go-live)
+
+⭐ Ini **wajib** di server onsite. Semua item sudah teruji otomatis oleh
+`backend/tests/Feature/Security/P0SecurityAuditTest.php` (15 test).
+
+| # | Item | Cara menerapkan | Status |
+|:-:|:--|:--|:--|
+| 1 | `expose_php = Off` | `php.ini` **atau** vhost/pool: `php_admin_value[expose_php] = Off` | ⬜ onsite |
+| 2 | `display_errors = Off` | `php.ini` (error tetap masuk log) | ⬜ onsite |
+| 3 | `APP_DEBUG=false` terbaca sebagai `false` | ⭐ **jangan** pakai `(bool) env(...)` — `filter_var(..., FILTER_VALIDATE_BOOL)` | ✅ kode |
+| 4 | `GATE_REQUIRE_DEVICE_TOKEN=true` | wajib di `.env` produksi — tanpa ini cukup tahu kode terminal (`GATE01`) untuk memanggil API device | ✅ kode + guard |
+| 5 | `api/v1/sync/*` wajib device token | ✅ route sudah pakai `device.auth` + `throttle:device` | ✅ kode |
+| 6 | Route login di-rate-limit | ✅ `throttle:login` (5 percobaan/menit per IP+user) | ✅ kode |
+| 7 | Header `Permissions-Policy` + CSP | ✅ `config/tls.php` → header `tls.headers` | ✅ kode |
+| 8 | `device_secret` terenkripsi at-rest | ✅ AES-256-GCM (APP_KEY) + prefix `enc:v1:`; kolom `license_activations.device_secret` = **TEXT** | ✅ kode |
+| 9 | Halaman `welcome.blade.php` Laravel dihapus | ✅ | ✅ kode |
+| 10 | Backup + uji restore | `backend/tools/backup-db.sh` (harian 02:15) + `restore-db.sh --drill` (mingguan) | ✅ terpasang |
+
+⚠️ **Catatan proxy/CA**: `X-Powered-By` dihapus oleh item 1. Kalau masih muncul,
+`php.ini` yang aktif bukan yangdiedit — cek `php -i | grep "Loaded Configuration"`.
+
+### 8.1 ⚠️ Backup cron HANYA jalan kalau mesin hidup
+
+⭐ Terverifikasi 24 Nov 2026: cron 02:15 **tidak** jalan karena mesin dev
+tidur saat jadwalnya (`uptime` hanya 2:50 jam) ⇒ backup harian & drill
+mingguan terlewat **tanpa ada error yang terlihat**.
+
+**Di server onsite (PC/VPS khusus) ini tidak boleh terjadi.** Wajib dijalankan admin:
+
+```bash
+# 1. Pastikan cron aktif & stderr masuk log (kalau tidak, kegagalan diam-diam)
+crontab -l | grep ticketing
+grep CRON /var/log/syslog | tail -20
+
+# 2. Matikan sleep/hibernate, atau pakai systemd timer yang membangunkan
+#    mesin (OnCalendar + Persistent=true)
+
+# 3. Alarm bila backup &gt; 26 jam (isi monitoring / WA admin)
+find /home/hype_amd/backups/ticketing -name 'ticketing-*.dump' -mmin +1560
+```
+
+⭐ Backup manual tetap bisa dipakai kapan saja:
+`bash backend/tools/backup-db.sh` · uji restore: `bash backend/tools/restore-db.sh --drill`
+(terverifikasi 24 Nov 2026: 217 KB, 575 entri, restore 59 tabel, DB uji bersih).
+
+⚠️ **Device token harus diprovisikan ke tablet**: nilai token ada di
+`backend/.env` (`SEED_DEVICE_TOKEN`) dan harus sama dengan yang dipasang di
+konfigurasi device APK (field work, P1).
+
+---
+
 *Runbook disusun 19 Nov 2026 (Sesi 68). Bagian F6.6 (TLS) & F6.8 (audit) diselesaikan
-bersamaan; checklist CA & template nginx ada di `docs/deploy/` & `deploy/nginx/`.*
+bersamaan; checklist CA & template nginx ada di `docs/deploy/` & `deploy/nginx/`.
+**P0-6 (audit keamanan pra-go-live) ditambahkan 24 Nov 2026** — 1 celah kritis
+(route sinkron tanpa auth), 1 jebakan konfigurasi `(bool) env()`, 1 secret plaintext,
+serta 6 Finding lain; semuanya ditutup + dikunci 15 regression test.*

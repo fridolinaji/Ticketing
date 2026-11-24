@@ -11,7 +11,14 @@ return [
     | require_device_token = true  -> WAJIB token cocok (produksi).
     | require_device_token = false -> cukup terminal terdaftar & aktif (dev).
     */
-    'require_device_token' => (bool) env('GATE_REQUIRE_DEVICE_TOKEN', true),
+    // ⭐ P0-6 — JANGAN pakai (bool) env(): di PHP, (bool) "false" === TRUE,
+    //   jadi env "false" TETAP aktif ⇒ flag tidak bisa dimatikan.
+    //   filter_var + FILTER_VALIDATE_BOOL menghormati "true"/"false"/"1"/"0".
+    'require_device_token' => filter_var(
+        env('GATE_REQUIRE_DEVICE_TOKEN', true),
+        FILTER_VALIDATE_BOOL,
+        FILTER_NULL_ON_FAILURE
+    ) ?? true,
 
     // Header alternatif (device baru / reverse proxy).
     'token_header' => env('GATE_TOKEN_HEADER', 'X-Device-Token'),

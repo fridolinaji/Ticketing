@@ -54,6 +54,13 @@ final class ProductionGuard
             $this->fatal('missing_internal_token', 'INTERNAL_SERVICE_TOKEN kosong — route internal akan menolak semua request (fail-closed) dan crypto-service tidak bisa bicara.');
         }
 
+        // ── Wajib: device token aktif ───────────────────────────────
+        //   Tanpa ini API device hanya dijaga kode terminal yang
+        //   ditebak (mis. GATE01) ⇒ siapa pun di LAN bisa redeem tiket.
+        if (! $this->bool($config, 'gate.require_device_token')) {
+            $this->fatal('device_token_not_required', 'GATE_REQUIRE_DEVICE_TOKEN harus true di produksi — API device hanya dijaga kode terminal yang bisa ditebak.');
+        }
+
         // ── Peringatan: APP_URL harus https ──────────────────────────
         $url = (string) $this->get($config, 'app.url', '');
         if ($url !== '' && ! str_starts_with($url, 'https://')) {
