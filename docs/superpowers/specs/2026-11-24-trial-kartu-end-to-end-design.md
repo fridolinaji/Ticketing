@@ -15,13 +15,13 @@
 
 ```
 1. kartu ditap
-2. device baca kartu (UID, saldo, counter)
+2. device baca kartu (UID, REG DB, saldo, counter)
 3. device cek: saldo >= biaya gate?
 4. device POTONG di kartu  ← nilai block ditulis, counter++
-5. device catat ke server (transaksi + ledger)
-6. device buka palang  ← motor/dinamo berputar, *OUT{n}ON#
-7. sensor mendeteksi orang lewat (*TRIG / INPUT)
-8. device lapor ke server
+5. device buka palang  ← motor/dinamo berputar, *OUT{n}ON#
+6. device catat LOKAL (antrean, SQLite/lokal queue)
+7. device sync ke server  ← ASYNC, boleh offline
+8. sensor mendelike orang lewat → lapor
 ```
 
 ### Tiga aturan turunan
@@ -29,7 +29,7 @@
 | # | Aturan | Alasan |
 |:-:|:--|:--|
 | A | ⭐ **Palang TIDAK BOLEH terbuka kalau potong saldo gagal** | Saldo hilang + pengunjung terkunci = pengalaman terburuk |
-| B | ⭐ **Kalau potong saldo SUDAH berhasil tapi palang gagal → kartu harus di-refund** | Duit visitor sudah terpotong, dia harus tetap bisa masuk |
+| B | ⭐ **Kalau potong saldo SUDAH berhasil tapi palang gagal → refund LANGSUNG KE KARTU** | Duit visitor sudah terpotong, dia harus tetap bisa masuk. Refund ke **kartu** (bukan ke server) karena kartu = sumber kebenaran saldo |
 | C | ⭐ Potong saldo harus **idempoten** (anti tap ganda) | `MifareCardSession` sudah punya counter anti-replay; `reff_no` di server jadi pagar kedua |
 
 ⭐ Konsekuensi untuk trial: **urutan 4→5→6 wajib diuji**, bukan cuma "saldo berubah".
@@ -114,7 +114,41 @@ POST /topup-amount-list → daftar nominal
 POST /topup-confirm     → setor + approval_code + sam_report
 ```
 
-### 2.7 ⚠️ 8 endpoint `library/v1/*` — server kripto TERPISAH
+### 2.8 ⭐⭐ TERVERIFIKASI LANGSUNG DARI KODE VENDOR (decompile, bukan asumsi)
+
+Bukti lengkap: `docs/card-engine/Analisis-Korpus-APK-Loket.md` (47 KB, 8.493 file
+`.java` hasil decompile APK loket `2.0.54-D8-TKL`).
+
+**⭐ URUTAN TOP-UP — KARTU DULU, SERVER SUSULUL:**
+```
+PembayaranFragment.doTopUpBalance()            (:5011)
+  └→ MifareTicketingV3.topupBalanceCard(ticket, amount)
+       └→ topupBalanceCardTask()                (:1596)
+            └→ mddTicketingBalanceTopupJNI()    ★ TULIS VALUE BLOCK KARTU
+MainActivity.onSuccessTopupBalanceCard()        (:7879)
+  └→ POST /topup-confirm                        ★ SERVER, SETELAH KARTU
+```
+
+**⭐ URUTAN DEDUCT — POTONG KARTU DULU, SERVER ASYNC:**
+```
+setPrevBalanceCardDeduct()  → cek "Saldo Tidak Mencukupi" → doDeduct()
+  └→ MifareTicketingV3.deductBalanceCardTask()  (:2018)
+       └→ mddTicketingDeductJNI()               ★ POTONG SALDO DI KARTU
+  └→ onSuccessDeductBalanceCard() → Prepaid{DEDUCT} → SQLite lokal
+  └→ CloudService.SyncData() → POST /pos/transaction   ★ ASYNC, BISA OFFLINE
+```
+
+| Konsekuensi | Arti untuk desain kita |
+|:--|:--|
+| ⭐ **Kartu sudah berisi saldo baru saat `topup-confirm` dipanggil** | **Kartu = sumber kebenaran saldo.** Ledger server = cermin/rekonsiliasi, bukan kebenaran |
+| ⭐ Kalau `topup-confirm` gagal/offline, saldo kartu **tetap bertambah** | wajib ada jalur kirim ulang (`SyncDataPrepaidTopupNotConfirm`) — pola yang sudah kita punya di `device_sync_batches` ✓ |
+| ⭐ Server sync **asinkron & boleh offline** | ⭐ **Palang TIDAK boleh menunggu server.** Pembukaan palang ditentukan oleh sukses di KARTU |
+| ⭐ Identitas kartu = `ticket.getRegDb()` → `perso_reff` | lookup kartu pakai **REG DB**, bukan `card_number` |
+| ⭐ `getMKey()` native 48 byte → `initApiKey()` memecah MK/MC/WK (16+16+16) → `initDeriveKey()` menurunkan DK | ⭐ **Device memegang kunci** ⇒ Opsi A terkonfirmasi sebagai model vendor untuk build TKL |
+| ⭐ `library/v1/*` hanya aktif di build `-sb-` (server-binding); build TKL `2.0.54-D8-TKL` **tidak** memakainya | Opsi B = deployment berbeda, bukan mode yang dipakai klien ini |
+| ⚠️ `ApiUtils.encryptRequest()` menulis **DK ke logfile** tiap request | ⭐ **JANGAN tiru** — aturan no-secrets-in-code kita |
+
+### 2.9 ⚠️ 8 endpoint `library/v1/*` — server kripto TERPISAH
 
 `card-info`, `topup-balance`, `deduct-balance`, `post-perso`, `redeem-ticket`,
 `card-refund`, `topup-tickets`, `void-balance`
@@ -226,10 +260,10 @@ tap(cardUid)
  2. fee = harga produk untuk gate ini      (product_prices + gate_sectors)
  3. if balance < fee → GAGAL, palang TIDAK dibuka, pesan "saldo kurang"
  4. deduct di kartu                        (MifareCardSession.deduct → counter++)
- 5. catat: CardLedger.debit + card_transactions (reff_no idempoten)
- 6. buka palang: *OUT{n}ON# → "OUTPUT ON OK"
- 7. if palang GAGAL → rollback: refund ke kartu + catat refund
- 8. sensor → lapor
+ 5. ⭐ buka palang: *OUT{n}ON# → "OUTPUT ON OK"   ← TIDAK menunggu server
+ 6. catat LOKAL + antrean sync              (idempoten reff_no)
+ 7. if palang GAGAL → rollback: refund LANGSUNG KE KARTU + catat refund
+ 8. sync ke server saat online              (async, boleh offline)
 ```
 
 ⭐ Langkah 7 (rollback) adalah **pen tambahan** yang tidak ada di kontrak lama —
@@ -259,7 +293,7 @@ Untuk trial: server membangkitkan bahan kunci **per-terminal-per-sesi**, dipakai
 
 | # | Item | Alasan | Kapan |
 |:-:|:--|:--|:--|
-| 1 | ⭐ **Kartu fisik sungguhan** | butuh reader + kartu + **SDK vendor** (kunci DESFire/SAM). `getMKey()` tidak ada di korpus decompile | saat hardware + SDK tersedia |
+| 1 | ⭐ **Kartu fisik sungguhan** | butuh **reader + kartu fisik**. ⭐ **SDK vendor SUDAH DITEMUKAN** (`mifare_mdd_lib`, `getMKey()` 48 byte, `initApiKey()` pecah MK/MC/WK) — yang kurang tinggal perangkat + kartu | saat hardware tersedia |
 | 2 | ⭐ **Server kripto `library/v1/*`** | server & kunci terpisah, tidak ada di repo | **butuh keputusan klien** (§7) |
 | 3 | Motor/dinamo palang asli | butuh gerbang fisik | saat hardware tersedia |
 | 4 | Cetak struk final | butuh contoh struk + logo klien | saat contoh diberikan |
@@ -279,7 +313,7 @@ dengan aslinya. Permintaan ini.
 
 | Opsi | Isi | Implikasi trial |
 |:--|:--|:--|
-| **A** ⭐ | **Device pegang kunci** (SAM di dalam device; server hanya submahan kunci lewat key ceremony) | ✅ **Bisa dikerjakan penuh** — server & device dua-duanya bisa diimplementasikan |
+| **A** ⭐ | **Device pegang kunci** (SAM di dalam device; server hanya submahan kunci lewat key ceremony) | ✅ **TERKONFIRMASI dari kode vendor** (`getMKey` → MK/MC/WK → DK, di device). Build TKL `2.0.54-D8-TKL` memang memakai mode ini |
 | **B** | Server kripto terpisah (`library/v1/*`) yang memegang kunci | ❌ **Terblokir** — butuh server + kunci klien |
 
 ⭐ **Rekomendasi: A untuk trial** — sesuai kontrak `key-ceremony` yang sudah
