@@ -341,7 +341,7 @@ sudah punya jalur A (`MifareCardSession`) untuk kartu fisik.
 ⭐ **Yang TIDAK boleh tiru dari vendor:** `ApiUtils.encryptRequest()` menulis **DK ke
 logfile** tiap request. Rules kita: kunci tidak pernah masuk log.
 
-### (arsip) Opsi A vs B —已_usai, tetap diringkas
+### (arsip) Opsi A vs B — sudah selesai, tetap diringkas
 
 | Opsi | Isi | Implikasi trial |
 |:--|:--|:--|
