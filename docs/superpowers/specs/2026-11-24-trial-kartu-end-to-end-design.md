@@ -148,7 +148,7 @@ setPrevBalanceCardDeduct()  → cek "Saldo Tidak Mencukupi" → doDeduct()
 | ⭐ `library/v1/*` hanya aktif di build `-sb-` (server-binding); build TKL `2.0.54-D8-TKL` **tidak** memakainya | Opsi B = deployment berbeda, bukan mode yang dipakai klien ini |
 | ⚠️ `ApiUtils.encryptRequest()` menulis **DK ke logfile** tiap request | ⭐ **JANGAN tiru** — aturan no-secrets-in-code kita |
 
-### 2.9 ⚠️ 8 endpoint `library/v1/*` — server kripto TERPISAH
+### 2.9 ⚠️ 9 endpoint `library/v1/*` — server kripto TERPISAH (8 kontrak vendor + `audit-history` tambahan kita)
 
 `card-info`, `topup-balance`, `deduct-balance`, `post-perso`, `redeem-ticket`,
 `card-refund`, `topup-tickets`, `void-balance`
@@ -229,6 +229,7 @@ dengan CRC Kotlin** untuk blok yang sama.
 | Kebutuhan | Sudah ada di | Bukti |
 |:--|:--|:--|
 | ⭐ **Kripto kartu sisi server** (cardInfo/topup/deduct/refund/void/redeem/perso/audit) | `app/Services/Library/LibraryCardService.php` (9 method) + `routes/internal.php` → `/internal/library/v1/*` | ⭐ **INI yang membuat trial bisa web-only** |
+| ⭐ **Service kripto terpisah** | `crypto-service/` (31 file, service PHP mandiri) + `docs/crypto-service/Kontrak-Library-Crypto.md` | Kontrak "terverifikasi byte-per-byte (PHP OpenSSL == Java JCE)". Punya `tests/Fixtures/golden_vectors.json` + `parity_vectors.txt` — ⭐ **pola fixture bersama sudah ada, tinggal ditiru untuk PHP↔Kotlin** |
 | ⭐ **Ledger saldo + sesi** | `app/Services/Prepaid/CardLedger.php` | `credit()`/`debit()` → `card_balances` |
 | ⭐ **Top-up 2 fase** | `app/Services/Prepaid/TopupService.php` | `inquiry`→`approved`→`confirm` |
 | ⭐ **Sinkron offline kartu** (topup/deduct/refund, idempoten) | `app/Services/Sync/SyncBatchService.php` | `TYPE_TOPUP`/`TYPE_SALE`/`TYPE_REFUND`; test "same reff no tidak dihitung dua kali" |
@@ -277,6 +278,10 @@ tap(cardUid)
  4. deduct di kartu                        (MifareCardSession.deduct → counter++)
  5. ⭐ buka palang: *OUT{n}ON# → "OUTPUT ON OK"   ← TIDAK menunggu server
  6. catat LOKAL + antrean sync              (idempoten reff_no)
+    ⭐⭐ JANGAN insert `card_transactions` sendiri — `CardLedger::debit()` sudah
+       menuliskannya (satu transaksi: card_transactions + card_balances +
+       cards.balance_cached + card_histories). Tabel punya
+       UNIQUE(merchant_id, idempotency_key) ⇒ insert kedua akan GAGAL.
  7. if palang GAGAL → rollback: refund LANGSUNG KE KARTU + catat refund
  8. sync ke server saat online              (async, boleh offline)
 ```
@@ -380,12 +385,12 @@ alur inti bisa dicoba sebelum hardware siap).
 
 | Komponen | Jaminan |
 |:--|:--|
-| `shared/card/*` | **tidak diubah** (verified byte-per-byte) |
+| `shared/card/*` | **tidak diubah** — saat ini terkunci lewat *unit test perilaku*. ⭐ belum ada manifest checksum; bila ingin klaim "byte-per-byte" bertahan → perlu guard integritas (file baru, di luar cakupan trial) |
 | `shared/crypto/TripleDes.kt` | **tidak diubah** |
 | `GateBarrierProtocol.kt` | **tidak diubah** |
 | Alur tiket non-kartu | **tidak disentuh** — mode kartu = jalur terpisah |
 | `CardLedger`, `TopupService`, `ValueBlockCrc` | dipakai apa adanya, tanpa modifikasi |
-| API prepaid 9 endpoint | kontrak tidak berubah |
+| API prepaid 11 endpoint | kontrak tidak berubah |
 
 ---
 
