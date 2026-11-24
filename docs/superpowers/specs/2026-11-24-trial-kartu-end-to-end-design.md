@@ -222,18 +222,33 @@ dengan CRC Kotlin** untuk blok yang sama.
 
 ### 5.1 Komponen baru
 
+### 5.0 ⭐⭐ YANG SUDAH ADA — reuse, jangan tulis ulang
+
+⭐ Ditemukan saat verifikasi (bukan asumsi) — **7 dari 12 kebutuhan sudah jadi**:
+
+| Kebutuhan | Sudah ada di | Bukti |
+|:--|:--|:--|
+| ⭐ **Kripto kartu sisi server** (cardInfo/topup/deduct/refund/void/redeem/perso/audit) | `app/Services/Library/LibraryCardService.php` (9 method) + `routes/internal.php` → `/internal/library/v1/*` | ⭐ **INI yang membuat trial bisa web-only** |
+| ⭐ **Ledger saldo + sesi** | `app/Services/Prepaid/CardLedger.php` | `credit()`/`debit()` → `card_balances` |
+| ⭐ **Top-up 2 fase** | `app/Services/Prepaid/TopupService.php` | `inquiry`→`approved`→`confirm` |
+| ⭐ **Sinkron offline kartu** (topup/deduct/refund, idempoten) | `app/Services/Sync/SyncBatchService.php` | `TYPE_TOPUP`/`TYPE_SALE`/`TYPE_REFUND`; test "same reff no tidak dihitung dua kali" |
+| ⭐ **Harga per gerbang ke device** | `app/Services/Sync/MasterDataService.php` | `kodeGate` + `nameGate` + `quantity` + **`price`** + `productCode` |
+| ⭐ **Laporan kartu** | `app/Http/Controllers/Api/Report/CardController.php` | mutasi saldo, `kode_gate`, `card_sessions` |
+| ⭐ **Protokol palang** (pure, teruji) | `shared/.../gate/hardware/GateBarrierProtocol.kt` | `*OUT{n}ON#` → `OUTPUT ON OK` — **tidak diubah** |
+
+### 5.1 Komponen BARU (hanya 5)
+
 | # | Komponen | Lokasi | Peran |
 |:-:|:--|:--|:--|
-| 1 | `SimulatedCardReader` | `shared/card/` | implementasi `CardReader` di atas kartu virtual |
-| 2 | `VirtualCardStore` | `shared/card/` | state kartu (value block, counter) + persistensi |
-| 3 | `CardKeyService` | `backend/app/Services/Card/` | key ceremony → bahan kunci untuk device |
-| 4 | `CardRegistrationService` | `backend/app/Services/Card/` | registrasi kartu (loket) |
-| 5 | `CardGateService` | `backend/app/Services/Card/` | **orchestrasi tap kartu di gerbang** (urutan 1→8) |
-| 6 | `GateWebController` (+method) | `backend/app/Http/Controllers/Api/Gate/` | endpoint web mode kartu |
-| 7 | `LoketWebController` (+method) | `backend/app/Http/Controllers/Api/Loket/` | registrasi + top-up kartu |
-| 8 | `card/index.blade.php` | `backend/resources/views/loket/` | layar registrasi & top-up |
-| 9 | `gate` view (+tab kartu) | `backend/resources/views/gate/` | mode kartu di gerbang |
-| 10 | `trial/cards.blade.php` | `backend/resources/views/trial/` | panel kartu virtual (tap simulasi + inspeksi value block) |
+| 1 | `CardRegistrationService` | `backend/app/Services/Card/` | registrasi kartu (loket): buat `cards` + `card_sessions` awal |
+| 2 | `CardGateService` | `backend/app/Services/Card/` | ⭐ **orchestrasi tap kartu di gerbang** (urutan §5.3) |
+| 3 | `GateWebController` (+method kartu) | `backend/app/Http/Controllers/Api/Gate/` | endpoint web mode kartu |
+| 4 | `LoketWebController` (+method kartu) | `backend/app/Http/Controllers/Api/Loket/` | registrasi + top-up kartu |
+| 5 | `card/index.blade.php` + tab kartu di `gate` | `backend/resources/views/` | 3 layar: registrasi · top-up · gate mode kartu |
+
+⭐ **Trial 100% web-side** — tanpa perubahan Android, tanpa reader, tanpa kartu fisik.
+Kartu virtual pada trial = baris `cards` + ledger server; **penulisan value block
+MIFARE asli baru relevan saat kartu fisik ditap** (fase berikutnya).
 
 ### 5.2 Layar
 
@@ -309,7 +324,24 @@ dengan aslinya. Permintaan ini.
 
 ## 7. Keputusan yang dibutuhkan dari klien
 
-### ⭐ Keputusan 1 (menentukan bisa/tidaknya trial): ** siapa yang memegang kripto kartu?**
+### ⭐ Keputusan 1 — ⭐⭐ SUDAH TERJAWAB DARI KODE (tidak perlu diputuskan manual)
+
+⭐ **Kedua jalur sudah ada di kode kita**, jadi pertanyaannya gugur:
+
+| Jalur | Status di repo kita |
+|:--|:--|
+| **A** — device pegang kunci (SAM), server submahan lewat key ceremony | ✅ `MifareTicketing.initApiKey()` (vendor) + `CardKeyService` (kita, untuk device) |
+| **B** — server kripto terpisah pegang kunci | ✅ **`LibraryCardService` + `/internal/library/v1/*` — SUDAH TERBANGUN** |
+
+⭐ Untuk **trial** → pakai **B** (server-side) karena tidak butuh reader/kartu fisik.
+⭐ Untuk **produksi** → vendor memakai **A** pada build TKL (server-binding hanya di
+build `-sb-`). ⭐ **⇒ kita implementasikan BOTH**: trial pakai B, dan bridge Android
+sudah punya jalur A (`MifareCardSession`) untuk kartu fisik.
+
+⭐ **Yang TIDAK boleh tiru dari vendor:** `ApiUtils.encryptRequest()` menulis **DK ke
+logfile** tiap request. Rules kita: kunci tidak pernah masuk log.
+
+### (arsip) Opsi A vs B —已_usai, tetap diringkas
 
 | Opsi | Isi | Implikasi trial |
 |:--|:--|:--|
@@ -336,6 +368,7 @@ alur inti bisa dicoba sebelum hardware siap).
 | 3 | ⭐ **CRC silang** | fixture blok sama → PHP vs Kotlin | **byte identik** |
 | 4 | ⭐ **Urutan potong→catat→buka** | E2E | urutan terbukti, `*OUT1ON#` terkirim **setelah** deduct |
 | 5 | ⭐ **Palang tidak buka saat saldo kurang** | E2E | respons gagal, **tidak ada** `*OUT{n}ON#` |
+| 5b | ⭐⭐ **Urutan `*OUT{n}ON#` TERKIRIM SETELAH potong saldo** | E2E + stub bridge yang mencatat timestamp | log stub: `deduct` → `barrier/open` (bukan sebaliknya) |
 | 6 | ⭐ **Rollback saat palang gagal** | E2E (paksa palang error) | saldo kembali penuh + transaksi refund tercatat |
 | 7 | Tap ganda | E2E | counter naik → tap kedua ditolak |
 | 8 | Laporan | UI laporan | mutasi saldo & pendapatan konsisten |
