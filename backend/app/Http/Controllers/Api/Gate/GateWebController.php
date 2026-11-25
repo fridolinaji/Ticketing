@@ -2,8 +2,13 @@
 
 namespace App\Http\Controllers\Api\Gate;
 
+use App\Exceptions\PrepaidBusinessException;
 use App\Http\Controllers\Controller;
+use App\Models\Merchant;
+use App\Models\Outlet;
 use App\Models\Terminal;
+use App\Services\Card\CardGateService;
+use App\Services\Prepaid\PrepaidContext;
 use App\Services\Sync\SyncBatchService;
 use App\Support\Prepaid\PrepaidResponse;
 use App\Support\Prepaid\TicketingCode;
@@ -89,6 +94,136 @@ class GateWebController extends Controller
         }
 
         return PrepaidResponse::make(TicketingCode::NO_ERROR, null, $data);
+    }
+
+    // ══════════════════════════════════════════════════════════════════
+    // ⭐ F8.4 — MODE KARTU di gerbang (jalur terpisah; tiket tidak disentuh)
+    // ══════════════════════════════════════════════════════════════════
+
+    /**
+     * ⭐ Tap kartu — inquiry: baca saldo + hitung fee. **Tidak mengubah saldo.**
+     */
+    public function cardInquiry(Request $request): JsonResponse
+    {
+        $ctx = $this->cardContext($request);
+
+        if ($ctx === null) {
+            return $this->cardError(
+                TicketingCode::ERROR_HOST_VALIDATION_FAILED,
+                'Terminal tidak valid atau tidak aktif'
+            );
+        }
+
+        try {
+            $data = app(CardGateService::class)->inquiry(
+                $request->all(),
+                $ctx,
+                (int) $ctx->terminal->id,
+            );
+        } catch (PrepaidBusinessException $e) {
+            return $this->cardError($e->ticketingCode, $e->getMessage());
+        }
+
+        return PrepaidResponse::business(TicketingCode::NO_ERROR, null, $data);
+    }
+
+    /**
+     * ⭐ Potong saldo kartu.
+     *
+     * ⭐ `may_open_barrier` hanya `true` kalau potong saldo **berhasil**.
+     *   Web app WAJIB membuka palang **setelah** endpoint ini sukses —
+     *   itu yang menjamin urutan "potong → catat → buka" (aturan §1).
+     */
+    public function cardDeduct(Request $request): JsonResponse
+    {
+        $ctx = $this->cardContext($request);
+
+        if ($ctx === null) {
+            return $this->cardError(
+                TicketingCode::ERROR_HOST_VALIDATION_FAILED,
+                'Terminal tidak valid atau tidak aktif'
+            );
+        }
+
+        try {
+            $data = app(CardGateService::class)->deduct(
+                $request->all(),
+                $ctx,
+                (int) $ctx->terminal->id,
+            );
+        } catch (PrepaidBusinessException $e) {
+            // ⭐ Gagal ⇒ palang TIDAK boleh dibuka.
+            return $this->cardError($e->ticketingCode, $e->getMessage(), false);
+        }
+
+        return PrepaidResponse::business(TicketingCode::NO_ERROR, null, $data + [
+            'may_open_barrier' => true,
+        ]);
+    }
+
+    /**
+     * ⭐ Rollback: kembalikan saldo ke kartu kalau palang gagal dibuka.
+     *
+     * ⭐ 2 baris (deduct lalu refund) — bukan 1 baris void (keputusan audit).
+     */
+    public function cardRollback(Request $request): JsonResponse
+    {
+        $ctx = $this->cardContext($request);
+
+        if ($ctx === null) {
+            return $this->cardError(
+                TicketingCode::ERROR_HOST_VALIDATION_FAILED,
+                'Terminal tidak valid atau tidak aktif'
+            );
+        }
+
+        try {
+            $data = app(CardGateService::class)->rollback(
+                $request->all(),
+                $ctx,
+                (int) $ctx->terminal->id,
+            );
+        } catch (PrepaidBusinessException $e) {
+            return $this->cardError($e->ticketingCode, $e->getMessage());
+        }
+
+        return PrepaidResponse::business(TicketingCode::NO_ERROR, 'Saldo dikembalikan ke kartu', $data);
+    }
+
+    /**
+     * Bangun konteks prepaid dari SESI + terminal milik tenant yang sama.
+     */
+    private function cardContext(Request $request): ?PrepaidContext
+    {
+        $user = $request->user();
+
+        if (! $user) {
+            return null;
+        }
+
+        $terminal = $this->resolveTerminal($request, (int) $user->merchant_id);
+
+        if (! $terminal) {
+            return null;
+        }
+
+        return new PrepaidContext(
+            Merchant::query()->findOrFail((int) $user->merchant_id),
+            $user->outlet_id ? Outlet::query()->find((int) $user->outlet_id) : null,
+            $terminal,
+        );
+    }
+
+    /**
+     * Error bisnis kartu ⇒ HTTP 200 + `response.code` (kontrak PrepaidResponse).
+     *
+     * @param bool $mayOpenBarrier Selalu `false` untuk error.
+     */
+    private function cardError(int $code, string $message, bool $mayOpenBarrier = false): JsonResponse
+    {
+        return PrepaidResponse::business($code, $message, [
+            'may_open_barrier' => $mayOpenBarrier,
+        ]);
     }
 
     /**

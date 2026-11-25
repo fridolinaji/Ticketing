@@ -55,11 +55,22 @@ Route::middleware('auth')->group(function () {
             // Read-only → tetap jalan walau lisensi kedaluwarsa.
             Route::get('/catalog', [LoketWebController::class, 'catalog']);
 
+            // ⭐ F8.4 — MODE KARTU (read-only).
+            Route::get('/card/search', [LoketWebController::class, 'searchCard']);
+            Route::get('/card/list',   [LoketWebController::class, 'listCards']);
+
             // Menulis → butuh lisensi aktif.
             Route::middleware('license')->group(function () {
                 Route::post('/session/open', [LoketWebController::class, 'openSession']);
                 Route::post('/session/close', [LoketWebController::class, 'closeSession']);
                 Route::post('/sale', [LoketWebController::class, 'sale']);
+
+                // ⭐ F8.4 — registrasi kartu + top-up 2 fase.
+                //   Top-up tetap 2 FASE (keputusan klien): inquiry tidak
+                //   mengkreditkan saldo, baru confirm yang mengreditkan.
+                Route::post('/card/register',        [LoketWebController::class, 'registerCard']);
+                Route::post('/card/topup/inquiry',   [LoketWebController::class, 'cardTopupInquiry']);
+                Route::post('/card/topup/confirm',   [LoketWebController::class, 'cardTopupConfirm']);
             });
         });
     });
@@ -69,6 +80,9 @@ Route::middleware('auth')->group(function () {
             // Read-only → tetap jalan walau lisensi kedaluwarsa.
             Route::post('/ticket/inquiry', [GateWebController::class, 'inquiry']);
 
+            // ⭐ F8.4 — MODE KARTU (read-only: inquiry tidak mengubah saldo).
+            Route::post('/card/inquiry', [GateWebController::class, 'cardInquiry']);
+
             // Menulis → butuh lisensi aktif.
             Route::middleware('license')->group(function () {
                 Route::post('/ticket/redeem', [GateWebController::class, 'redeem']);
@@ -77,6 +91,12 @@ Route::middleware('auth')->group(function () {
                 // ⭐ F6.13 — Antrean validasi offline (kontrak F3, tabel
                 //   `device_sync_batches`). Menulis ⇒ butuh lisensi aktif.
                 Route::post('/sync/batch', [GateWebController::class, 'syncBatch']);
+
+                // ⭐ F8.4 — potong saldo & rollback.
+                //   `may_open_barrier` hanya true kalau deduct sukses ⇒
+                //   web app membuka palang SETELAH potong (aturan §1).
+                Route::post('/card/deduct',   [GateWebController::class, 'cardDeduct']);
+                Route::post('/card/rollback', [GateWebController::class, 'cardRollback']);
             });
         });
     });

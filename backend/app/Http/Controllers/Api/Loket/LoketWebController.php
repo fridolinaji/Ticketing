@@ -2,10 +2,20 @@
 
 namespace App\Http\Controllers\Api\Loket;
 
+use App\Exceptions\PrepaidBusinessException;
 use App\Http\Controllers\Controller;
+use App\Models\Card;
+use App\Models\Merchant;
+use App\Models\Outlet;
 use App\Models\Product;
 use App\Models\Terminal;
+use App\Services\Card\CardRegistrationService;
+use App\Services\Card\WebCardContext;
+use App\Services\Prepaid\PrepaidContext;
+use App\Services\Prepaid\TopupService;
 use App\Support\Gate\DolanResponse;
+use App\Support\Prepaid\PrepaidResponse;
+use App\Support\Prepaid\TicketingCode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -351,6 +361,188 @@ class LoketWebController extends Controller
             ->where('terminal_id', $terminalId)
             ->whereNull('closed_at')
             ->where('status', 'open');
+    }
+
+    // ══════════════════════════════════════════════════════════════════
+    // ⭐ F8.4 — MODE KARTU (jalur terpisah; alur tiket tidak disentuh)
+    // ══════════════════════════════════════════════════════════════════
+
+    /**
+     * Registrasi kartu baru.
+     *
+     * ⭐ Kartu jadi **aktif** + `registered_at` terisi. Saldo awal (opsional)
+     * dicatat lewat ledger ⇒ `card_transactions` ikut terbentuk.
+     */
+    public function registerCard(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        if (! $user) {
+            return $this->error(401, 'Belum login');
+        }
+
+        try {
+            $card = app(CardRegistrationService::class)->register(
+                $request->all(),
+                new PrepaidContext(
+                    Merchant::query()->findOrFail((int) $user->merchant_id),
+                    $user->outlet_id ? Outlet::query()->find((int) $user->outlet_id) : null,
+                ),
+            );
+        } catch (PrepaidBusinessException $e) {
+            return PrepaidResponse::business($e->ticketingCode, $e->getMessage(), null);
+        }
+
+        return PrepaidResponse::business(TicketingCode::NO_ERROR, 'Kartu terdaftar', [
+            'card_id'      => (int) $card->id,
+            'card_uid'     => (string) $card->card_uid,
+            'card_number'  => $card->card_number !== null ? (string) $card->card_number : '',
+            'status'       => (string) $card->status,
+            'balance'      => (int) $card->fresh()->balance_cached,
+            'registered_at'=> (string) ($card->registered_at?->format('Y-m-d H:i:s') ?? ''),
+        ]);
+    }
+
+    /**
+     * Cari kartu (nomor atau UID) — untuk layar top-up.
+     */
+    public function searchCard(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        if (! $user) {
+            return $this->error(401, 'Belum login');
+        }
+
+        try {
+            $card = WebCardContext::findCard(
+                (int) $user->merchant_id,
+                (string) $request->input('card_uid', ''),
+                (string) $request->input('card_number', ''),
+            );
+        } catch (PrepaidBusinessException $e) {
+            return PrepaidResponse::business($e->ticketingCode, $e->getMessage(), null);
+        }
+
+        return PrepaidResponse::business(TicketingCode::NO_ERROR, null, $this->cardPayload($card));
+    }
+
+    /**
+     * Daftar kartu milik tenant + saldo.
+     */
+    public function listCards(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        if (! $user) {
+            return $this->error(401, 'Belum login');
+        }
+
+        $cards = Card::query()
+            ->where('merchant_id', (int) $user->merchant_id)
+            ->orderByDesc('id')
+            ->limit(200)
+            ->get();
+
+        return PrepaidResponse::business(TicketingCode::NO_ERROR, null, [
+            'cards' => $cards->map(fn (Card $c) => $this->cardPayload($c))->values()->all(),
+        ]);
+    }
+
+    /**
+     * ⭐ Top-up kartu — FASE 1 (inquiry).
+     *
+     * ⭐ Menambahi `TopupService` (dipakai apa adanya): inquiry **TIDAK**
+     *   mengkreditkan saldo — hanya membuat approval code.
+     */
+    public function cardTopupInquiry(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        if (! $user) {
+            return $this->error(401, 'Belum login');
+        }
+
+        try {
+            $ctx = $this->cardContext($request, (int) $user->merchant_id, (int) ($user->outlet_id ?? 0));
+
+            $data = app(TopupService::class)->inquiry($this->topupPayload($request), $ctx);
+        } catch (PrepaidBusinessException $e) {
+            return PrepaidResponse::business($e->ticketingCode, $e->getMessage(), null);
+        }
+
+        return PrepaidResponse::business(TicketingCode::NO_ERROR, null, $data);
+    }
+
+    /**
+     * ⭐ Top-up kartu — FASE 2 (confirm). Baru di sini saldo dikreditkan.
+     */
+    public function cardTopupConfirm(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        if (! $user) {
+            return $this->error(401, 'Belum login');
+        }
+
+        try {
+            $ctx = $this->cardContext($request, (int) $user->merchant_id, (int) ($user->outlet_id ?? 0));
+
+            $data = app(TopupService::class)->confirm($this->topupPayload($request), $ctx);
+        } catch (PrepaidBusinessException $e) {
+            return PrepaidResponse::business($e->ticketingCode, $e->getMessage(), null);
+        }
+
+        return PrepaidResponse::business(TicketingCode::NO_ERROR, 'Top-up berhasil', $data);
+    }
+
+    /**
+     * Bangun konteks prepaid dari SESI (tenant dari user, bukan dari body).
+     */
+    private function cardContext(Request $request, int $merchantId, int $outletId): PrepaidContext
+    {
+        $terminal = $this->resolveTerminal($request, $merchantId);
+
+        return new PrepaidContext(
+            Merchant::query()->findOrFail($merchantId),
+            $outletId ? Outlet::query()->find($outletId) : null,
+            $terminal,
+        );
+    }
+
+    /**
+     * ⭐ Payload top-up: `TopupService` mencari kartu dengan `card_number`,
+     *   jadi UID diteruskan sebagai `card_number` bila tidak ada nomor.
+     */
+    private function topupPayload(Request $request): array
+    {
+        $payload = $request->all();
+
+        $number = trim((string) ($payload['card_number'] ?? ''));
+        $uid = trim((string) ($payload['card_uid'] ?? ''));
+
+        if ($number === '' && $uid !== '') {
+            $payload['card_number'] = $uid;
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Payload kartu untuk web (angka = integer, bukan string).
+     */
+    private function cardPayload(Card $card): array
+    {
+        return [
+            'card_id'        => (int) $card->id,
+            'card_uid'       => (string) $card->card_uid,
+            'card_number'    => $card->card_number !== null ? (string) $card->card_number : '',
+            'status'         => (string) $card->status,
+            'is_block'       => (bool) $card->is_block,
+            'balance'        => (int) $card->currentBalance(),
+            'card_expirity'  => $card->card_expirity !== null ? (string) $card->card_expirity : '',
+            'registered_at'  => (string) ($card->registered_at?->format('Y-m-d H:i:s') ?? ''),
+        ];
     }
 
     private function resolveTerminal(Request $request, int $merchantId): ?Terminal
