@@ -4,6 +4,7 @@ import id.mdd.ticketing.bridge.BridgeMode
 import id.mdd.ticketing.bridge.card.CardService
 import id.mdd.ticketing.bridge.gate.BarrierService
 import id.mdd.ticketing.bridge.print.PrintService
+import id.mdd.ticketing.shared.card.CardException
 
 /**
  * ⭐ F6.10 — Rute standar bridge.
@@ -26,6 +27,8 @@ object BridgeRoutes {
     ): List<BridgeRoute> = listOf(
         healthRoute(),
         cardReadRoute(card),
+        cardTopUpRoute(card),
+        cardDeductRoute(card),
         barrierOpenRoute(barrier),
         barrierCloseRoute(barrier),
         printReceiptRoute(printer),
@@ -69,6 +72,140 @@ object BridgeRoutes {
             }
         },
     )
+
+    /**
+     * ⭐ F8.1 — Route top-up kartu (mode LOKET).
+     *
+     * Alur trial: pelanggan datang ke loket → top up kartu untuk tiket masuk.
+     *
+     * Body JSON:
+     * ```json
+     * { "amount": 10000, "expected_uid": "AABBCCDDEEFF", "block": 12 }
+     * ```
+     *
+     * ⭐ `expected_uid` opsional tapi **sangat disarankan**: mencegah top-up
+     * salah kartu saat ada antrean (kartu tertukar).
+     *
+     * ⭐ Response memakai kode ticketing yang **sama dengan server**
+     * (lihat `TicketingCode`) ⇒ operator melihat pesan spesifik, bukan
+     * "Unknown error".
+     */
+    private fun cardTopUpRoute(card: CardService?) = BridgeRoute(
+        path = "/card/topup",
+        method = "POST",
+        allowedModes = setOf(BridgeMode.LOKET),
+        handler = BridgeHandler { request ->
+            val service = card
+                ?: return@BridgeHandler BridgeResponse.json(503, """{"error":"reader_unavailable"}""")
+
+            val amount = JsonFields.int(request.body, "amount")
+                ?: return@BridgeHandler BridgeResponse.json(422, """{"error":"amount_required"}""")
+
+            if (amount <= 0) {
+                return@BridgeHandler BridgeResponse.json(422, """{"error":"amount_must_be_positive"}""")
+            }
+
+            val expectedUid = JsonFields.string(request.body, "expected_uid")
+            val block = JsonFields.int(request.body, "block")
+
+            try {
+                val result = if (block != null) {
+                    service.topUp(amount, timeoutMs = 5000, block = block, expectedUidHex = expectedUid)
+                } else {
+                    service.topUp(amount, timeoutMs = 5000, expectedUidHex = expectedUid)
+                }
+
+                BridgeResponse.json(
+                    200,
+                    """{"uid":"${result.uidHex}","balance":${result.balance},"counter":${result.counter},"amount":$amount}""",
+                )
+            } catch (e: CardException) {
+                // ⭐ Kode ticketing diteruskan apa adanya ke web app.
+                BridgeResponse.json(
+                    cardErrorStatus(e.ticketingCode),
+                    """{"error":"card_topup_failed","code":${e.ticketingCode},"message":"${sanitize(e.message)}"}""",
+                )
+            } catch (e: Exception) {
+                BridgeResponse.json(
+                    500,
+                    """{"error":"card_topup_failed","message":"${sanitize(e.message)}"}""",
+                )
+            }
+        },
+    )
+
+    /**
+     * ⭐ F8.1 — Route potong saldo kartu (mode GATE).
+     *
+     * Alur trial: pelanggan tap kartu di gate → saldo terpotong → gerbang buka.
+     *
+     * ⭐ **Penting:** route ini hanya memotong saldo. Pembukaan gerbang tetap
+     * route terpisah (`/barrier/open`) ⇒ web app wajib memanggil deduct
+     * **DULU**, baru open (aturan §1 design doc).
+     */
+    private fun cardDeductRoute(card: CardService?) = BridgeRoute(
+        path = "/card/deduct",
+        method = "POST",
+        allowedModes = setOf(BridgeMode.GATE),
+        handler = BridgeHandler { request ->
+            val service = card
+                ?: return@BridgeHandler BridgeResponse.json(503, """{"error":"reader_unavailable"}""")
+
+            val amount = JsonFields.int(request.body, "amount")
+                ?: return@BridgeHandler BridgeResponse.json(422, """{"error":"amount_required"}""")
+
+            if (amount <= 0) {
+                return@BridgeHandler BridgeResponse.json(422, """{"error":"amount_must_be_positive"}""")
+            }
+
+            val expectedUid = JsonFields.string(request.body, "expected_uid")
+            val block = JsonFields.int(request.body, "block")
+
+            try {
+                val result = if (block != null) {
+                    service.deduct(amount, timeoutMs = 5000, block = block, expectedUidHex = expectedUid)
+                } else {
+                    service.deduct(amount, timeoutMs = 5000, expectedUidHex = expectedUid)
+                }
+
+                BridgeResponse.json(
+                    200,
+                    """{"uid":"${result.uidHex}","balance":${result.balance},"counter":${result.counter},"amount":$amount}""",
+                )
+            } catch (e: CardException) {
+                // ⭐ Saldo kurang ⇒ 409 + kode 4099 (bukan "Unknown error").
+                BridgeResponse.json(
+                    cardErrorStatus(e.ticketingCode),
+                    """{"error":"card_deduct_failed","code":${e.ticketingCode},"message":"${sanitize(e.message)}"}""",
+                )
+            } catch (e: Exception) {
+                BridgeResponse.json(
+                    500,
+                    """{"error":"card_deduct_failed","message":"${sanitize(e.message)}"}""",
+                )
+            }
+        },
+    )
+
+    /**
+     * ⭐ Peta kode ticketing → HTTP status.
+     *
+     * - `INSUFFICIENT_FUND` (4099) → **409 Conflict** (permintaan sah, tapi
+     *   kondisi kartu tidak memenuhi) — bukan 400, supaya web app bisa
+     *   menampilkan "saldo tidak cukup" dengan benar.
+     * - `CRC_ERROR` → 422 (kartu rusak).
+     * - `CARD_NOT_FOUND` → 404.
+     */
+    private fun cardErrorStatus(code: Int): Int = when (code) {
+        id.mdd.ticketing.shared.api.TicketingCode.ERROR_INSUFFICIENT_FUND -> 409
+        id.mdd.ticketing.shared.api.TicketingCode.ERROR_CRC_ERROR -> 422
+        id.mdd.ticketing.shared.api.TicketingCode.ERROR_CARD_NOT_FOUND -> 404
+        id.mdd.ticketing.shared.api.TicketingCode.ERROR_MIFARE_AUTH,
+        id.mdd.ticketing.shared.api.TicketingCode.ERROR_MIFARE_READ,
+        id.mdd.ticketing.shared.api.TicketingCode.ERROR_MIFARE_WRITE,
+        -> 502
+        else -> 500
+    }
 
     private fun barrierOpenRoute(barrier: BarrierService?) = BridgeRoute(
         path = "/barrier/open",

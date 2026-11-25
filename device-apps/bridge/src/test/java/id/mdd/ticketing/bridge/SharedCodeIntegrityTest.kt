@@ -68,6 +68,16 @@ class SharedCodeIntegrityTest {
                 "bd763f570c5bdf1d19e391c2ef42639c8e81a2920b3e85e56a2efe3059277bc1",
             "shared/src/main/java/id/mdd/ticketing/gate/hardware/GateBarrierProtocol.kt" to
                 "8f9d9ee37314ba7bd6603297eb09d6a96724773892ac0c5cbd32ba8c46f318d4",
+            // ⭐ Ditambahkan 25 Nov 2026 — F8.1. `CardService` memuat cek
+            //   UID (`assertUidMatches`) yang mencegah top-up/potong kartu
+            //   orang lain saat antrean ⇒ wajib tamper-proof.
+            "bridge/src/main/java/id/mdd/ticketing/bridge/card/CardService.kt" to
+                "4d72e410cf0bf41eba809f90923f40a0f2c811e7da775aa9526cc3913298f1c6",
+            // ⭐ Ditambahkan 25 Nov 2026 — F8.1. `CardGateFlow` memuat aturan
+            //   "palang hanya boleh dibuka setelah deduct sukses" ⇒ wajib
+            //   tamper-proof.
+            "gate/src/main/java/id/mdd/ticketing/gate/domain/CardGateFlow.kt" to
+                "3e86d3c7761fce8617cab9d9fe2297a22245369542030e7119ce7c4137f02d28",
         )
 
         val problems = mutableListOf<String>()

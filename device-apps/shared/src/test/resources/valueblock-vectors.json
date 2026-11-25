@@ -1,0 +1,98 @@
+{
+    "_meta": {
+        "version": 1,
+        "created_at": "2026-11-25",
+        "purpose": "Vektor uji silang PHP <-> Kotlin untuk value block MIFARE MDD. Sumber kebenaran nilai = App\\Services\\Card\\ValueBlockCrc.",
+        "regenerate": "php backend/tests/Support/generate-valueblock-vectors.php",
+        "body_hex": "16 byte value block: balance(4 LE) | atc(2 LE) | counter(2 LE) | previous_mac(3) | mac(4)",
+        "seed_note": "seed = seed yang dipakai penandatanganan (counter).",
+        "mac_note": "MAC = CRC32 seeded, 4 byte LITTLE ENDIAN, hex uppercase.",
+        "block_note": "block = indeks blok value block (12 = utama, 13/14 = gate block)."
+    },
+    "vectors": [
+        {
+            "name": "balance_0_counter_0",
+            "body_hex": "00000000000000000000000000000000",
+            "seed": 0,
+            "block": 12,
+            "mac_hex": "6FC6D57B"
+        },
+        {
+            "name": "balance_10000_counter_0",
+            "body_hex": "10270000000000000000000000000000",
+            "seed": 0,
+            "block": 12,
+            "mac_hex": "C7B16AD8"
+        },
+        {
+            "name": "balance_50000_counter_2",
+            "body_hex": "50C30000000000000200000000000000",
+            "seed": 2,
+            "block": 12,
+            "mac_hex": "0680D739"
+        },
+        {
+            "name": "balance_100000_counter_3",
+            "body_hex": "A0860100000000000300000000000000",
+            "seed": 3,
+            "block": 12,
+            "mac_hex": "8B9B9E16"
+        },
+        {
+            "name": "balance_5_counter_5",
+            "body_hex": "05000000000000000500000000000000",
+            "seed": 5,
+            "block": 12,
+            "mac_hex": "5D360B4C"
+        },
+        {
+            "name": "balance_1_counter_1",
+            "body_hex": "01000000000000000100000000000000",
+            "seed": 1,
+            "block": 12,
+            "mac_hex": "0AA169C3"
+        },
+        {
+            "name": "balance_250000_counter_7",
+            "body_hex": "90D00300000000000700000000000000",
+            "seed": 7,
+            "block": 12,
+            "mac_hex": "FDC62D1A"
+        },
+        {
+            "name": "balance_99999_counter_255",
+            "body_hex": "9F86010000000000FF00000000000000",
+            "seed": 0,
+            "block": 12,
+            "mac_hex": "11490DCB"
+        },
+        {
+            "name": "balance_max_int",
+            "body_hex": "FFFFFF7F000000000000000000000000",
+            "seed": 0,
+            "block": 12,
+            "mac_hex": "B0FFAA99"
+        },
+        {
+            "name": "balance_12345_atc_7",
+            "body_hex": "39300000070000000100000000000000",
+            "seed": 1,
+            "block": 12,
+            "mac_hex": "F5A3E3F3"
+        },
+        {
+            "name": "gate_block_13",
+            "body_hex": "204E0000000000000400000000000000",
+            "seed": 0,
+            "block": 13,
+            "mac_hex": "29B8B868"
+        },
+        {
+            "name": "gate_block_14",
+            "body_hex": "30750000000000000500000000000000",
+            "seed": 0,
+            "block": 14,
+            "mac_hex": "E8FE57D7"
+        }
+    ]
+}
