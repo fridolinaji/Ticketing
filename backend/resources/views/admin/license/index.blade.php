@@ -1,6 +1,7 @@
 @extends('layouts.admin')
 
 @section('title', 'Lisensi')
+@section('heading', 'Lisensi')
 
 @section('content')
     {{--

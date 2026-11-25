@@ -1,5 +1,9 @@
 <?php
 
+use App\Http\Controllers\Admin\AdminCardLedgerController;
+use App\Http\Controllers\Admin\AdminDeviceController;
+use App\Http\Controllers\Admin\AdminTerminalController;
+use App\Http\Controllers\Admin\AdminWahanaController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\LicenseController;
 use App\Http\Controllers\Admin\ReportPageController;
@@ -29,8 +33,14 @@ Route::middleware('auth')->group(function () {
         ->middleware('license')
         ->name('dashboard');
 
-    Route::middleware(['license', 'permission:settings.manage'])->group(function () {
+    // ⭐ F8.5 — GET (lihat) butuh `settings.view`, POST (ubah) butuh
+    //   `settings.manage`. Sebelumnya route GET juga minta `settings.manage`,
+    //   padahal menu sidebar pakai `settings.view` ⇒ user yang boleh melihat
+    //   menu tapi tetap kena 403 saat mengekliknya.
+    Route::middleware(['license', 'permission:settings.view'])->group(function () {
         Route::get('/admin/settings', [SettingsController::class, 'index'])->name('admin.settings');
+    });
+    Route::middleware(['license', 'permission:settings.manage'])->group(function () {
         Route::post('/admin/settings', [SettingsController::class, 'update'])->name('admin.settings.update');
     });
 
@@ -129,5 +139,61 @@ Route::middleware('auth')->group(function () {
             ->name('admin.products.import');
         Route::get('/admin/products/import-template', [ProductImportController::class, 'template'])
             ->name('admin.products.import-template');
+    });
+
+    // ═══════════════════════════════════════════════════════════════════
+    // ⭐ F8.5 — Master data admin panel.
+    //
+    // Menu sidebar sebelumnya `href="#"` → klik tidak navigate apa pun.
+    // Halaman-halaman ini menutup 7 menu itu: Wahana · Terminal · Gate ·
+    // Top-up · Refund · Device · (Pengaturan — route-nya sudah ada di atas).
+    //
+    // ⭐ **Terminal & Gate = SATU halaman.** Gate = terminal bertipe `Gate`.
+    //   Route `/admin/gate` memakai controller yang sama dengan filter preset
+    //   `type=gate`, supaya tidak ada CRUD dobel yang harus disinkronkan.
+    //   Permission tetap terpisah (`master.terminal` vs `master.gate`).
+    // ═══════════════════════════════════════════════════════════════════
+
+    // ── Terminal ──────────────────────────────────────────────────────
+    Route::middleware(['license', 'permission:master.terminal'])->group(function () {
+        Route::get('/admin/terminal', [AdminTerminalController::class, 'index'])
+            ->name('admin.terminal.index');
+        Route::post('/admin/terminal', [AdminTerminalController::class, 'store'])
+            ->name('admin.terminal.store');
+        Route::put('/admin/terminal/{terminal}/update', [AdminTerminalController::class, 'update'])
+            ->name('admin.terminal.update');
+    });
+
+    // ── Gate (filter preset Terminal bertipe Gate) ────────────────────
+    Route::middleware(['license', 'permission:master.gate'])->group(function () {
+        Route::get('/admin/gate', [AdminTerminalController::class, 'gateIndex'])
+            ->name('admin.gate.index');
+    });
+
+    // ── Wahana (produk + sektor gate + harga) ─────────────────────────
+    Route::middleware(['license', 'permission:master.sector'])->group(function () {
+        Route::get('/admin/wahana', [AdminWahanaController::class, 'index'])
+            ->name('admin.wahana.index');
+        Route::post('/admin/wahana', [AdminWahanaController::class, 'store'])
+            ->name('admin.wahana.store');
+        Route::put('/admin/wahana/{product}/update', [AdminWahanaController::class, 'update'])
+            ->name('admin.wahana.update');
+    });
+
+    // ── Device (read-only monitoring tablet/bridge) ───────────────────
+    Route::middleware(['license', 'permission:device.view'])->group(function () {
+        Route::get('/admin/device', [AdminDeviceController::class, 'index'])
+            ->name('admin.device.index');
+    });
+
+    // ── Top-up & Refund kartu (read-only ledger) ─────────────────────
+    Route::middleware(['license', 'permission:transaction.topup'])->group(function () {
+        Route::get('/admin/topup', [AdminCardLedgerController::class, 'topup'])
+            ->name('admin.topup.index');
+    });
+
+    Route::middleware(['license', 'permission:transaction.refund'])->group(function () {
+        Route::get('/admin/refund', [AdminCardLedgerController::class, 'refund'])
+            ->name('admin.refund.index');
     });
 });

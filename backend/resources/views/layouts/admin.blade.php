@@ -24,12 +24,27 @@
                     </a>
                 </li>
                 @php
+                    // ⭐ F8.5 — pemetaan menu → route. SEBELUMNYA href memakai
+                    //   ternary yang hanya punya 2 cabang (Produk & Lisensi);
+                    //   sisanya jatuh ke '#' ⇒ klik tidak navigate apa pun.
+                    //   Sekarang setiap menu punya route + route-pattern untuk
+                    //   penanda "menu aktif".
                     $menu = [
-                        'Master Data' => ['master.product' => 'Produk', 'master.sector' => 'Wahana',
-                                          'master.terminal' => 'Terminal', 'master.gate' => 'Gate'],
-                        'Transaksi' => ['transaction.topup' => 'Top-up', 'transaction.refund' => 'Refund'],
-                        'Sistem' => ['license.view' => 'Lisensi', 'device.view' => 'Device',
-                                     'settings.view' => 'Pengaturan'],
+                        'Master Data' => [
+                            'master.product'   => ['Produk',    'admin.products.import.page',  'admin.products.import.*'],
+                            'master.sector'    => ['Wahana',    'admin.wahana.index',           'admin.wahana.*'],
+                            'master.terminal'  => ['Terminal',  'admin.terminal.index',         'admin.terminal.*'],
+                            'master.gate'      => ['Gate',      'admin.gate.index',             'admin.gate.*'],
+                        ],
+                        'Transaksi' => [
+                            'transaction.topup'  => ['Top-up',  'admin.topup.index',  'admin.topup.*'],
+                            'transaction.refund' => ['Refund',  'admin.refund.index', 'admin.refund.*'],
+                        ],
+                        'Sistem' => [
+                            'license.view'  => ['Lisensi',    'admin.license.index', 'admin.license.*'],
+                            'device.view'   => ['Device',     'admin.device.index',  'admin.device.*'],
+                            'settings.view' => ['Pengaturan', 'admin.settings',      'admin.settings'],
+                        ],
                     ];
                     $user = auth()->user();
 
@@ -56,11 +71,12 @@
 
                 @foreach ($menu as $group => $items)
                     <li class="mt-4 px-3 text-xs uppercase tracking-wider text-slate-500">{{ $group }}</li>
-                    @foreach ($items as $perm => $label)
+                    @foreach ($items as $perm => $meta)
+                        @php [$label, $routeName, $activePattern] = $meta; @endphp
                         @if ($user?->role_name === 'SuperAdmin' || $user?->hasPermission($perm))
                             <li>
-                                <a href="{{ $perm === 'master.product' ? route('admin.products.import.page') : ($perm === 'license.view' ? route('admin.license.index') : '#') }}"
-                                   class="block rounded px-3 py-2 hover:bg-slate-800 text-slate-300 {{ request()->routeIs('admin.license.index') ? 'bg-slate-800 text-white' : '' }}">
+                                <a href="{{ route($routeName) }}"
+                                   class="block rounded px-3 py-2 hover:bg-slate-800 text-slate-300 {{ request()->routeIs($activePattern) ? 'bg-slate-800 text-white' : '' }}">
                                     {{ $label }}
                                 </a>
                             </li>
