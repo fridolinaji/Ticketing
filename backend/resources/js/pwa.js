@@ -15,6 +15,10 @@ import { createScanner, extractTicketCode } from './qr-scanner';
 import { OfflineQueue } from './offline-queue';
 import { buildReceiptPayload, formatRupiah as rupiah } from './receipt';
 import { RC, buildBatchRef, buildQueueItem, validateOffline } from './offline-validator';
+// ⭐ F8.4 — orchestrator alur kartu (murni, diuji `node --test`).
+import { REASON, STEP, runCardTap } from './card-gate-flow';
+// ⭐ F8.4 — normalisasi respons API mode kartu (error bisnis = HTTP 200!).
+import { normalizeBridgeResponse, normalizeCardResponse } from './card-api';
 import {
     FLUSH_TICK_SECONDS,
     afterFailedFlush,
@@ -90,6 +94,59 @@ async function postJson(url, body, timeoutMs = REQUEST_TIMEOUT_MS) {
             message: timedOut
                 ? 'Server tidak merespons (timeout). Mode offline aktif.'
                 : 'Server tidak bisa dihubungi. Mode offline aktif.',
+            error: timedOut ? 'timeout' : 'jaringan',
+        };
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
+
+/**
+ * GET JSON ke server (web app API).
+ * Error dikembalikan sebagai nilai — tidak dilempar.
+ */
+async function getJson(url, timeoutMs = REQUEST_TIMEOUT_MS) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timer = null;
+
+    if (controller) {
+        timer = setTimeout(() => controller.abort(), timeoutMs);
+    }
+
+    try {
+        const response = await fetch(url, {
+            method: 'GET',
+            headers: {
+                Accept: 'application/json',
+                'X-CSRF-TOKEN': csrfToken(),
+            },
+            credentials: 'same-origin',
+            signal: controller ? controller.signal : undefined,
+        });
+
+        let json = null;
+        try {
+            json = await response.json();
+        } catch (e) {
+            json = null;
+        }
+
+        return {
+            ok: response.ok,
+            status: response.status,
+            body: json,
+            message: json && json.response ? json.response.message : null,
+        };
+    } catch (error) {
+        const timedOut = error && error.name === 'AbortError';
+
+        return {
+            ok: false,
+            status: 0,
+            body: null,
+            message: timedOut
+                ? 'Server tidak merespons (timeout).'
+                : 'Server tidak bisa dihubungi.',
             error: timedOut ? 'timeout' : 'jaringan',
         };
     } finally {
@@ -788,6 +845,313 @@ Alpine.data('loketApp', () => ({
 
         this.tone = 'error';
         this.message = (res.data && res.data.error) || res.error || 'Gagal mencetak struk.';
+    },
+}));
+
+// ══════════════════════════════════════════════════════════════════════
+// ⭐ F8.4 — MODE KARTU (Alpine components)
+// ══════════════════════════════════════════════════════════════════════
+
+/**
+ * ⭐ Layar registrasi kartu.
+ */
+Alpine.data('cardRegisterApp', () => ({
+    form: { card_number: '', card_uid: '', card_expirity: '', balance: 0 },
+    registered: null,
+    cards: [],
+    busy: false,
+    message: null,
+    tone: 'info',
+
+    init() {
+        this.loadCards();
+    },
+
+    async loadCards() {
+        const res = normalizeCardResponse(await getJson('/api/web/loket/card/list'));
+
+        if (!res.ok) {
+            this.tone = 'error';
+            this.message = res.message || 'Gagal memuat daftar kartu.';
+            return;
+        }
+
+        this.cards = (res.data && res.data.cards) || [];
+    },
+
+    async submit() {
+        this.busy = true;
+        this.message = null;
+
+        const res = normalizeCardResponse(await postJson('/api/web/loket/card/register', {
+            card_number: this.form.card_number || null,
+            card_uid: this.form.card_uid || null,
+            card_expirity: this.form.card_expirity || null,
+            balance: Number(this.form.balance || 0),
+        }));
+
+        this.busy = false;
+
+        if (!res.ok) {
+            this.tone = 'error';
+            this.message = res.message || 'Gagal mendaftarkan kartu.';
+            return;
+        }
+
+        this.registered = res.data;
+        this.tone = 'ok';
+        this.message = 'Kartu terdaftar.';
+
+        await this.loadCards();
+    },
+
+    formatRupiah(value) {
+        return rupiah(value);
+    },
+}));
+
+/**
+ * ⭐ Layar top-up kartu — 2 FASE (inquiry → confirm).
+ *
+ * ⭐ Fase 1 (`inquiry`) TIDAK mengkreditkan saldo — hanya membuat approval
+ *   code. Baru fase 2 (`confirm`) yang menambah saldo.
+ */
+Alpine.data('cardTopupApp', () => ({
+    query: '',
+    card: null,
+    approval: null,
+    receipt: null,
+    form: { amount: 0 },
+    amounts: [10000, 25000, 50000, 100000, 150000, 250000],
+    busy: false,
+    message: null,
+    tone: 'info',
+
+    async search() {
+        this.busy = true;
+        this.message = null;
+        this.approval = null;
+        this.receipt = null;
+
+        const params = new URLSearchParams();
+        if (this.query) params.set('card_uid', this.query);
+
+        const res = normalizeCardResponse(
+            await getJson('/api/web/loket/card/search?' + params.toString()),
+        );
+
+        this.busy = false;
+
+        if (!res.ok) {
+            this.tone = 'error';
+            this.message = res.message || 'Kartu tidak ditemukan.';
+            this.card = null;
+            return;
+        }
+
+        this.card = res.data;
+        this.tone = 'ok';
+        this.message = 'Kartu ditemukan.';
+    },
+
+    async inquiry() {
+        this.busy = true;
+        this.message = null;
+
+        const res = normalizeCardResponse(await postJson('/api/web/loket/card/topup/inquiry', {
+            card_uid: this.card ? this.card.card_uid : null,
+            card_number: this.card ? this.card.card_number : null,
+            amount: Number(this.form.amount || 0),
+        }));
+
+        this.busy = false;
+
+        if (!res.ok) {
+            this.tone = 'error';
+            this.message = res.message || 'Permintaan top-up gagal.';
+            return;
+        }
+
+        this.approval = res.data;
+        this.tone = 'info';
+        this.message = 'Periksa nominal lalu terima pembayaran.';
+    },
+
+    async confirm() {
+        this.busy = true;
+        this.message = null;
+
+        const res = normalizeCardResponse(await postJson('/api/web/loket/card/topup/confirm', {
+            approval_code: this.approval ? this.approval.approval_code : null,
+            reff_no: this.approval ? this.approval.reff_no : null,
+        }));
+
+        this.busy = false;
+
+        if (!res.ok) {
+            this.tone = 'error';
+            this.message = res.message || 'Top-up gagal.';
+            return;
+        }
+
+        this.receipt = res.data;
+        this.approval = null;
+        this.tone = 'ok';
+        this.message = 'Top-up berhasil.';
+
+        await this.search();
+    },
+
+    cancel() {
+        this.approval = null;
+        this.tone = 'info';
+        this.message = 'Dibatalkan — saldo belum berubah.';
+    },
+
+    formatRupiah(value) {
+        return rupiah(value);
+    },
+}));
+
+/**
+ * ⭐ Layar gate mode kartu.
+ *
+ * ⭐ ⭐ ORKESTRASI memakai `runCardTap` (`card-gate-flow.js`) — modul murni
+ *   yang dijaga test `node --test`. Aturan §1 dijamin di sini:
+ *   **potong → catat → buka**, dan palang gagal ⇒ rollback.
+ */
+Alpine.data('cardGateApp', () => ({
+    terminal: '',
+    cardInput: '',
+    info: null,
+    steps: [],
+    history: [],
+    bridge: { online: false, label: 'Bridge: belum dicek' },
+    busy: false,
+    message: null,
+    tone: 'info',
+
+    init() {
+        this.checkBridge();
+    },
+
+    async checkBridge() {
+        const res = await bridgeHealth();
+        this.bridge.online = res.ok;
+        this.bridge.label = res.ok ? 'Bridge: online' : 'Bridge: offline';
+    },
+
+    /** Fase baca: inquiry — tidak mengubah saldo. */
+    async readCard() {
+        this.busy = true;
+        this.message = null;
+        this.steps = [];
+        this.info = null;
+
+        const res = normalizeCardResponse(await postJson('/api/web/gate/card/inquiry', {
+            card_uid: this.cardInput,
+            terminal: this.terminal,
+        }));
+
+        this.busy = false;
+
+        if (!res.ok) {
+            this.tone = 'error';
+            this.message = res.message || 'Gagal membaca kartu.';
+            return;
+        }
+
+        this.info = res.data;
+
+        if (this.info && !this.info.sufficient) {
+            this.tone = 'warn';
+            this.message = '⭐ Saldo tidak cukup — gerbang TIDAK akan dibuka.';
+        } else {
+            this.tone = 'info';
+            this.message = 'Kartu siap. Tekan "Potong & Buka Gerbang".';
+        }
+    },
+
+    /**
+     * ⭐ Alur lengkap: inquiry → deduct → barrier → (rollback).
+     */
+    async tapAndOpen() {
+        this.busy = true;
+        this.message = null;
+        this.steps = [];
+
+        const payload = {
+            card_uid: this.cardInput,
+            terminal: this.terminal,
+            reff_no: 'WEB-' + Date.now(),
+        };
+
+        // ⭐ Semua deps dinormalisasi — error bisnis prepaid = HTTP 200,
+        //   jadi `res.ok` mentah selalu true (bug yang ditemukan E2E).
+        const result = await runCardTap(payload, {
+            inquiry: async (body) =>
+                normalizeCardResponse(await postJson('/api/web/gate/card/inquiry', body)),
+            deduct: async (body) =>
+                normalizeCardResponse(await postJson('/api/web/gate/card/deduct', body)),
+            // ⭐ Bridge punya bentuk respons sendiri (bukan envelope prepaid)
+            //   ⇒ pakai adapter terpisah.
+            openBarrier: async () =>
+                normalizeBridgeResponse(await bridgeFetch('/barrier/open', { method: 'POST', body: {} })),
+            rollback: async (body) =>
+                normalizeCardResponse(await postJson('/api/web/gate/card/rollback', body)),
+        });
+
+        this.busy = false;
+        this.steps = result.steps || [];
+
+        if (result.ok) {
+            this.tone = 'ok';
+            this.message = 'Saldo terpotong & gerbang dibuka.';
+
+            const after = result.deduct && result.deduct.data ? result.deduct.data : {};
+            this.history.unshift({
+                ok: true,
+                card_uid: this.cardInput,
+                balance_after: after.balance_after ?? 0,
+            });
+
+            this.info = null;
+            this.cardInput = '';
+
+            return;
+        }
+
+        // ── Gagal ───────────────────────────────────────────────────────
+        this.tone = 'error';
+
+        if (result.reason === REASON.INSUFFICIENT_FUND) {
+            this.message = '⭐ Saldo tidak cukup — gerbang TIDAK dibuka.';
+        } else if (result.reason === REASON.BARRIER_FAILED) {
+            const rolled = result.rollback && result.rollback.ok;
+            this.message = rolled
+                ? 'Gerbang gagal — saldo sudah dikembalikan ke kartu.'
+                : 'Gerbang gagal —⚠️ pengembalian saldo belum berhasil, hubungi supervisor.';
+        } else {
+            this.message = result.message || 'Alur kartu gagal.';
+        }
+
+        this.history.unshift({
+            ok: false,
+            card_uid: this.cardInput,
+            balance_after: this.info ? this.info.balance_before : 0,
+        });
+    },
+
+    stepLabel(name) {
+        if (name === STEP.INQUIRY) return 'Baca kartu';
+        if (name === STEP.DEDUCT) return 'Potong saldo';
+        if (name === STEP.BARRIER) return 'Buka gerbang';
+        if (name === STEP.ROLLBACK) return 'Kembalikan saldo';
+        return name;
+    },
+
+    formatRupiah(value) {
+        return rupiah(value);
     },
 }));
 

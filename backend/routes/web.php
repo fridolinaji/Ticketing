@@ -42,10 +42,19 @@ Route::middleware('auth')->group(function () {
     //    ditegakkan di endpoint yang MENULIS (redeem).
     Route::middleware('permission:transaction.redeem')->group(function () {
         Route::get('/gate', [GatePageController::class, 'index'])->name('gate.index');
+
+        // ⭐ F8.4 — Gate mode KARTU (tab terpisah dari mode tiket).
+        Route::get('/gate/kartu', [GatePageController::class, 'card'])->name('gate.card');
     });
 
     Route::middleware('permission:transaction.topup')->group(function () {
         Route::get('/loket', [LoketPageController::class, 'index'])->name('loket.index');
+
+        // ⭐ F8.4 — layar kartu di loket.
+        Route::get('/loket/kartu/registrasi', [LoketPageController::class, 'cardRegister'])
+            ->name('loket.card.register');
+        Route::get('/loket/kartu/topup', [LoketPageController::class, 'cardTopup'])
+            ->name('loket.card.topup');
     });
 
     // ⭐ API web app (sesi staf, bukan token device).

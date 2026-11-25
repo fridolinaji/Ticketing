@@ -34,6 +34,16 @@
               :class="bridge.online ? 'bg-emerald-500/10 text-emerald-300 ring-emerald-500/40' : 'bg-rose-500/10 text-rose-300 ring-rose-500/40'"
               x-text="bridge.label"></span>
 
+        {{-- ⭐ F8.4 — link ke layar kartu (registrasi & top-up) --}}
+        <a href="/loket/kartu/registrasi"
+           class="rounded-lg border border-sky-500/40 px-3 py-1.5 text-xs font-semibold text-sky-300 hover:bg-sky-500/10">
+            Registrasi Kartu
+        </a>
+        <a href="/loket/kartu/topup"
+           class="rounded-lg border border-sky-500/40 px-3 py-1.5 text-xs font-semibold text-sky-300 hover:bg-sky-500/10">
+            Top-up Kartu
+        </a>
+
         <span class="ml-auto text-xs text-slate-500">{{ $userName }}</span>
     </header>
 

@@ -35,6 +35,29 @@ class GatePageController extends Controller
     }
 
     /**
+     * ⭐ F8.4 — Halaman GATE mode KARTU (tab terpisah dari mode tiket).
+     *
+     * ⭐ Alur "potong → catat → buka" dijaga `card-gate-flow.js` (modul murni,
+     *   diuji `node --test`).
+     */
+    public function card(Request $request): View
+    {
+        $user = $request->user();
+
+        $terminals = Terminal::where('merchant_id', $user->merchant_id)
+            ->where('active', true)
+            ->orderBy('terminal_code')
+            ->get(['id', 'terminal_code', 'name']);
+
+        return view('gate.card', [
+            'terminals'  => $terminals,
+            'bridgeUrl'  => (string) config('gate.bridge_url'),
+            'bridgeToken' => (string) (config('gate.bridge_token') ?? ''),
+            'userName'   => (string) ($user->name ?: $user->username),
+        ]);
+    }
+
+    /**
      * Ringkasan lisensi untuk badge di header.
      *
      * @return array{status:string,label:string,days_left:?int}
