@@ -59,15 +59,25 @@ object ValueBlockCrc {
      * CRC-32 zlib dengan seed.
      *
      * @param seed nilai awal (0xffffffff means no seed, use 0 for native parity)
+     *
+     * ⭐ **T-5 (patched 25 Nov 2026):** nilai kembalian **unsigned 32-bit**
+     * (0..0xFFFFFFFF), sama seperti PHP `ValueBlockCrc::crc32Seeded()` yang
+     * masking dengan `& 0xFFFFFFFF`. Sebelumnya Kotlin mengembalikan `Int`
+     * **signed** sehingga `0xA3619A1F` menjadi `-1553884641` — pola bit
+     * identik (byte MAC tetap sama) tapi perbandingan dengan literal hex jadi
+     * keliru baca.
+     *
+     * ⭐ Karena itu return type diubah ke `Long`: `Int` di Kotlin **selalu**
+     * signed dan tidak bisa menyatakan nilai unsigned.
      */
-    fun crc32Seeded(data: ByteArray, seed: Int = 0): Int {
-        if (data.isEmpty()) return seed and MASK
+    fun crc32Seeded(data: ByteArray, seed: Int = 0): Long {
+        if (data.isEmpty()) return seed.toLong() and 0xFFFFFFFFL
 
         var crc = (seed xor MASK) and MASK
         for (b in data) {
             crc = TABLE[(crc xor b.toInt()) and 0xFF] xor (crc ushr 8)
         }
-        return (crc xor MASK) and MASK
+        return (crc xor MASK).toLong() and 0xFFFFFFFFL
     }
 
     /**
@@ -116,6 +126,28 @@ object ValueBlockCrc {
         val expected = mac(valueBlock, blockIndex)
         val stored = valueBlock.copyOfRange(12, 16)
 
-        return expected.indices.all { expected[it] == stored[it] }
+        return constantTimeEquals(expected, stored)
+    }
+
+    /**
+     * ⭐ Perbandingan byte **constant-time** (T-6, patched 25 Nov 2026).
+     *
+     * Versi lama memakai `expected.indices.all { expected[it] == stored[it] }`
+     * ⇒ **timing side-channel**: durasi berbeda menurut byte pertama yang
+     * beda, sehingga MAC bisa ditebak byte-per-byte.
+     *
+     * PHP sudah aman: `hash_equals($expected, $stored)`.
+     *
+     * Implementasi ini XOR-akumulasi seluruh byte lalu cek hasil — durasi tetap
+     * sama tergantung byte mana yang beda.
+     */
+    private fun constantTimeEquals(a: ByteArray, b: ByteArray): Boolean {
+        if (a.size != b.size) return false
+
+        var diff = 0
+        for (i in a.indices) {
+            diff = diff or (a[i].toInt() xor b[i].toInt())
+        }
+        return diff == 0
     }
 }

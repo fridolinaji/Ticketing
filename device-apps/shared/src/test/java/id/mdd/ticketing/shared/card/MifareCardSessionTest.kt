@@ -13,7 +13,7 @@ import org.junit.Test
  *  1. Autentikasi sektor yang benar (sector 3 untuk blok 12)
  *  2. Validasi MAC saat baca → kode error **4135** (sama seperti native vendor)
  *  3. Top-up: saldo naik + counter naik + MAC ditulis ulang
- *  4. Deduct: saldo turun + error **4106** bila saldo kurang
+ *  4. Deduct: saldo turun + error **4099** (`ERROR_INSUFFICIENT_FUND`, kode vendor) bila saldo kurang
  *  5. Read-after-write: saldo diverifikasi setelah tulis
  */
 class MifareCardSessionTest {
@@ -137,7 +137,7 @@ class MifareCardSessionTest {
     }
 
     @Test
-    fun `deduct beyond balance fails with code 4106 and keeps balance`() {
+    fun `deduct beyond balance fails with code 4099 and keeps balance`() {
         val reader = FakeCardReader()
         reader.seedValueBlock(MifareLayout.MAIN_VALUE_BLOCK, balance = 10000, counter = 1)
 

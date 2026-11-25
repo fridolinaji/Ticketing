@@ -26,4 +26,7 @@ dependencies {
     //    Semua logika kartu ada di `:shared` dan tidak pernah menyentuh
     //    kelas vendor secara langsung.
     implementation(project(":shared"))
+
+    // ⭐ Test guardrail integritas `.so` vendor ( checksum + symbol JNI ).
+    testImplementation(libs.junit)
 }

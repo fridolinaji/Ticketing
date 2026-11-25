@@ -1,5 +1,7 @@
 package id.mdd.ticketing.shared.card
 
+import id.mdd.ticketing.shared.api.TicketingCode
+
 /**
  * ⭐ INTERFACE I/O KARTU — milik KITA.
  *
@@ -79,7 +81,16 @@ class CardException(
         const val MIFARE_READ = 20485
         const val MIFARE_WRITE = 20486
         const val CARD_NOT_FOUND = 65488
-        const val INSUFFICIENT_FUND = 4106
+
+        /**
+         * ⭐ **T-7 (patched 25 Nov 2026):** kode "saldo tidak cukup" harus
+         * **4099** — sama seperti vendor (`TicketingCode.java:27`) dan server
+         * PHP (`App\Support\Prepaid\TicketingCode`). Sebelumnya `4106` yang
+         * adalah konstanta Android (`FragmentTransaction.TRANSIT_FRAGMENT_FADE`),
+         * sehingga server tidak mengenali `ERROR_INSUFFICIENT_FUND` ⇒ operator
+         * melihat "Unknown error" alih-alih "saldo tidak cukup".
+         */
+        const val INSUFFICIENT_FUND = TicketingCode.ERROR_INSUFFICIENT_FUND
 
         fun authFailed(message: String = "Autentikasi sektor gagal") =
             CardException(MIFARE_AUTH, message)

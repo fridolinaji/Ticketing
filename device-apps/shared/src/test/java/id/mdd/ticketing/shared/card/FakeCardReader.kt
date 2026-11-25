@@ -58,7 +58,15 @@ class FakeCardReader(
 
     override fun isPresent(handle: CardHandle): Boolean = !cardAbsent
 
-    /** Isi blok dengan value block yang sudah bertanda tangan MAC. */
+    /**
+     * Isi blok dengan value block yang sudah bertanda tangan MAC.
+     *
+     * ⭐ **T-4 (patched 25 Nov 2026):** MAC harus dihitung dengan `blockIndex`
+     * yang SAMA dengan blok yang di-seed. Sebelumnya selalu memakai default
+     * (blok 12) ⇒ untuk blok 13/14, seed CRC berbeda (0 vs counter) ⇒
+     * MAC yang di-seed tidak valid untuk blok tsb dan reader akan menolaknya
+     * dengan CRC error — padahal kartu-nya baik-baik saja.
+     */
     fun seedValueBlock(block: Int, balance: Int, counter: Int = 0, atc: Int = 0) {
         val vb = ValueBlock(
             balance = balance,
@@ -67,7 +75,7 @@ class FakeCardReader(
             previousMac = ByteArray(3),
             mac = ByteArray(4),
         )
-        blocks[block] = ValueBlockCrc.withMac(vb.toRaw())
+        blocks[block] = ValueBlockCrc.withMac(vb.toRaw(), block)
     }
 
     /** Isi blok dengan byte mentah (untuk simulasi MAC rusak). */

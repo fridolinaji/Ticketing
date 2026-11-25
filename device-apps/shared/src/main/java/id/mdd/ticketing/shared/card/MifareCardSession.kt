@@ -53,16 +53,22 @@ class MifareCardSession(
     /**
      * Baca saldo kartu.
      *
+     * @param block blok value block yang dibaca (default = blok utama 12).
+     *   ⭐ Parameter ini WAJIB ada: nilai block di kartu MDD berada di sektor 3
+     *   (blok 12/13/14) **dan** blok gate di sektor 5/6 (blok 20-22 / 24-26).
+     *   Seed CRC hanya memakai counter pada blok 12 — blok lain memakai seed 0.
+     *   Kalau blok tidak diteruskan, MAC yang ditulis dan yang diverifikasi
+     *   memakai seed berbeda ⇒ CRC error palsu (temuan T-4).
+     *
      * @throws CardException dengan kode 65488 / 20481 / 20485 / 4135
      */
-    fun readBalance(timeoutMs: Int = 5000): Balance {
+    fun readBalance(timeoutMs: Int = 5000, block: Int = MifareLayout.MAIN_VALUE_BLOCK): Balance {
         val handle = reader.findCard(timeoutMs) ?: throw CardException.notFound()
 
         if (handle.tech != CardTech.MIFARE_CLASSIC) {
             throw CardException(CardException.WRONG_CARD_TYPE, "Kartu bukan MIFARE Classic")
         }
 
-        val block = MifareLayout.MAIN_VALUE_BLOCK
         authenticateSector(handle, MifareLayout.sectorOf(block))
 
         val raw = readBlock(handle, block)
@@ -80,14 +86,21 @@ class MifareCardSession(
      * Tambah saldo kartu.
      *
      * @param amount rupiah (positif)
+     * @param block blok value block yang ditulis (default = blok utama 12).
+     *   ⭐ Diteruskan ke penandatanganan supaya seed CRC konsisten dengan
+     *   seed verifikasi (temuan T-4).
      */
-    fun topUp(amount: Int, timeoutMs: Int = 5000): Balance {
+    fun topUp(
+        amount: Int,
+        timeoutMs: Int = 5000,
+        block: Int = MifareLayout.MAIN_VALUE_BLOCK,
+    ): Balance {
         require(amount > 0) { "Nominal top-up harus > 0" }
 
-        val current = readBalance(timeoutMs)
+        val current = readBalance(timeoutMs, block)
         val updated = current.valueBlock
             .copy(balance = current.balance + amount)
-            .signedWithCounter(counterPolicy.next(current.counter))
+            .signedWithCounter(counterPolicy.next(current.counter), block)
 
         writeAndVerify(current.handle, current.block, updated)
 
@@ -97,12 +110,19 @@ class MifareCardSession(
     /**
      * Kurangi saldo kartu.
      *
-     * @throws CardException kode 4106 bila saldo tidak cukup
+     * @param block blok value block yang ditulis (default = blok utama 12).
+     *   ⭐ Diteruskan ke penandatanganan (temuan T-4).
+     *
+     * @throws CardException kode 4099 bila saldo tidak cukup
      */
-    fun deduct(amount: Int, timeoutMs: Int = 5000): Balance {
+    fun deduct(
+        amount: Int,
+        timeoutMs: Int = 5000,
+        block: Int = MifareLayout.MAIN_VALUE_BLOCK,
+    ): Balance {
         require(amount > 0) { "Nominal potong harus > 0" }
 
-        val current = readBalance(timeoutMs)
+        val current = readBalance(timeoutMs, block)
 
         if (current.balance < amount) {
             throw CardException.insufficientFund(
@@ -112,7 +132,7 @@ class MifareCardSession(
 
         val updated = current.valueBlock
             .copy(balance = current.balance - amount)
-            .signedWithCounter(counterPolicy.next(current.counter))
+            .signedWithCounter(counterPolicy.next(current.counter), block)
 
         writeAndVerify(current.handle, current.block, updated)
 

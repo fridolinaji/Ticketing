@@ -48,16 +48,22 @@ class SharedCodeIntegrityTest {
         val expected = mapOf(
             "shared/src/main/java/id/mdd/ticketing/shared/card/CardKeys.kt" to
                 "522056ac656f6f91c2ccb1e6c49fc77d15be065ac6865e61bc5913297325a59e",
+            // ⭐ Diperbarui 25 Nov 2026 — T-7: `INSUFFICIENT_FUND` 4106 → 4099
+            //   (kode vendor + PHP), supaya server mengenali "saldo tidak cukup".
             "shared/src/main/java/id/mdd/ticketing/shared/card/CardReader.kt" to
-                "68005b56cba9db18e9dc764d49fb4943ba79aca1199816eed842f045076c7dfa",
+                "fdf5ce8d28bc0585dc2cab335eb83af932a20549695445b69a9e9021c0a5677c",
+            // ⭐ Diperbarui 25 Nov 2026 — T-4: `block` diteruskan ke
+            //   `signedWithCounter()` + parameter `block` di readBalance/topUp/deduct.
             "shared/src/main/java/id/mdd/ticketing/shared/card/MifareCardSession.kt" to
-                "b585b0bf0200e0093c5a76e7e4e61ad58d2fac28ee4362b8359a20e2d1183e49",
+                "d067ce6a1e0e5a7739ce5526276c2fe5104d3af87c7eed6947cf90622c94cd8a",
             "shared/src/main/java/id/mdd/ticketing/shared/card/MifareLayout.kt" to
                 "a5a1b31e6e22307531ef1b007382653f4a4fd3c16fc79c3df952bd115db4d27b",
             "shared/src/main/java/id/mdd/ticketing/shared/card/ValueBlock.kt" to
                 "e931f38c68272ee2886e3c7afc328aea9691a071873e11ad26c9a0376a317e16",
+            // ⭐ Diperbarui 25 Nov 2026 — T-5 (crc32Seeded unsigned/Long) +
+            //   T-6 (verify constant-time).
             "shared/src/main/java/id/mdd/ticketing/shared/card/ValueBlockCrc.kt" to
-                "a03462a362d97beed29cba93950b2804fe6cc2c812578113fad98de394bfdb30",
+                "f3ca1d531354b96da92bedace89bb8e7093c5edef6cdc8179bcdbf08c812687b",
             "shared/src/main/java/id/mdd/ticketing/shared/crypto/TripleDes.kt" to
                 "bd763f570c5bdf1d19e391c2ef42639c8e81a2920b3e85e56a2efe3059277bc1",
             "shared/src/main/java/id/mdd/ticketing/gate/hardware/GateBarrierProtocol.kt" to
