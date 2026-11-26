@@ -25,3 +25,8 @@ keystore.properties
 device-apps/keystore.properties
 device-apps/release/*.keystore
 device-apps/release/*.jks
+
+# ⭐ F8.2 — artefak probe hardware (APK vendor 61 MB + .so proprietary).
+# Jangan pernah masuk git: proprietary vendor + terlalu berat.
+# Sumber: `adb pull /data/app/com.mdd.dolan_tablet-1/base.apk`
+/hw-probe/
