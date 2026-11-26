@@ -22,6 +22,23 @@ object CardProbe {
 
     private const val TAG = "CardProbe"
 
+    /**
+     * ⭐ Broadcast receiver untuk memicu probe on-demand dari ADB.
+     *
+     * Contoh:
+     * ```
+     * adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.PROBE
+     * ```
+     */
+    class ProbeReceiver : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+            val waitForever = intent.getBooleanExtra("wait", true)
+            Thread {
+                run(context, timeoutMs = 120_000, waitForever = waitForever)
+            }.start()
+        }
+    }
+
     /** VID reader DECARD (hex, tanpa "0x"). */
     private const val VID_HEX = "257b"
 
@@ -34,13 +51,101 @@ object CardProbe {
     /** Jeda antar percobaan (ms). */
     private const val OPEN_RETRY_DELAY_MS = 1500L
 
+    /** Jeda antar polling kartu (ms). */
+    private const val POLL_MS = 250L
+
+    /** ⭐ Engine `USE_Dcard_D8_N` — reader DECARD via USB (libnative-lib.so). */
+    private const val ENGINE_DCARD_D8_N = 12
+
+    /**
+     * ⭐ Probe jalur `nativeLib` (`libnative-lib.so`).
+     *
+     * Engine `USE_Dcard_D8_N` = 12 → reader DECARD via USB.
+     */
+    private fun probeNativeLib(context: Context) {
+        try {
+            Log.i(TAG, "=== PROBE2 START (nativeLib, engine=12 USE_Dcard_D8_N) ===")
+
+            val lib = com.medicom.dudikov.mybanklibrary.nativeLib(context, ENGINE_DCARD_D8_N)
+            Log.i(TAG, "nativeLib() constructed OK")
+
+            // ⭐ Master key 48 byte (Mk/Mc/Wk) — sumber key ceremony.
+            val mKey = lib.getMKey()
+            Log.i(TAG, "getMKey() length = ${mKey?.size ?: -1}")
+            if (mKey != null && mKey.isNotEmpty()) {
+                Log.i(TAG, "MKEY_HEX = ${bytesToHex(mKey)}")
+                // Turunkan Dk persis seperti ApiUtils.initDeriveKey() vendor:
+                //   Dk = AES/CBC/PKCS5(IV=0, Wk, hex(AES/CBC/PKCS5(IV=0, Mc, Mk)))
+                Log.i(TAG, "DK_HEX = ${deriveKeyHex(mKey)}")
+            }
+
+            // ⭐ Cari kartu lewat jalur native (bukan BasicOper).
+            val uid = ByteArray(16)
+            val status = ByteArray(1)
+            val cardType = IntArray(1)
+            val found = lib.findCardJNI(5000, uid, status, cardType)
+            Log.i(TAG, "findCardJNI(5000) = $found status=${status[0]} cardType=${cardType[0]}")
+            if (found) {
+                Log.i(TAG, "UID_NATIVE = ${bytesToHex(uid.copyOf(16)).trimEnd('0').ifEmpty { "00" }}")
+                Log.i(TAG, "UID_NATIVE_RAW = ${bytesToHex(uid)}")
+            }
+
+            lib.tryCloseLibJNI()
+            Log.i(TAG, "=== PROBE2 END ===")
+        } catch (t: Throwable) {
+            Log.e(TAG, "PROBE2 ERROR: ${t.javaClass.simpleName}: ${t.message}", t)
+        }
+    }
+
+    private fun bytesToHex(data: ByteArray): String =
+        data.joinToString("") { "%02X".format(it) }
+
+    /**
+     * ⭐ Turunkan `Dk` persis seperti `ApiUtils.initDeriveKey()` vendor.
+     *
+     * ```
+     * Mk, Mc, Wk = mKey[0..15], [16..31], [32..47]   (16 byte each)
+     * key1str    = hex(AES/CBC/PKCS5(IV=0, Mc, Mk))     → 32 hex char
+     * key2B16    = AES/CBC/PKCS5(IV=0, Wk, key1str.asBytes())[0..15]
+     * Dk         = key2B16
+     * ```
+     *
+     * ⚠️ Perhatikan keanehan vendor: **hex string** `key1str` di-encode
+     *   sebagai UTF-8 byte lalu di-encrypt — bukan byte mentah.
+     */
+    private fun deriveKeyHex(mKey: ByteArray): String {
+        return try {
+            val mk = mKey.copyOfRange(0, 16)
+            val mc = mKey.copyOfRange(16, 32)
+            val wk = mKey.copyOfRange(32, 48)
+
+            val key1Str = bytesToHex(encryptAesCbc(mk, mc))
+            val key1Bytes = key1Str.toByteArray(Charsets.UTF_8)
+            val key2 = encryptAesCbc(key1Bytes, wk)
+            bytesToHex(key2.copyOf(16))
+        } catch (t: Throwable) {
+            "ERR:${t.message}"
+        }
+    }
+
+    /** AES/CBC/PKCS5Padding dengan IV = 16 byte nol. */
+    private fun encryptAesCbc(data: ByteArray, key: ByteArray): ByteArray {
+        val cipher = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding")
+        cipher.init(
+            javax.crypto.Cipher.ENCRYPT_MODE,
+            javax.crypto.spec.SecretKeySpec(key, "AES"),
+            javax.crypto.spec.IvParameterSpec(ByteArray(16)),
+        )
+        return cipher.doFinal(data)
+    }
+
     /**
      * Jalankan probe lengkap.
      *
      * @param context context aplikasi.
      * @param timeoutMs batas waktu mencari kartu.
      */
-    fun run(context: Context, timeoutMs: Int = 8000) {
+    fun run(context: Context, timeoutMs: Int = 8000, waitForever: Boolean = false) {
         try {
             Log.i(TAG, "=== PROBE START ===")
 
@@ -94,25 +199,75 @@ object CardProbe {
             val cfg = BasicOper.dc_config_card(0)
             Log.i(TAG, "dc_config_card(0) = $cfg")
 
-            // Poll UID sampai timeout.
-            val deadline = System.currentTimeMillis() + timeoutMs
+            // ⭐ Poll UID sampai ketemu. Mode "wait" = tanpa batas waktu,
+            // supaya operator bisa menaruh kartu kapan saja.
+            val deadline = if (waitForever) Long.MAX_VALUE
+                else System.currentTimeMillis() + timeoutMs
             var uidHex = ""
+            var lastLog = ""
+            var poll = 0
             while (System.currentTimeMillis() < deadline) {
                 val card = BasicOper.dc_card_n_hex(1)
-                Log.i(TAG, "dc_card_n_hex(1) = $card")
+                poll++
                 val parts = card.split("|")
                 if (parts.size > 1 && parts[0].startsWith("0000")) {
                     val candidate = parts[1].trim()
                     if (candidate.isNotEmpty()) {
                         uidHex = candidate
+                        Log.i(TAG, "KARTU TERDETEKSI setelah $poll polling: UID=$uidHex")
                         break
                     }
                 }
-                Thread.sleep(300)
+                // Log hanya saat status berubah — hammered logcat tidak berguna.
+                if (card != lastLog) {
+                    lastLog = card
+                    Log.i(TAG, "dc_card_n_hex(1) = $card")
+                }
+                Thread.sleep(POLL_MS)
             }
 
             if (uidHex.isNotEmpty()) {
                 Log.i(TAG, "UID_CARD = $uidHex")
+
+                // ⭐ UID panjang (7 byte untuk MIFARE 4K) — `dc_card_n_hex(2)`
+                //   meminta UID lengkap, `dc_card_n_hex(1)` = UID pendek (4 byte).
+                runCatching {
+                    val uidLong = BasicOper.dc_card_n_hex(2)
+                    Log.i(TAG, "UID_CARD_LONG = $uidLong")
+                }
+
+                // ⭐ Baca value block — TANPA auth dulu.
+                //   ⚠️ Format balasan library: "0000|" + payload.
+                //   ⇒ payload mulai di index **5** (bukan 4) — vendor memakai
+                //     `substring(5)`. Ini sempat jadi bug parsing.
+                for (block in intArrayOf(0, 1, 12, 13, 14)) {
+                    val read = runCatching { BasicOper.dc_read_hex(block) }
+                        .getOrElse { "ERR:${it.message}" }
+                    Log.i(TAG, "dc_read_hex($block) = $read")
+                }
+
+                // ⭐ Auth dengan key default MIFARE A (`A00000000000`).
+                //   ⚠️ `m1Auth` di driver vendor: keyType = (keyTypeByte == 'A')
+                //     ? 0 : 4, dan sector = block >> 2.
+                //   ⇒ untuk blok 12/13/14, sector = 3 (12>>2), keyType 0.
+                val keyHex = "A00000000000"
+                for (sector in intArrayOf(0, 3)) {
+                    for (keyType in intArrayOf(0, 4)) {
+                        val load = runCatching { BasicOper.dc_load_key_hex(keyType, sector, keyHex) }
+                            .getOrElse { "ERR:${it.message}" }
+                        val auth = runCatching { BasicOper.dc_authentication(keyType, sector) }
+                            .getOrElse { "ERR:${it.message}" }
+                        Log.i(TAG, "auth sector=$sector keyType=$keyType load=$load auth=$auth")
+                        if (auth.startsWith("0000")) {
+                            for (block in intArrayOf(12, 13, 14)) {
+                                val read = runCatching { BasicOper.dc_read_hex(block) }
+                                    .getOrElse { "ERR:${it.message}" }
+                                Log.i(TAG, "AUTHED dc_read_hex($block) = $read")
+                            }
+                        }
+                    }
+                }
+
                 Log.i(TAG, "PROBE OK: reader + kartu terbaca")
             } else {
                 Log.w(TAG, "UID_CARD = (kosong) — tidak ada kartu terdeteksi")
@@ -121,6 +276,14 @@ object CardProbe {
 
             BasicOper.dc_exit()
             Log.i(TAG, "=== PROBE END ===")
+
+            // ─────────────────────────────────────────────────────────
+            // ⭐ PROBE 2 — jalur `nativeLib` (libnative-lib.so), engine
+            //   USE_Dcard_D8_N = 12 (reader DECARD USB).
+            //   Ini jalur yang dipakai vendor app untuk ticketing:
+            //   findCardJNI → mddTicketingSetCardType → (getMKey → derive key)
+            // ─────────────────────────────────────────────────────────
+            probeNativeLib(context)
         } catch (t: Throwable) {
             Log.e(TAG, "PROBE ERROR: ${t.javaClass.simpleName}: ${t.message}", t)
         }

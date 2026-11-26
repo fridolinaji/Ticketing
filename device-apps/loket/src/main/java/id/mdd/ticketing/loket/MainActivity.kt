@@ -54,11 +54,17 @@ class MainActivity : ComponentActivity() {
         UsbReaderProvider.requestPermission(applicationContext)
 
         // ⭐⭐ F8.2b E2E — probe reader DECARD via `.so` vendor.
-        // ⚠️ SEMENTARA (dev): prove baca SN + UID. Hapus setelah E2E lulus.
-        Thread {
-            Thread.sleep(3000)
-            id.mdd.ticketing.cardreadervendor.CardProbe.run(applicationContext)
-        }.start()
+        //
+        // ⚠️ **DEV ONLY** — guarded `BuildConfig.DEBUG`.
+        //    Build `release` TIDAK menjalankan probe ini, sehingga
+        //    APK produksi tidak memuat log kredensial/kartu.
+        //    (Reguler: `adb shell am broadcast -a ...PROBE` untuk trigger manual.)
+        if (BuildConfig.DEBUG) {
+            Thread {
+                Thread.sleep(3000)
+                id.mdd.ticketing.cardreadervendor.CardProbe.run(applicationContext)
+            }.start()
+        }
 
         val config = DeviceConfig(applicationContext)
 
