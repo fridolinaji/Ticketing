@@ -17,6 +17,7 @@ import id.mdd.ticketing.loket.ui.LoketScreen
 import id.mdd.ticketing.loket.ui.LoketViewModel
 import id.mdd.ticketing.shared.api.PrepaidApi
 import id.mdd.ticketing.bridge.android.BridgeLauncher
+import id.mdd.ticketing.cardreadervendor.UsbReaderProvider
 import id.mdd.ticketing.shared.device.DeviceConfig
 import id.mdd.ticketing.shared.device.DeviceSettings
 import id.mdd.ticketing.shared.device.DeviceSetupScreen
@@ -38,6 +39,26 @@ class MainActivity : ComponentActivity() {
         // ⭐ P0-1 — nyalakan bridge lokal (HTTP 127.0.0.1:8xxx) supaya PWA
         //   bisa buka gerbang & cetak struk di perangkat ini.
         BridgeLauncher.start(applicationContext, BridgeLauncher.MODE_LOKET)
+
+        // ⭐⭐ F8.2b — claim reader DECARD (USB Host) sendiri.
+        //
+        // ⚠️ Kenapa di app kita, bukan mengandalkan vendor app
+        //   `com.mdd.dolan_tablet`? Karena vendor app butuh **login** dulu
+        //   sebelum bisa scan reader (`usb count = 0` di halaman login).
+        //   Di device produksi kita TIDAK boleh bergantung pada vendor app.
+        //
+        // ⚠️ Permission USB di Android = dialog sekali per device. Kalau
+        //   user menolak, `requestPermission` dipanggil ulang setiap app
+        //   start supaya operator bisa menyetusnya di kemudian hari.
+        UsbReaderProvider.install(applicationContext)
+        UsbReaderProvider.requestPermission(applicationContext)
+
+        // ⭐⭐ F8.2b E2E — probe reader DECARD via `.so` vendor.
+        // ⚠️ SEMENTARA (dev): prove baca SN + UID. Hapus setelah E2E lulus.
+        Thread {
+            Thread.sleep(3000)
+            id.mdd.ticketing.cardreadervendor.CardProbe.run(applicationContext)
+        }.start()
 
         val config = DeviceConfig(applicationContext)
 

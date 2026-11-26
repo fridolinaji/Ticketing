@@ -58,6 +58,31 @@
             <intent-filter>
                 <action android:name="id.mdd.ticketing.cardreadervendor.USB_PERMISSION" />
             </intent-filter>
+        </receiver>
+
+        <!-- ⭐⭐ Receiver USB_DEVICE_ATTACHED — WAJIB, bukan opsional.
+             ⭐ Nilai DeviceFilter + action-nya dibuat IDENTIK dengan vendor
+                app `com.mdd.dolan_tablet` (terbukti via aapt2 dump xmltree:
+                meta-data `android.hardware.usb.action.USB_DEVICE_ATTACHED`
+                pada component yang punya action tersebut).
+
+             ⚠️ TANPA receiver ini:
+                - app TIDAK masuk daftar "Device preferences" di `dumpsys usb`
+                - operator TIDAK bisa centang "Always allow from this application"
+                - reader DECARD re-enumerate tiap ~90 detik ⇒ device path
+                  berubah ⇒ permission lama jadi basi ⇒ reader tidak bisa
+                  dibuka lagi (EMPIRIS: D2 Mini 26 Nov 2026).
+
+             Dengan receiver ini:
+                - Android auto-grant permission ulang tiap reader attach
+                - `UsbReaderProvider.onReaderAttached()` jadi jaring pengaman
+                  kalau "always allow" belum pernah dicentang. -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.UsbAttachReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
             <meta-data
                 android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
                 android:resource="@xml/usb_device_filter" />

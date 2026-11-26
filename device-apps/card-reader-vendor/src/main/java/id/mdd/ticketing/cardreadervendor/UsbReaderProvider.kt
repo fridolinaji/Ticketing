@@ -114,6 +114,44 @@ object UsbReaderProvider {
         Log.i(TAG, "Hasil permission USB reader: $granted")
     }
 
+    /**
+     * ⭐⭐ Dipanggil saat reader **re-enumerate** (broadcast
+     * `USB_DEVICE_ATTACHED`).
+     *
+     * ⚠️ **Masalah yang ini katanya:** reader DECARD reset USB secara berkala
+     * ⇒ device path berubah (`001/016` → `017` → …) ⇒ permission Android
+     * yang terikat ke path lama jadi **basi**. Reader tidak bisa dibuka lagi
+     * sampai user menyetujui dialog permission yang baru.
+     *
+     * Solusinya dua lapis:
+     *  1. **"Always allow"** — dengan mendaftarkan DeviceFilter pada
+     *     receiver `USB_DEVICE_ATTACHED`, app masuk daftar "Device
+     *     preferences" ⇒ Android auto-grant tanpa dialog.
+     *  2. **Re-request** — sebagai jaring pengaman, kalau permission tetap
+     *     belum ada (user belum pernah centang "always allow"), minta ulang.
+     *
+     * @param context context aplikasi.
+     * @param device device yang baru ter-attach.
+     */
+    fun onReaderAttached(context: Context, device: UsbDevice) {
+        val manager = context.usbManagerOrNull() ?: return
+
+        // Sudah ada permission untuk device ini? Tidak perlu apa-apa.
+        if (manager.hasPermission(device)) {
+            lastPermissionGranted = true
+            Log.i(TAG, "Permission reader sudah ada untuk ${device.deviceName}")
+            return
+        }
+
+        // Permission lama jadi basi karena path berubah ⇒ reset flag supaya
+        // requestPermission() benar-benar memanggil dialog lagi.
+        permissionRequested.set(false)
+        lastPermissionGranted = false
+
+        Log.i(TAG, "Reader re-attach ${device.deviceName} → request permission ulang")
+        requestPermission(context)
+    }
+
     /** Reset state (dipakai saat device re-attach). */
     fun reset() {
         permissionRequested.set(false)
