@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    ⭐⭐ F8.2b — DeviceFilter reader DECARD (vendor DC.Ltd).
+
+    Nilai diambil dari `dumpsys usb` di SUNMI D2 Mini (26 Nov 2026):
+        mVendorId=9595  (0x257B)
+        mProductId=40961 (0xA001)
+        mManufacturerName=DC.Ltd
+        mProductName=Smart Card Reader
+        mClass=0, mSubclass=0, mProtocol=0
+
+    ⚠️ class/subclass/protocol sengaja 0 (tidak 11) — sama persis dengan
+    entri DeviceFilter milik vendor app `com.mdd.dolan_tablet` yang sudah
+    terbukti bekerja di device ini.
+-->
+<resources>
+    <usb-device
+        vendor-id="9595"
+        product-id="40961"
+        class="0"
+        subclass="0"
+        protocol="0"
+        manufacturer-name="DC.Ltd"
+        product-name="Smart Card Reader" />
+</resources>

@@ -125,6 +125,11 @@ dependencies {
     // ⇒ PWA tidak bisa buka gerbang / cetak struk di tablet.
     implementation(project(":bridge"))
 
+    // ⭐⭐ F8.2b — adapter reader vendor (DECARD USB host transport).
+    // Modul ini SATU-SATUNYA yang terikat vendor `.so`; modul `loket`
+    // hanya boleh bicara interface `CardReader` milik kita.
+    implementation(project(":card-reader-vendor"))
+
     // ⭐ BOM Compose WAJIB dipakai sebagai platform — tanpa ini library
     //   Compose tidak punya versi dan build gagal.
     implementation(platform(libs.androidx.compose.bom))

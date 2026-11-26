@@ -9,6 +9,7 @@
 
     <application>
 
+
         <receiver
             android:name="id.mdd.ticketing.bridge.android.BridgeBootReceiver"
             android:enabled="true"

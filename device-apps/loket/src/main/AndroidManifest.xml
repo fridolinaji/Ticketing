@@ -8,6 +8,19 @@
 
     <uses-feature android:name="android.hardware.nfc" android:required="true" />
 
+    <!-- ⭐⭐ F8.2b — USB Host untuk reader DECARD (vendor DC.Ltd).
+         Reader `257B:A001` terverifikasi di D2 Mini: bulk 32B IN/OUT +
+         interrupt 8B, class SmartCard (11).
+         ⚠️ BUTUH: device harus dalam mode USB HOST (port USB-A aktif).
+         Mencolok kabel USB ke PC membuat device mode GADGET ⇒ reader mati
+         power. Lihat Hasil-F8-2a-Reader-DECARD-Live.md §7. -->
+    <uses-feature
+        android:name="android.hardware.usb.host"
+        android:required="true" />
+    <uses-feature
+        android:name="android.hardware.usb.accessory"
+        android:required="false" />
+
     <application
         android:allowBackup="false"
         android:label="Loket"
@@ -36,6 +49,20 @@
                 android:name="android.nfc.action.TAG_DISCOVERED"
                 android:resource="@xml/nfc_tech_filter" />
         </receiver>
-    </application>
+    
+        <!-- ⭐ Receiver permission USB reader DECARD.
+             DeviceFilter = VID:PID 0x257B:0xA001, terverifikasi di D2 Mini. -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.UsbPermissionReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.USB_PERMISSION" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/usb_device_filter" />
+        </receiver>
+
+</application>
 
 </manifest>
