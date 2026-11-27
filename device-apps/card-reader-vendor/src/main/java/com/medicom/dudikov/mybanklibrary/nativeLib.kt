@@ -1,13 +1,20 @@
 package com.medicom.dudikov.mybanklibrary
 
 import android.content.Context
+import android.telephony.TelephonyManager
+import com.medicom.dudikov.nativecripto.criptoLib
+import com.medicom.organicdrv.utilsLib
+import java.util.Random
+import javax.crypto.Cipher
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * ⭐⭐⭐ Binding JNI ke `libnative-lib.so` (vendor MDD / medicom).
  *
  * ## Kenapa package & class HARUS persis `com.medicom.dudikov.mybanklibrary.nativeLib`
  *
- * Library native memanggil Java lewat JMI **nama simbol**:
+ * Library native memanggil Java lewat JNI **nama simbol**:
  * ```
  * Java_com_medicom_dudikov_mybanklibrary_nativeLib_findCardJNI
  * Java_com_medicom_dudikov_mybanklibrary_nativeLib_getMKey
@@ -20,7 +27,7 @@ import android.content.Context
  * `.corpus/jadx_apiutils/sources/com/medicom/dudikov/mybanklibrary/nativeLib.java`.
  *
  * ## Kontrak
- * - `findCardJNI(timeoutMs, uidOut16, cardTypeOut1, cardTypeOut)` —
+ * - `findCardJNI(timeoutMs, uidOut16, statusOut, cardTypeOut)` —
  *   `cardTypeOut` diisi tipe kartu (`2` = MIFARE). `uidOut16` = UID 16 byte.
  * - `getMKey()` — **48 byte**: 3 × 16 byte (Mk, Mc, Wk) untuk AES.
  *   Dipakai `ApiUtils.initDeriveKey()` untuk menurunkan `Dk`.
@@ -37,6 +44,25 @@ import android.content.Context
  * | `1` | `USE_PAX_ENGGINE` |
  * | `8` | `USE_SunMiP2_ENGGINE` (SUNMI P2 / D2 Mini) |
  * | **`12`** | ⭐ **`USE_Dcard_D8_N` — reader DECARD via USB** |
+ *
+ * ## ⭐⭐⭐ Lima method yang DULU salah `external` (27 Nov 2026)
+ *
+ * Audit `nm -D --defined-only libnative-lib.so` (62 export JNI) +
+ * decompile vendor **membuktikan** kelimanya **bukan** method native —
+ * di vendor semuanya **wrapper Java murni**. Menulisnya `external` di sini
+ * berarti symbol `Java_..._nativeLib_<nama>` yang **tidak ada** di `.so`
+ * ⇒ `UnsatisfiedLinkError` pada panggilan pertama.
+ *
+ * | Method | Vendor | Implementasi lokal sekarang |
+ * |:--|:--|:--|
+ * | `des3ede3cbcEncript` | Java wrapper → `criptoLib` native | ➜ [des3ede3cbcEncript] (delegasikan ke `libcripto-lib.so`) |
+ * | `des3ede3cbcDecript` | Java wrapper → `criptoLib` native | ➜ [des3ede3cbcDecript] |
+ * | `getMACAddress` | Java murni (NetworkInterface) | ➜ [getMACAddress] |
+ * | `activateDebug` | Java murni (DESede decrypt) | ➜ [activateDebug] |
+ * | `generateDebugCert` | Java murni (DESede encrypt) | ➜ [generateDebugCert] |
+ *
+ * ⭐ Kunci kriptografi 3DES **tidak pernah** ditulis di file ini — semuanya
+ * datang dari native (`getKeyJNI()`) atau dari key ceremony server.
  */
 class nativeLib(context: Context, driver: Int) {
 
@@ -75,8 +101,11 @@ class nativeLib(context: Context, driver: Int) {
     /** ⭐ Master key 48 byte (Mk 16 + Mc 16 + Wk 16). */
     external fun getMKey(): ByteArray
 
-    /** Kunci kartu (per kartu). */
+    /** Kunci kerja 24 byte (transport key bawaan `.so`). */
     external fun getKeyJNI(): ByteArray
+
+    /** ⭐ Data kartu terpilih (value block 16 byte). */
+    external fun getDataJNI(): ByteArray
 
     // ── MIFARE ───────────────────────────────────────────────────────
 
@@ -100,24 +129,6 @@ class nativeLib(context: Context, driver: Int) {
         flag: Byte,
         out: IntArray,
     ): Boolean
-
-    // ── DES 3-EDE (dipakai `.so` untuk enkripsi/dekripsi) ───────────
-
-    /** ⭐ Dekripsi DES 3-EDE. Signature persis vendor: `([B[B[B[B)V`. */
-    external fun des3ede3cbcDecript(
-        data: ByteArray,
-        key: ByteArray,
-        iv: ByteArray,
-        out: ByteArray,
-    )
-
-    /** ⭐ Enkripsi DES 3-EDE. Signature persis vendor: `([B[B[B[B)V`. */
-    external fun des3ede3cbcEncript(
-        data: ByteArray,
-        key: ByteArray,
-        iv: ByteArray,
-        out: ByteArray,
-    )
 
     /** Baca blok 16 byte. */
     external fun mifareReadBlockJNI(
@@ -150,6 +161,12 @@ class nativeLib(context: Context, driver: Int) {
     /** Cek apakah lib sudah ter-init dengan random. */
     external fun isRandomHasSet(): Boolean
 
+    /** ⭐ Signature app (`"SIGNATURE 1.00"` = build debug vendor). */
+    external fun getSignature(): String
+
+    /** ⭐ Simpan respons debug (hasil dekripsi key ceremony) ke `.so`. */
+    external fun setDebugResponsJNI(context: Context, response: String)
+
     /** ⭐ Status perangkat (IMEI/android_id) — dipakai vendor untuk seed. */
     fun getPhoneStatus(context: Context): String =
         runCatching {
@@ -159,14 +176,138 @@ class nativeLib(context: Context, driver: Int) {
             ) ?: ""
         }.getOrDefault("")
 
-    /** ⭐ MAC address. */
-    external fun getMACAddress(iface: String): String
+    // ── DES 3-EDE (wrapper Java ke `libcripto-lib.so`) ───────────────
 
-    /** ⭐ Aktivasi debug (hanya untuk developer vendor). */
-    external fun activateDebug(context: Context, token: String): Boolean
+    /**
+     * ⭐ Enkripsi DES 3-EDE (EDE3) CBC tanpa padding.
+     *
+     * ⭐ Vendor: method **Java biasa** yang meneruskan ke
+     * `new criptoLib().des3ede3cbcEncript(...)` — owner class native adalah
+     * `com.medicom.dudikov.nativecripto.criptoLib` (`libcripto-lib.so`),
+     * BUKAN `nativeLib`. Makanya deklarasi `external` di class ini akan
+     * menghasilkan symbol yang tidak pernah ada ⇒ `UnsatisfiedLinkError`.
+     *
+     * @param iv   IV 8 byte.
+     * @param key  kunci 24 byte.
+     * @param data payload kelipatan 8 byte.
+     * @param out  buffer keluaran.
+     */
+    fun des3ede3cbcEncript(
+        iv: ByteArray,
+        key: ByteArray,
+        data: ByteArray,
+        out: ByteArray,
+    ) {
+        criptoLib().des3ede3cbcEncript(iv, key, data, out)
+    }
 
-    /** ⭐ Sertifikat debug. */
-    external fun generateDebugCert(): String
+    /**
+     * ⭐ Dekripsi DES 3-EDE (EDE3) CBC tanpa padding.
+     *
+     * @see des3ede3cbcEncript
+     */
+    fun des3ede3cbcDecript(
+        iv: ByteArray,
+        key: ByteArray,
+        data: ByteArray,
+        out: ByteArray,
+    ) {
+        criptoLib().des3ede3cbcDecript(iv, key, data, out)
+    }
+
+    // ── Debug / key ceremony ─────────────────────────────────────────
+
+    /**
+     * ⭐ MAC address per interface (Java murni, **bukan** native).
+     *
+     * Vendor `nativeLib.getMACAddress()` memakai `NetworkInterface`.
+     * Format: `AA:BB:CC:DD:EE:FF` (uppercase, dipisah `:`).
+     */
+    fun getMACAddress(iface: String): String = runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces().toList()
+            .firstOrNull { iface.isEmpty() || it.name.equals(iface, ignoreCase = true) }
+            ?.hardwareAddress
+            ?.joinToString(":") { "%02X".format(it) }
+            .orEmpty()
+    }.getOrDefault("")
+
+    /**
+     * ⭐ Aktivasi debug — vendor **Java murni**, bukan native.
+     *
+     * Alur vendor (dari `nativeLib.java:326-371`):
+     *  1. Tentukan kunci 24 byte:
+     *     - kalau `isRandomHasSet()` ⇒ `getStoredRandom()`
+     *     - kalau signature build = `"SIGNATURE 1.00"` ⇒ IMEI, di-pad spasi
+     *     - selain itu ⇒ MAC address `wlan0`, di-pad spasi
+     *  2. Dekripsi payload hex dengan `DESede/CBC/NoPadding`, IV random 8 byte.
+     *  3. Ambil substring dari penanda `"SIGNATURE"` lalu kirim ke
+     *     `setDebugResponsJNI()` ⇒ `.so` menyimpan kunci runtime.
+     *
+     * ⭐ Gagal ⇒ `false` (bukan crash) — pemanggil bisa fallback.
+     */
+    fun activateDebug(context: Context, token: String): Boolean {
+        if (token.isEmpty()) return false
+
+        return try {
+            val key24 = buildDebugKey(context)
+            val iv = ByteArray(8).also { Random().nextBytes(it) }
+            val cipher = Cipher.getInstance("DESede/CBC/NoPadding")
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                SecretKeySpec(key24, "DESede"),
+                IvParameterSpec(iv),
+            )
+            val plain = String(cipher.doFinal(utilsLib.HexStringToByteArray(token)))
+            val marker = plain.indexOf("SIGNATURE")
+            if (marker < 11) return false
+            setDebugResponsJNI(context, plain.substring(marker - 11))
+            true
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * ⭐ Kunci 24 byte untuk [activateDebug] — persis aturan vendor.
+     */
+    private fun buildDebugKey(context: Context): ByteArray {
+        val raw = when {
+            isRandomHasSet() -> getStoredRandom()
+            getSignature() == "SIGNATURE 1.00" -> deviceId(context)
+            else -> getMACAddress("wlan0")
+        }
+        // ⭐ Vendor: `while (sb.length() < 24) sb.append(" ")`.
+        return raw.padEnd(24, ' ').take(24).toByteArray(Charsets.UTF_8)
+    }
+
+    /** IMEI device (fallback vendor), string kosong kalau tidak tersedia. */
+    private fun deviceId(context: Context): String = runCatching {
+        val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+        tm?.deviceId.orEmpty()
+    }.getOrDefault("")
+
+    /**
+     * ⭐ Sertifikat debug — vendor **Java murni**, bukan native.
+     *
+     * Alur vendor (`nativeLib.java:373-393`):
+     *  1. IV random 8 byte.
+     *  2. Enkripsi `getDataJNI()` memakai `getKeyJNI()` (3DES-EDE3 CBC, no pad).
+     *  3. Hasil = hex string (tanpa padding).
+     *
+     * ⭐ Hex string inilah yang jadi payload `debug_response` untuk server
+     * key ceremony.
+     */
+    fun generateDebugCert(): String {
+        val key = getKeyJNI()
+        val data = getDataJNI()
+        val iv = ByteArray(8).also { Random().nextBytes(it) }
+        val out = ByteArray(data.size)
+        des3ede3cbcEncript(iv, key, data, out)
+        return utilsLib.ByteArrayToHexString(out, 0, out.size)
+    }
+
+    /** ⭐ Random seed yang tersimpan di `.so` (dipakai `activateDebug`). */
+    private external fun getStoredRandom(): String
 
     private companion object {
         /**

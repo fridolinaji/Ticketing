@@ -1,0 +1,211 @@
+{
+  "_comment": "⭐ Kontrak method JNI yang dibutuhkan libnative-lib.so dari class com/medicom/dudikov/mybanklibrary/halDriver.",
+  "_source": "Dihasilkan dari cross-reference: (a) signature JNI di .rodata libnative-lib.so, (b) ground truth classes.dex/classes2.dex vendor (androguard 4.1.4), (c) audit import-aware file halDriver.java lokal. Descriptor format = JNI canonical (tanpa spasi), persis seperti string di .rodata .so.",
+  "_vendor_dex": "com.medicom.dudikov.mybanklibrary.halDriver — 56 method",
+  "methods": [
+    {
+      "name": "<init>",
+      "descriptor": "(Landroid/content/Context;I)V"
+    },
+    {
+      "name": "JavaBeep",
+      "descriptor": "()V"
+    },
+    {
+      "name": "JavaClDetect",
+      "descriptor": "(I[I)[B"
+    },
+    {
+      "name": "JavaClDisconnect",
+      "descriptor": "()V"
+    },
+    {
+      "name": "JavaClSendApdu",
+      "descriptor": "([B)[B"
+    },
+    {
+      "name": "JavaClrIsoDep",
+      "descriptor": "()V"
+    },
+    {
+      "name": "JavaDesfireAbortTransaction",
+      "descriptor": "()I"
+    },
+    {
+      "name": "JavaDesfireAuthenticate",
+      "descriptor": "([B[B)I"
+    },
+    {
+      "name": "JavaDesfireCommitTransaction",
+      "descriptor": "()I"
+    },
+    {
+      "name": "JavaDesfireDebit",
+      "descriptor": "(BI)I"
+    },
+    {
+      "name": "JavaDesfireGetValue",
+      "descriptor": "(B[I)I"
+    },
+    {
+      "name": "JavaDesfireReadData",
+      "descriptor": "(BII[B)I"
+    },
+    {
+      "name": "JavaDesfireReadRecord",
+      "descriptor": "(BII[B[I)I"
+    },
+    {
+      "name": "JavaDesfireRequestKey",
+      "descriptor": "(B[B)I"
+    },
+    {
+      "name": "JavaDesfireSelectAid",
+      "descriptor": "([B)I"
+    },
+    {
+      "name": "JavaDesfireSendApdu",
+      "descriptor": "([B)[B"
+    },
+    {
+      "name": "JavaDesfireWriteData",
+      "descriptor": "(BII[B)I"
+    },
+    {
+      "name": "JavaDesfireWriteRecord",
+      "descriptor": "(BII[B)I"
+    },
+    {
+      "name": "JavaExtendedBCAbalance",
+      "descriptor": "()[B"
+    },
+    {
+      "name": "JavaExtendedBCAcardInfo",
+      "descriptor": "(Ljava/lang/String;)[B"
+    },
+    {
+      "name": "JavaExtendedBCAgetConfig",
+      "descriptor": "()Ljava/lang/String;"
+    },
+    {
+      "name": "JavaExtendedBCAisMyCard",
+      "descriptor": "()[B"
+    },
+    {
+      "name": "JavaExtendedBCAlastreport",
+      "descriptor": "([Ljava/lang/String;[I)Z"
+    },
+    {
+      "name": "JavaExtendedBCAlibVer",
+      "descriptor": "([Ljava/lang/String;)Z"
+    },
+    {
+      "name": "JavaExtendedBCAreversal",
+      "descriptor": "(Ljava/lang/String;[Ljava/lang/String;[I)Z"
+    },
+    {
+      "name": "JavaExtendedBCAsession_1",
+      "descriptor": "(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;[I)Z"
+    },
+    {
+      "name": "JavaExtendedBCAsession_2",
+      "descriptor": "(Ljava/lang/String;[I)Z"
+    },
+    {
+      "name": "JavaExtendedBCAsetConfig",
+      "descriptor": "(Ljava/lang/String;Ljava/lang/String;)Z"
+    },
+    {
+      "name": "JavaExtendedBCAtopup_1",
+      "descriptor": "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)[B"
+    },
+    {
+      "name": "JavaExtendedBCAtopup_2",
+      "descriptor": "(Ljava/lang/String;)[B"
+    },
+    {
+      "name": "JavaExtendedIterate",
+      "descriptor": "([B)[B"
+    },
+    {
+      "name": "JavaLed",
+      "descriptor": "(BZ)V"
+    },
+    {
+      "name": "JavaMagStripeRead",
+      "descriptor": "(I[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;)Z"
+    },
+    {
+      "name": "JavaReadSN",
+      "descriptor": "()Ljava/lang/String;"
+    },
+    {
+      "name": "JavaSamPowerOff",
+      "descriptor": "(B)V"
+    },
+    {
+      "name": "JavaSamSendApdu",
+      "descriptor": "(B[B)[B"
+    },
+    {
+      "name": "JavaSetIsoDep",
+      "descriptor": "(Landroid/nfc/Tag;)[B"
+    },
+    {
+      "name": "JavaStorageEraseBlock",
+      "descriptor": "(I)Z"
+    },
+    {
+      "name": "JavaStorageExists",
+      "descriptor": "()Z"
+    },
+    {
+      "name": "JavaStorageReadBlock",
+      "descriptor": "(I[B)Z"
+    },
+    {
+      "name": "JavaStorageReadBlockInfo",
+      "descriptor": "(I[I[I)Z"
+    },
+    {
+      "name": "JavaStorageReadInfo",
+      "descriptor": "([I[I[I)Z"
+    },
+    {
+      "name": "JavaStorageWriteBlock",
+      "descriptor": "(I[B)Z"
+    },
+    {
+      "name": "Javam1Auth",
+      "descriptor": "(BB[B[B[I)Z"
+    },
+    {
+      "name": "Javam1ReadBlock",
+      "descriptor": "(B[B[I)Z"
+    },
+    {
+      "name": "Javam1ValueOps",
+      "descriptor": "(IBI[I)Z"
+    },
+    {
+      "name": "Javam1WriteBlock",
+      "descriptor": "(B[B[I)Z"
+    },
+    {
+      "name": "close",
+      "descriptor": "()V"
+    },
+    {
+      "name": "des3ede3cbcEncript",
+      "descriptor": "([B[B[B[B)V"
+    },
+    {
+      "name": "javaSamExists",
+      "descriptor": "(B)Z"
+    },
+    {
+      "name": "javaSamPowerOn",
+      "descriptor": "(B)[B"
+    }
+  ]
+}

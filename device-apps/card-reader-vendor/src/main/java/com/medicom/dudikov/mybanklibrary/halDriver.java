@@ -10,6 +10,10 @@ import com.medicom.dcard_d8_nlibrary.dcard_d8_nDriver;
 import com.medicom.organicdrv.OrganicDriver;
 import com.medicom.organicdrv.OrganicInterface;
 import com.medicom.organicdrv.utilsLib;
+import java.security.GeneralSecurityException;
+import javax.crypto.Cipher;
+import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 
 /**
  * ⭐⭐⭐ HAL adapter untuk {@code libnative-lib.so} (vendor MDD).
@@ -484,6 +488,62 @@ public class halDriver {
             return this.mSecondaryOrganicInterface.HAL.extendedIterate(bArr);
         }
         return null;
+    }
+
+    /**
+     * ⭐⭐⭐ DES 3-EDE (DESede) CBC tanpa padding — **WAJIB ADA**.
+     *
+     * <p>⭐⭐⭐ INI AKAR CRASH {@code jmethodID was NULL} (F8.2c).
+     * {@code libnative-lib.so} mencari method ini lewat
+     * {@code FindClass("com/medicom/dudikov/mybanklibrary/halDriver")} +
+     * {@code GetMethodID(cls, "des3ede3cbcEncript", "([B[B[B[B)V")}.
+     * Method hilang ⇒ {@code jmethodID} NULL ⇒ ART CheckJNI ⇒ SIGABRT.
+     *
+     * <p>⭐ Urutan parameter = <b>PERSIS vendor</b> (3 sumber independen:
+     * bytecode JADX vendor, call-site {@code nativeLib.generateDebugCert()},
+     * dan dump register DEX vendor):
+     * <pre>
+     *   param 1 = IV    (8 byte)
+     *   param 2 = KEY   (24 byte, DESede)
+     *   param 3 = DATA  (kelipatan 8 byte)
+     *   param 4 = OUT   (buffer keluaran)
+     * </pre>
+     * <b>Kalau dibalik, data keluar jadi rusak (tidak crash).</b>
+     *
+     * <p>Algoritme = identik vendor: {@code DESede/CBC/NoPadding}
+     * (bukan 2-key EDE2, bukan padding).
+     *
+     * ⚠️ Method ini **package-private + instance method** persis vendor
+     * (DEX access flags: {@code static=false}). Kalau diubah jadi static,
+     * ART CheckJNI akan menolak pemanggilan dari native.
+     */
+    void des3ede3cbcEncript(byte[] iv, byte[] key, byte[] data, byte[] out) {
+        byte[] result = des3ede3cbcEncryptIvKeyData(iv, key, data);
+        if (result.length > 0) {
+            // ⭐ Vendor memakai `out.length` mentah → AIOOBE kalau buffer
+            //   keluaran lebih besar dari hasil. `Math.min` memberi byte
+            //   identik pada semua kasus sah (panjang sama) tanpa crash.
+            System.arraycopy(result, 0, out, 0, Math.min(result.length, out.length));
+        }
+    }
+
+    /**
+     * ⭐ Inti kriptografi DESede/CBC/NoPadding — dipisah agar bisa diuji
+     * tanpa instance {@code halDriver} (butuh {@code Context}).
+     *
+     * <p>⭐ Golden vector (OpenSSL {@code des-ede3-cbc -nopad}) diuji di
+     * {@code HalDriverContractTest}.
+     */
+    public static byte[] des3ede3cbcEncryptIvKeyData(byte[] iv, byte[] key, byte[] data) {
+        try {
+            Cipher cipher = Cipher.getInstance("DESede/CBC/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "DESede"), new IvParameterSpec(iv));
+            return cipher.doFinal(data);
+        } catch (GeneralSecurityException e) {
+            // ⭐ Vendor melempar checked exception; di sini dibungkus supaya
+            //   stack trace tetap informatif saat dipanggil dari JNI.
+            throw new IllegalStateException("DESede/CBC/NoPadding gagal: " + e.getMessage(), e);
+        }
     }
 
     public void close() {

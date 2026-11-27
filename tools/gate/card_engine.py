@@ -19,15 +19,20 @@ Perintah:
 import argparse, hashlib, json, math, os, pathlib, secrets, struct, subprocess, sys
 
 SO_CANDIDATES = [
+    "/home/hype_amd/workspace/ticketing-wahana/device-apps/card-reader-vendor/src/main/jniLibs/armeabi-v7a/libnative-lib.so",
     "/home/hype_amd/.hermes/profiles/ticketing/cache/scratch/apk/so/lib/armeabi-v7a/libnative-lib.so",
     "/home/hype_amd/.hermes/profiles/ticketing/cache/scratch/apk/x/lib/armeabi-v7a/libnative-lib.so",
 ]
-# ⭐ DIVERIFIKASI dari disassembly getKeyJNI:
+# ⭐ DIVERIFIKASI dari disassembly getKeyJNI (27 Nov 2026):
 #   movs r1, #0x18          -> panjang = 24 byte (kunci 3DES)
-#   ldr  r0,[pc,#0x24]      -> literal 0x3f74e
-#   add  r0,pc              -> 0x3f74e + 0x3d8e8 = 0x7d036   (alamat data)
+#   ldr  r0,[pc,#0x24]      -> literal pool 0x3f74e
+#   add  r0,pc              -> PC-relative. Thumb-2: PC = insn + 4 (TIDAK align!)
+#                              0x3f74e + 0x3d8ea = 0x7d038   ← alamat data
 #   vld1.8 {d16,d17},[r0]! -> 16 byte ; vldr d18,[r0] -> +8 byte = 24 byte
-KEY_ADDR = 0x7D036
+#
+# ⚠️ SEBELUMNYA 0x7D036 — OFF-BY-2 (salah hitung PC sebagai insn+2).
+#   0x7d036 → byte NON-ASCII (sampah), 0x7d038 → 24 byte ASCII valid.
+KEY_ADDR = 0x7D038
 KEY_LEN  = 24
 CIPHER   = "des-ede3-cbc"
 
