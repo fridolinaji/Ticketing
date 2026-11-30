@@ -130,6 +130,12 @@ dependencies {
     // hanya boleh bicara interface `CardReader` milik kita.
     implementation(project(":card-reader-vendor"))
 
+    // ⭐⭐ Adapter NFC built-in (MifareClassic) — jalur transport TANPA
+    // kabel. Menghapus seluruh keluhan hardware reader DECARD USB:
+    // dialog allow berulang, re-enumerate tiap ~74 detik, `dc_open = -1`.
+    // Sesuai `Rencana-Flow-Kartu-Loket-Gate.md` (Opsi A).
+    implementation(project(":card-reader-nfc"))
+
     // ⭐ BOM Compose WAJIB dipakai sebagai platform — tanpa ini library
     //   Compose tidak punya versi dan build gagal.
     implementation(platform(libs.androidx.compose.bom))

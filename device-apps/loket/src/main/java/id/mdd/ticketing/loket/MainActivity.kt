@@ -66,6 +66,13 @@ class MainActivity : ComponentActivity() {
             }.start()
         }
 
+        // ⭐⭐⭐ Field work Task T3 — probe NFC built-in.
+        //
+        // `enableReaderMode` **wajib** punya activity foreground, jadi
+        // activity ini didaftarkan ke `NfcProbe` supaya probe on-demand
+        // (broadcast ADB) bisa jalan saat app loket terbuka.
+        id.mdd.ticketing.cardreadernfc.NfcProbe.attach(this)
+
         val config = DeviceConfig(applicationContext)
 
         setContent {
@@ -101,6 +108,24 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    /**
+     * ⭐⭐ Field work Task T3 — daftarkan activity saat benar-benar di depan.
+     *
+     * ⚠️ `attach` harus di `onResume`, bukan hanya `onCreate`: kalau activity
+     * sudah `onDestroy`, referensinya sudah tidak valid dan `enableReaderMode`
+     * akan ditolak (atau jadi NPE).
+     */
+    override fun onResume() {
+        super.onResume()
+        id.mdd.ticketing.cardreadernfc.NfcProbe.attach(this)
+    }
+
+    override fun onPause() {
+        id.mdd.ticketing.cardreadernfc.NfcProbe.detach()
+        super.onPause()
+    }
+
 }
 
 /**

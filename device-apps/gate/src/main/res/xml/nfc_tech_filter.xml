@@ -1,9 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- ⭐ Filter teknologi NFC: MIFARE Classic (kartu existing) -->
+<!--
+  ⭐⭐ Filter teknologi NFC — MIFARE Classic (kartu venue).
+
+  ⚠️⚠️ PERBAIKAN PENTING (30 Nov 2026):
+  Versi sebelumnya punya `<tech-required />` TANPA atribut `name`.
+  Filter tanpa nama tech berarti **tidak ada tech yang dicocokkan** ⇒
+  intent `TAG_DISCOVERED` **tidak pernah** sampai ke receiver kita ⇒
+  tap kartu di gate tidak pernah masuk ke app.
+
+  Sekarang tech dicantumkan eksplisit:
+    - `android.nfc.tech.MifareClassic` — kartu venue (MIFARE Classic 1K).
+    - `android.nfc.tech.NfcA`            — tag NFC-A generik (fallback).
+    - `android.nfc.tech.NfcB`            — tag NFC-B generik (fallback).
+
+  ⚠️ Fallback NFC-A/NFC-B dipakai karena beberapa vendor/app melaporkan tag
+  dengan ringkasan tech berbeda; pemfilteran MIFARE yang sebenarnya tetap
+  dilakukan di level kode (`AndroidMifareGateway.awaitTag` → `MifareClassic.get`).
+-->
 <resources>
     <tech-list>
         <tech-group>
-            <tech-required />
+            <tech-required>android.nfc.tech.MifareClassic</tech-required>
+        </tech-group>
+        <tech-group>
+            <tech-required>android.nfc.tech.NfcA</tech-required>
+        </tech-group>
+        <tech-group>
+            <tech-required>android.nfc.tech.NfcB</tech-required>
         </tech-group>
     </tech-list>
 </resources>

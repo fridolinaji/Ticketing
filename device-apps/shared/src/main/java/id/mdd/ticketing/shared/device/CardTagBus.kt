@@ -1,5 +1,7 @@
 package id.mdd.ticketing.shared.device
 
+import android.nfc.Tag
+
 /**
  * ⭐ P0-1 — Bus tangkapan tag NFC.
  *
@@ -9,8 +11,13 @@ package id.mdd.ticketing.shared.device
  *   app** (lint `Instantiatable` menangkapnya saat build release).
  *
  * ⭐ Pembacaan blok kartu (auth sektor, value block, MAC) tetap milik
- *   adapter reader vendor — modul ini hanya menangkap tag & memberi tahu
+ *   adapter reader — modul ini hanya menangkap tag & memberi tahu
  *   layer atas ✓.
+ *
+ * ⭐⭐ **Tag utuh disimpan, bukan hanya UID.** `MifareClassic.get(tag)`
+ *   membutuhkan objek `Tag` asli (di dalamnya ada handle ke NFC
+ *   controller). Versi lama hanya menyimpan UID sehingga adapter NFC
+ *   built-in tidak pernah bisa membuka koneksi ke kartu.
  */
 object CardTagBus {
 
@@ -25,6 +32,17 @@ object CardTagBus {
         private set
 
     /**
+     * ⭐ Tag Android terakhir yang tertangkap.
+     *
+     * `null` kalau belum ada tap. Disimpan supaya adapter reader (NFC
+     * built-in) bisa memakai `MifareClassic.get(tag)` — butuh objek `Tag`
+     * asli, bukan hanya UID.
+     */
+    @Volatile
+    var lastTag: Tag? = null
+        private set
+
+    /**
      * Catat tag yang tertangkap.
      *
      * @param uid byte UID MIFARE (7 byte tipikal).
@@ -34,10 +52,22 @@ object CardTagBus {
         lastSeenAt = System.currentTimeMillis()
     }
 
+    /**
+     * ⭐ Catat tag lengkap (UID + objek `Tag`).
+     *
+     * Dipakai receiver yang menangkap intent `TAG_DISCOVERED` supaya adapter
+     * NFC built-in bisa membuka koneksi ke kartu.
+     */
+    fun publish(tag: Tag) {
+        lastTag = tag
+        tag.id?.let { publish(it) }
+    }
+
     /** Bersihkan (mis. setelah tag diproses). */
     fun clear() {
         lastTagHex = null
         lastSeenAt = 0L
+        lastTag = null
     }
 
     /**

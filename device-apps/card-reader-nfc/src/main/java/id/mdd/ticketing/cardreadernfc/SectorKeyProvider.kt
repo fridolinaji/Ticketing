@@ -4,6 +4,7 @@ import android.content.Context
 import id.mdd.ticketing.shared.card.CardKeys
 import java.io.File
 import java.io.IOException
+import java.util.zip.ZipFile
 
 /**
  * ⭐ Sumber kunci sektor literal — dibaca dari `libloket-lib.so` saat runtime.
@@ -51,6 +52,9 @@ object SectorKeyProvider {
     /** Library native tempat `.so` di-install saat runtime. */
     private const val NATIVE_LIB_DIR = "lib"
 
+    /** Entry `.so` di dalam APK (path relatif di zip). */
+    private const val APK_LIB_ENTRY = "lib/armeabi-v7a/$LIB_NAME"
+
     /** Sector yang memakai `static_key1`. */
     private val SECTORS_KEY1 = intArrayOf(0)
 
@@ -89,25 +93,65 @@ object SectorKeyProvider {
     }
 
     /**
-     * Baca kunci dari `libloket-lib.so` milik APK ini.
+     * ⭐⭐ Baca kunci dari `libloket-lib.so` milik APK ini.
      *
-     * @param context konteks aplikasi (dipakai untuk menemukan native lib dir)
-     * @throws IOException bila `.so` tidak ditemukan atau tidak bisa dibaca
+     * ⚠️⚠️ **Dua sumber, urutannya penting** (bukti tablet T2mini, 30 Nov 2026):
+     *
+     *  1. **Langsung dari APK (ZipFile)** — sumber utama.
+     *     Android 7.1 (API 25) dapat berjalan dengan `extractNativeLibs=false`,
+     *     artinya `.so` **tidak pernah diekstrak ke disk**; direktori
+     *     `/data/app/<pkg>/lib/arm/` pun **kosong**. Membaca dari APK
+     *     selalu berhasil dan tidak bergantung setting OEM.
+     *  2. **Dari `nativeLibraryDir`** — fallback untuk perangkat yang
+     *     memang mengekstrak `.so` ke disk.
+     *
+     * @param context konteks aplikasi
+     * @throws IOException bila `.so` tidak ditemukan di kedua sumber
      */
     @Throws(IOException::class)
     fun loadFromApk(context: Context): ExtractedKeys {
+        // ── Sumber 1: dari dalam APK ─────────────────────────────
+        val apkPath = context.applicationInfo.sourceDir
+        if (apkPath.isNotEmpty() && File(apkPath).isFile) {
+            try {
+                ZipFile(apkPath).use { zip ->
+                    // ⚠️ `zip.entries()` mengembalikan `Enumeration`, bukan
+                    //   `Sequence` ⇒ harus dikonversi dulu sebelum `firstOrNull`.
+                    val entry = zip.getEntry(APK_LIB_ENTRY)
+                        ?: zip.entries().asSequence().firstOrNull { it.name.endsWith("/$LIB_NAME") }
+                    if (entry != null) {
+                        zip.getInputStream(entry).use { input ->
+                            return extractFromElf(input.readBytes())
+                        }
+                    }
+                }
+            } catch (e: IOException) {
+                // Lanjut ke fallback disk — jangan gagalkan di sini.
+                lastApkError = e.message
+            }
+        }
+
+        // ── Sumber 2: dari nativeLibraryDir ──────────────────────
         val nativeDir = File(context.applicationInfo.nativeLibraryDir, NATIVE_LIB_DIR)
         val candidates = listOf(
             File(nativeDir, LIB_NAME),
-            // beberapa OEM menaruh `.so` langsung di nativeLibraryDir
             File(context.applicationInfo.nativeLibraryDir, LIB_NAME),
         )
         val so = candidates.firstOrNull { it.isFile && it.canRead() }
-            ?: throw IOException(
-                "$LIB_NAME tidak ditemukan di ${candidates.joinToString { it.path }}"
-            )
-        return extractFromElf(so.readBytes())
+        if (so != null) {
+            return extractFromElf(so.readBytes())
+        }
+
+        throw IOException(
+            "$LIB_NAME tidak ditemukan di APK ($apkPath) maupun di " +
+                candidates.joinToString { it.path },
+        )
     }
+
+    /** Pesan error terakhir saat baca dari APK gagal (untuk diagnosis). */
+    @Volatile
+    var lastApkError: String? = null
+        private set
 
     /**
      * Ekstrak `static_key1`/`static_key2` dari isi ELF `libloket-lib.so`.

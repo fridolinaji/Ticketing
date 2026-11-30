@@ -29,7 +29,10 @@ class CardReaderReceiver : BroadcastReceiver() {
         val uid = tag!!.id
 
         if (uid != null) {
-            CardTagBus.publish(uid)
+            // ⭐ Simpan Tag UTUH, bukan hanya UID — `MifareClassic.get(tag)`
+            //   butuh objek Tag asli (ada handle ke NFC controller di dalamnya).
+            //   Tanpa ini, adapter NFC built-in tidak bisa connect ke kartu.
+            CardTagBus.publish(tag)
         }
     }
 

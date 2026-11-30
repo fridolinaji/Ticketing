@@ -83,13 +83,16 @@ object CardProbe {
             Log.i(TAG, "nativeLib() constructed OK")
 
             // ⭐ Master key 48 byte (Mk/Mc/Wk) — sumber key ceremony.
+            //
+            // ⚠️⚠️ NILAI TIDAK PERNAH DICETAK (aturan no-secrets-in-logs).
+            //   Hanya panjang & sidik jari non-reversible yang dicatat.
             val mKey = lib.getMKey()
             Log.i(TAG, "getMKey() length = ${mKey?.size ?: -1}")
             if (mKey != null && mKey.isNotEmpty()) {
-                Log.i(TAG, "MKEY_HEX = ${bytesToHex(mKey)}")
+                Log.i(TAG, "masterKey tersedia — fingerprint = ${fingerprintBytes(mKey)}")
                 // Turunkan Dk persis seperti ApiUtils.initDeriveKey() vendor:
                 //   Dk = AES/CBC/PKCS5(IV=0, Wk, hex(AES/CBC/PKCS5(IV=0, Mc, Mk)))
-                Log.i(TAG, "DK_HEX = ${deriveKeyHex(mKey)}")
+                Log.i(TAG, "derivedKey tersedia — fingerprint = ${fingerprintText(deriveKeyHex(mKey))}")
             }
 
             // ⭐ Cari kartu lewat jalur native (bukan BasicOper).
@@ -112,6 +115,25 @@ object CardProbe {
 
     private fun bytesToHex(data: ByteArray): String =
         data.joinToString("") { "%02X".format(it) }
+
+    /**
+     * ⭐ Sidik jari non-reversible untuk material kunci (versi byte).
+     *
+     * ⚠️ **Aturan no-secrets-in-logs:** nilai kunci tidak boleh muncul di
+     * log, dokumen, atau ringkasan. Yang aman dicatat hanya **panjang**,
+     * **lokasi**, dan **sidik jari yang tidak bisa dibalik**.
+     *
+     * SHA-256 → 6 hex char (24 bit) — cukup untuk membedakan kunci
+     * berbeda tanpa membocorkan isinya.
+     */
+    private fun fingerprintBytes(data: ByteArray): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(data)
+        return digest.take(3).joinToString("") { "%02x".format(it) }
+    }
+
+    /** Versi string (untuk hasil hex). */
+    private fun fingerprintText(text: String): String =
+        fingerprintBytes(text.toByteArray(Charsets.UTF_8))
 
     /**
      * ⭐ Turunkan `Dk` persis seperti `ApiUtils.initDeriveKey()` vendor.

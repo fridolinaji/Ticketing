@@ -93,4 +93,35 @@ class SectorKeyProviderTest {
 
         assertTrue("sektor 4 fallback ke key2", cardKeys.keyFor(4).contentEquals(keys.key2))
     }
+
+    // ─────────────────────────────────────────────────────────────
+    // Jalur APK (ZipFile) — dipakai device dengan extractNativeLibs=false
+    // ─────────────────────────────────────────────────────────────
+    @Test
+    fun `kunci terbaca dari dalam APK via ZipFile`() {
+        // ⭐ Bukti tablet T2mini: `/data/app/<pkg>/lib/arm/` KOSONG ⇒ `.so`
+        //   tidak diekstrak ke disk. Sumber yang benar adalah isi APK.
+        val apk = File("../loket/build/outputs/apk/debug/loket-debug.apk")
+        if (!apk.isFile) {
+            // APK belum di-build — lewati (test lain tetap pakai .so langsung).
+            return
+        }
+
+        val entry = java.util.zip.ZipFile(apk).use { zip ->
+            zip.getEntry("lib/armeabi-v7a/libloket-lib.so")
+        }
+        assertNotNull("APK harus memuat libloket-lib.so", entry)
+
+        val elfBytes = java.util.zip.ZipFile(apk).use { zip ->
+            zip.getInputStream(entry!!).use { it.readBytes() }
+        }
+        val fromApk = SectorKeyProvider.extractFromElf(elfBytes)
+        val fromDisk = SectorKeyProvider.extractFromElf(soBytes())
+
+        assertEquals(
+            "kunci dari APK harus sama dengan kunci dari file .so",
+            fromDisk,
+            fromApk,
+        )
+    }
 }
