@@ -28,6 +28,25 @@ object UsbReaderProvider {
 
     private val permissionRequested = AtomicBoolean(false)
 
+    /**
+     * ⭐⭐ F8.2d — Apakah operator **pernah** menyetujui reader ini?
+     *
+     * Di-ingat lintas re-enumerate (reader DECARD reset USB tiap ±74 detik ⇒
+     * device path berubah ⇒ grant lama basi). Tanpa ingatan ini, setiap
+     * re-enumerate memunculkan dialog "Allow" lagi dan operator tidak bisa
+     * memakai app.
+     *
+     * Bukti (D2 Mini, 30 Nov 2026) — `dumpsys usb` "Device preferences":
+     * `DeviceFilter[mVendorId=9595,mProductId=40961,…]: id.mdd.ticketing.loket.debug`
+     * ⇒ Android **auto-grant** device yang cocok saat attach, tanpa dialog.
+     */
+    @Volatile
+    private var operatorApprovedReader: Boolean = false
+
+    /** ⭐ Hasil permintaan terakhir: ditolak operator? */
+    @Volatile
+    private var lastRequestDenied: Boolean = false
+
     /** Digest permission terakhir (untuk monitoring). */
     @Volatile
     var lastPermissionGranted: Boolean? = null
@@ -107,11 +126,25 @@ object UsbReaderProvider {
 
     /**
      * Dipanggil oleh [UsbPermissionReceiver] setelah user menjawab dialog.
+     *
+     * ⭐⭐ F8.2d — Ingat hasil ini **lintas re-enumerate**:
+     * operator yang sudah menyetujui reader ini tidak boleh dilewati
+     * dialog yang sama lagi saat reader reset USB (±74 detik).
      */
     fun onPermissionResult(granted: Boolean) {
         lastPermissionGranted = granted
         permissionRequested.set(false)
-        Log.i(TAG, "Hasil permission USB reader: $granted")
+        if (granted) {
+            operatorApprovedReader = true
+            lastRequestDenied = false
+        } else {
+            lastRequestDenied = true
+        }
+        Log.i(
+            TAG,
+            "Hasil permission USB reader: $granted " +
+                "(sudahDisetujuiOperator=$operatorApprovedReader, ditolakTerakhir=$lastRequestDenied)",
+        )
     }
 
     /**
@@ -136,20 +169,57 @@ object UsbReaderProvider {
     fun onReaderAttached(context: Context, device: UsbDevice) {
         val manager = context.usbManagerOrNull() ?: return
 
-        // Sudah ada permission untuk device ini? Tidak perlu apa-apa.
-        if (manager.hasPermission(device)) {
-            lastPermissionGranted = true
-            Log.i(TAG, "Permission reader sudah ada untuk ${device.deviceName}")
-            return
+        val isOurReader = device.vendorId == UsbHostTransport.READER_VENDOR_ID &&
+            device.productId == UsbHostTransport.READER_PRODUCT_ID
+
+        // ⭐⭐ F8.2d — Keputusan pakai policy pure (bisa diuji tanpa Android).
+        val decision = UsbPermissionPolicy.decide(
+            hasPermissionNow = manager.hasPermission(device),
+            isOurReader = isOurReader,
+            operatorApprovedBefore = operatorApprovedReader,
+            lastRequestWasDenied = lastRequestDenied,
+        )
+
+        Log.i(
+            TAG,
+            "Reader attach ${device.deviceName} → keputusan=$decision " +
+                "(sudahDisetujuiOperator=$operatorApprovedReader, ditolakTerakhir=$lastRequestDenied)",
+        )
+
+        when (decision) {
+            UsbPermissionPolicy.Decision.IGNORE -> return
+
+            UsbPermissionPolicy.Decision.USE_EXISTING_PERMISSION -> {
+                lastPermissionGranted = true
+                Log.i(TAG, "Permission reader sudah ada untuk ${device.deviceName}")
+                return
+            }
+
+            UsbPermissionPolicy.Decision.OPEN_WITHOUT_ASKING -> {
+                // ⭐⭐ Inti fix F8.2d: operator SUDAH pernah menyetujui reader ini.
+                // Re-enumerate hanya ganti path ⇒ grant lama basi, tapi jangan
+                // ganggu operator dengan dialog yang sama lagi.
+                // Android auto-grant device yang cocok DeviceFilter saat attach.
+                lastPermissionGranted = true
+                Log.i(
+                    TAG,
+                    "Reader re-attach ${device.deviceName} → operator sudah pernah menyetujui; " +
+                        "buka tanpa dialog",
+                )
+                // Beri kesempatan Android auto-grant path baru.
+                permissionRequested.set(false)
+                return
+            }
+
+            UsbPermissionPolicy.Decision.REQUEST_PERMISSION -> {
+                // Permission lama basi (path berubah) ⇒ minta ulang untuk path ini.
+                // Reset flag supaya request ini benar-benar tereksekusi.
+                permissionRequested.set(false)
+                lastPermissionGranted = false
+                Log.i(TAG, "Reader re-attach ${device.deviceName} → request permission ulang")
+                requestPermission(context)
+            }
         }
-
-        // Permission lama jadi basi karena path berubah ⇒ reset flag supaya
-        // requestPermission() benar-benar memanggil dialog lagi.
-        permissionRequested.set(false)
-        lastPermissionGranted = false
-
-        Log.i(TAG, "Reader re-attach ${device.deviceName} → request permission ulang")
-        requestPermission(context)
     }
 
     /** Reset state (dipakai saat device re-attach). */

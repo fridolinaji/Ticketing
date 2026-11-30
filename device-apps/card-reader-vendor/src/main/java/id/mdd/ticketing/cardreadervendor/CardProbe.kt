@@ -3,6 +3,7 @@ package id.mdd.ticketing.cardreadervendor
 import android.content.Context
 import android.util.Log
 import com.decard.NDKMethod.BasicOper
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * ⭐⭐⭐ Probe diagnostik reader DECARD (F8.2b E2E).
@@ -53,6 +54,18 @@ object CardProbe {
 
     /** Jeda antar polling kartu (ms). */
     private const val POLL_MS = 250L
+
+    /**
+     * ⭐⭐ F8.2d — Guard anti-probe-ganda.
+     *
+     * Bukti (D2 Mini, 30 Nov 2026): label "percobaan" tidak urut
+     * (`percobaan 1`, `percobaan 3`, `percobaan 2`, `percobaan 4`) ⇒ **dua
+     * probe jalan bersamaan**. Penyebabnya: `ProbeReceiver` memakai
+     * `wait=true` default ⇒ probe berjalan 120 detik, sementara watchdog V6
+     * mengirim broadcast PROBE lagi tiap 35 detik ⇒ probe tumpang tindih dan
+     * saling()`dc_open()` pada reader yang sama.
+     */
+    private val probeRunning = AtomicBoolean(false)
 
     /** ⭐ Engine `USE_Dcard_D8_N` — reader DECARD via USB (libnative-lib.so). */
     private const val ENGINE_DCARD_D8_N = 12
@@ -146,6 +159,11 @@ object CardProbe {
      * @param timeoutMs batas waktu mencari kartu.
      */
     fun run(context: Context, timeoutMs: Int = 8000, waitForever: Boolean = false) {
+        // ⭐⭐ F8.2d — Cegah probe tumpang tindih (saling dc_open reader yang sama).
+        if (!probeRunning.compareAndSet(false, true)) {
+            Log.w(TAG, "PROBE sudah berjalan — request ini diabaikan")
+            return
+        }
         try {
             Log.i(TAG, "=== PROBE START ===")
 
@@ -177,14 +195,30 @@ object CardProbe {
             // ⭐ Retry: permission USB mungkin belum diberikan saat app start.
             // `.so` butuh `usbManager.hasPermission(device)` == true.
             var openResult = 0
-            repeat(OPEN_RETRY) { attempt ->
+            for (attempt in 1..OPEN_RETRY) {
                 openResult = BasicOper.dc_open("AUSB", context, path, 0)
-                Log.i(TAG, "dc_open(AUSB, path=$path) = $openResult (percobaan ${attempt + 1})")
-                if (openResult > 0) return@repeat
-                Thread.sleep(OPEN_RETRY_DELAY_MS)
+                Log.i(TAG, "dc_open(AUSB, path=$path) = $openResult (percobaan $attempt)")
+                // ⭐⭐ F8.2d — `return@repeat` hanya keluar dari SAMPAI iterasi itu,
+                // bukan menghentikan loop ⇒ `dc_open` tetap dipanggil 5× walaupun
+                // percobaan pertama sukses (memicu open ganda pada reader).
+                // Yang benar: `break`.
+                if (openResult > 0) break
+                if (attempt < OPEN_RETRY) Thread.sleep(OPEN_RETRY_DELAY_MS)
             }
             if (openResult <= 0) {
-                Log.e(TAG, "PROBE GAGAL: reader tidak bisa dibuka (=$openResult)")
+                // ⭐⭐ F8.2d — JANGAN `return` di sini.
+                //
+                // Dulu `return` ⇒ jalur `nativeLib`/`findCardJNI` (tujuan utama
+                // validasi F8.2c) **tidak pernah dieksekusi** kalau `dc_open`
+                // gagal — persis kondisi di tablet saat reader belum terpasang.
+                // Sekarang: lanjut ke `probeNativeLib` supaya jalur native tetap
+                // diuji (dan hasilnya tetap tercatat di logcat).
+                Log.e(
+                    TAG,
+                    "PROBE GAGAL: reader tidak bisa dibuka (=$openResult) — " +
+                        "tetap lanjut ke jalur nativeLib/findCardJNI",
+                )
+                probeNativeLib(context)
                 return
             }
 
@@ -286,6 +320,11 @@ object CardProbe {
             probeNativeLib(context)
         } catch (t: Throwable) {
             Log.e(TAG, "PROBE ERROR: ${t.javaClass.simpleName}: ${t.message}", t)
+        } finally {
+            // ⭐⭐ F8.2d — Selalu lepas guard, bahkan kalau exception.
+            // Kalau tidak, satu probe yang crash akan memblokir semua probe
+            // berikutnya (probe tidak akan pernah jalan lagi).
+            probeRunning.set(false)
         }
     }
 }
