@@ -22,6 +22,11 @@ include(":shared")
 // ⭐ Modul adapter vendor reader — SATU-SATUNYA modul terikat vendor.
 include(":card-reader-vendor")
 
+// ⭐ Modul adapter NFC built-in (MifareClassic) — alternatif transport
+//   reader yang TIDAK butuh kabel USB. Sesuai `Rencana-Flow-Kartu-Loket-Gate.md`:
+//   engine USB DECARD adalah sumber seluruh keluhan hardware.
+include(":card-reader-nfc")
+
 // ⭐ Modul BRIDGE — 1 aplikasi, 2 mode (gate/loket), tanpa UI.
 //   Menyediakan HTTP lokal 127.0.0.1:8xxx untuk web app (PWA).
 include(":bridge")

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      ⭐ Adapter NFC built-in. Permission NFC WAJIB untuk `enableReaderMode`
+      dan `MifareClassic`. `uses-feature` required="false" supaya APK tetap
+      bisa jalan di perangkat tanpa NFC (mis. perangkat gate lama) — reader
+      USB DECARD (`:card-reader-vendor`) tetap bisa dipakai sebagai fallback.
+    -->
+    <uses-permission android:name="android.permission.NFC" />
+
+    <uses-feature
+        android:name="android.hardware.nfc"
+        android:required="false" />
+
+</manifest>
