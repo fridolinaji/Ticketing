@@ -71,8 +71,19 @@ class SharedCodeIntegrityTest {
             // ⭐ Ditambahkan 25 Nov 2026 — F8.1. `CardService` memuat cek
             //   UID (`assertUidMatches`) yang mencegah top-up/potong kartu
             //   orang lain saat antrean ⇒ wajib tamper-proof.
+            //
+            // ⭐ Diperbarui 1 Des 2026 — F8.2e: **BUG FIX top-up kartu salah**.
+            //   `topUp()` tadinya menulis value block DULU, baru memeriksa
+            //   UID SETELAH-nya ⇒ kalau kartu yang tertukar ter-tap, saldo
+            //   sudah masuk ke kartu yang salah DAN hilang dari kartu yang
+            //   benar. Dokumentasi method sudah promise "DITOLAK sebelum
+            //   menulis", tapi kodenya tidak sesuai.
+            //   Perbaikan: baca + cocokkan UID **sebelum** tulis (cek ulang
+            //   sesudahnya tetap dijaga). Cover oleh
+            //   `LoketCardCoordinatorTest` ("UID tidak cocok ditolak sebelum
+            //   menulis").
             "bridge/src/main/java/id/mdd/ticketing/bridge/card/CardService.kt" to
-                "4d72e410cf0bf41eba809f90923f40a0f2c811e7da775aa9526cc3913298f1c6",
+                "2e28843e909cf5d2490521a84d7639191a56435bd5d0365d342c1b5879658a7a",
             // ⭐ Ditambahkan 25 Nov 2026 — F8.1. `CardGateFlow` memuat aturan
             //   "palang hanya boleh dibuka setelah deduct sukses" ⇒ wajib
             //   tamper-proof.

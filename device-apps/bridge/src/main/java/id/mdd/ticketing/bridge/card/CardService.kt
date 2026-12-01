@@ -4,6 +4,7 @@ import id.mdd.ticketing.shared.card.CardException
 import id.mdd.ticketing.shared.card.CardKeys
 import id.mdd.ticketing.shared.card.CardReader
 import id.mdd.ticketing.shared.card.MifareCardSession
+import id.mdd.ticketing.shared.card.MifareLayout
 
 /**
  * ⭐ F6.10 — Operasi kartu pada bridge.
@@ -74,12 +75,30 @@ class CardService(
         block: Int? = null,
         expectedUidHex: String? = null,
     ): CardRead {
+        // ⭐⭐ BUG FIX (F8.2e) — cek UID **SEBELUM** menulis value block.
+        //
+        //   Versi lama menulis dulu (`session.topUp`) lalu baru memeriksa UID.
+        //   Akibatnya: kalau kartu yang tertukar ter-tap, **saldo sudah
+        //   tertulis di kartu yang salah** baru error dilempar — dan nilainya
+        //   sudah hilang dari kartu yang benar. Dokumentasi method ini
+        //   sudah promise "DITOLAK sebelum menulis", tapi kodenya tidak
+        //  ielo. Sekarang tidak sesuai.
+        //
+        //   Perbaikan: baca kartu dulu (MAC tervalidasi), cocokkan UID,
+        //   baru tulis. Dua kali baca, tapi biayanya kecil dibanding
+        //   top-up salah kartu.
+        if (expectedUidHex != null) {
+            val before = session.readBalance(timeoutMs, block ?: MifareLayout.MAIN_VALUE_BLOCK)
+            assertUidMatches(before.handle.uidHex(), expectedUidHex)
+        }
+
         val balance = if (block != null) {
             session.topUp(amount, timeoutMs = timeoutMs, block = block)
         } else {
             session.topUp(amount, timeoutMs = timeoutMs)
         }
 
+        // Pemeriksaan ulang — tetap dijaga (kartu bisa diganti di tengah).
         assertUidMatches(balance.handle.uidHex(), expectedUidHex)
 
         return CardRead(
