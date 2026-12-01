@@ -30,11 +30,12 @@ dependencies {
     //    `:card-reader-vendor` yang mengikat USB DECARD. Logika kartu tetap
     //    di `:shared` dan tidak pernah menyentuh kelas hardware langsung.
     implementation(project(":shared"))
+    // ⭐ `SectorKeyProvider` (peng ekstrak kunci sektor dari libloket-lib.so)
+    // berada di card-reader-vendor — dipakai NfcCardReader & NfcProbe.
+    implementation(project(":card-reader-vendor"))
 
-    // ⭐ Hanya untuk membawa `libloket-lib.so` ke APK — file itu sumber
     //    BENDA dari `static_key1`/`static_key2` (lihat SectorKeyProvider).
     //    Tidak ada materi kunci lain yang duplikat di repo.
-    implementation(project(":card-reader-vendor"))
 
     testImplementation(libs.junit)
 }

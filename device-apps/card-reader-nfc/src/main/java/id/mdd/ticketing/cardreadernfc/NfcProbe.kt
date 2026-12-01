@@ -1,5 +1,6 @@
 package id.mdd.ticketing.cardreadernfc
 
+import id.mdd.ticketing.cardreadervendor.SectorKeyProvider
 import android.app.Activity
 import android.content.Context
 import android.nfc.NfcAdapter

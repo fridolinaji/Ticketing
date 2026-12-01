@@ -1,5 +1,6 @@
 package id.mdd.ticketing.cardreadernfc
 
+import id.mdd.ticketing.cardreadervendor.SectorKeyProvider
 import id.mdd.ticketing.shared.card.CardException
 import id.mdd.ticketing.shared.card.CardHandle
 import id.mdd.ticketing.shared.card.CardReader

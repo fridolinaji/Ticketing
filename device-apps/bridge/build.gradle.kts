@@ -44,6 +44,7 @@ android {
 dependencies {
     // ⭐ Logika kartu (shared/card/*) — dipakai ulang, **tidak ditulis ulang**.
     implementation(project(":shared"))
+    implementation(project(":card-reader-vendor"))
 
     // ⭐ Bridge TANPA dependency runtime: hanya JDK (ServerSocket) + Kotlin stdlib.
     //  Tujuannya APK kecil & permukaan serang tetap kecil.

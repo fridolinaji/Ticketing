@@ -1,4 +1,4 @@
-package id.mdd.ticketing.cardreadernfc
+package id.mdd.ticketing.cardreadervendor
 
 import id.mdd.ticketing.shared.card.CardKeys
 import org.junit.Assert.assertEquals
