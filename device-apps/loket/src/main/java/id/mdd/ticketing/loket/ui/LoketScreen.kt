@@ -49,6 +49,7 @@ enum class LoketMode { TOPUP, DEDUCT, REFUND }
 fun LoketScreen(
     state: LoketState,
     cardNumber: String,
+    amounts: List<Int>,
     onCardChanged: (String) -> Unit,
     onModeChanged: (LoketMode) -> Unit,
     onTopup: (Int) -> Unit,
@@ -120,30 +121,7 @@ fun LoketScreen(
                 horizontalArrangement = Arrangement.Center,
             ) { CircularProgressIndicator() }
 
-            is LoketState.AmountsLoaded -> {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(state.amounts) { amount ->
-                        Button(
-                            onClick = {
-                                amountText = amount.toString()
-                                when (mode) {
-                                    LoketMode.TOPUP -> onTopup(amount)
-                                    LoketMode.DEDUCT -> onDeduct(amount)
-                                    LoketMode.REFUND -> onRefund(amount)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                        ) {
-                            Text(rupiah.format(amount), fontSize = 15.sp)
-                        }
-                    }
-                }
-            }
+            is LoketState.AmountsLoaded -> Unit
 
             // ⭐⭐⭐ FASE 1 — saldo BELUM berubah
             is LoketState.TopupAwaitingConfirm -> Card(
@@ -240,6 +218,45 @@ fun LoketScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+        }
+
+        // ⭐⭐⭐ GRID NOMINAL — selalu tampil saat nominal tersedia.
+        //
+        // ⚠️ Kenapa DI LUAR `when(state)`:
+        // Grid nominal dulu hanya hidup di state `AmountsLoaded`. Begitu
+        // kartu tervalidasi, state → `CardReady` ⇒ grid lenyap ⇒ kasir
+        // terjebak (terbukti di tablet asli: setelah kartu dikenali, tombol
+        // Rp50.000 dst. hilang dari layar).
+        //
+        // ⚠️ Syarat tampil: kartu sudah siap (CardReady) atau belum ada
+        //   kartu sama sekali (AmountsLoaded) — supaya kasir bisa memilih
+        //   nominal lebih dulu juga.
+        val cardIsReady = state is LoketState.CardReady
+        val canPickAmount = state is LoketState.AmountsLoaded || cardIsReady
+        if (canPickAmount && amounts.isNotEmpty()) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(amounts) { amount ->
+                    Button(
+                        onClick = {
+                            amountText = amount.toString()
+                            when (mode) {
+                                LoketMode.TOPUP -> onTopup(amount)
+                                LoketMode.DEDUCT -> onDeduct(amount)
+                                LoketMode.REFUND -> onRefund(amount)
+                            }
+                        },
+                        enabled = !cardIsReady || LoketFlow.isCardUsable(state),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    ) {
+                        Text(rupiah.format(amount), fontSize = 15.sp)
+                    }
+                }
             }
         }
 

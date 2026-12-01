@@ -2,6 +2,8 @@ package id.mdd.ticketing.gate.data
 
 import id.mdd.ticketing.shared.gate.GateApi
 import id.mdd.ticketing.shared.gate.GateCode
+import id.mdd.ticketing.shared.gate.GateSyncData
+import id.mdd.ticketing.shared.gate.GateSyncRequest
 import id.mdd.ticketing.shared.gate.TicketRequest
 import id.mdd.ticketing.shared.gate.TicketData
 
@@ -33,6 +35,15 @@ class GateRepository(private val api: GateApi) {
     /** Catat keluar gerbang. */
     suspend fun exit(ticketNo: String, terminal: String): GateResult<TicketData> =
         call { api.exit(TicketRequest(ticketNo = ticketNo, terminal = terminal)) }
+
+    /**
+     * ⭐⭐ Master data gerbang + **harga produk** (`product_price`).
+     *
+     * Dipakai untuk memperbarui cache harga gate ⇒ jalur tap-kartu tetap
+     * bisa jalan saat offline (palang tidak boleh menunggu server).
+     */
+    suspend fun sync(request: GateSyncRequest): GateResult<GateSyncData> =
+        call { api.sync(request) }
 
     private suspend fun <T> call(
         block: suspend () -> id.mdd.ticketing.shared.api.ApiEnvelope<T>,

@@ -1,6 +1,8 @@
 package id.mdd.ticketing.gate
 
+import android.content.Context
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
@@ -15,7 +17,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import id.mdd.ticketing.gate.data.GateRepository
 import id.mdd.ticketing.gate.ui.GateScreen
 import id.mdd.ticketing.gate.ui.GateViewModel
+import id.mdd.ticketing.gate.domain.GateBarrierController
+import id.mdd.ticketing.gate.domain.GateCardCoordinator
+import id.mdd.ticketing.gate.domain.GateFeeCache
 import id.mdd.ticketing.bridge.android.BridgeLauncher
+import id.mdd.ticketing.bridge.card.CardServiceFactory
 import id.mdd.ticketing.shared.device.DeviceConfig
 import id.mdd.ticketing.shared.device.DeviceSetupScreen
 import id.mdd.ticketing.shared.device.DeviceSettings
@@ -40,6 +46,10 @@ class MainActivity : ComponentActivity() {
         //   bisa buka gerbang & cetak struk di perangkat ini.
         BridgeLauncher.start(applicationContext, BridgeLauncher.MODE_GATE)
 
+        // ⭐⭐ Muat harga gate dari cache lokal — dipakai untuk jalur
+        // tap-kartu supaya **offline tetap bisa memotong saldo**.
+        GateFeeCache.load(applicationContext)
+
         val config = DeviceConfig(applicationContext)
 
         setContent {
@@ -56,7 +66,7 @@ class MainActivity : ComponentActivity() {
                         )
                     } else {
                         val factory = remember(settings) {
-                            GateViewModelFactory(config, settings)
+                            GateViewModelFactory(config, settings, applicationContext)
                         }
                         val vm: GateViewModel = viewModel(factory = factory)
 
@@ -67,6 +77,8 @@ class MainActivity : ComponentActivity() {
                             onQrDetected = { vm.onTicketScanned(it) },
                             onExitDetected = { vm.onExitDetected() },
                             onReset = { vm.reset() },
+                            // ⭐⭐⭐ Jalur tap kartu: baca → potong saldo → palang.
+                            onCardTapped = { vm.onCardTapped() },
                         )
                     }
                 }
@@ -81,6 +93,7 @@ class MainActivity : ComponentActivity() {
 private class GateViewModelFactory(
     private val config: DeviceConfig,
     private val settings: DeviceSettings,
+    private val context: Context? = null,
 ) : ViewModelProvider.Factory {
 
     @Suppress("UNCHECKED_CAST")
@@ -92,9 +105,31 @@ private class GateViewModelFactory(
         val retrofit = ApiClientFactory.retrofit(settings.baseUrl, client)
         val api = retrofit.create(GateApi::class.java)
 
+        // ⭐⭐⭐ KOORDINATOR KARTU — jalur tap kartu di gerbang.
+        //
+        // Biaya gate diambil dari `gate/sync` (`product_price`), di-cache
+        // lokal supaya **offline tetap bisa memotong saldo** — palang
+        // tidak boleh menunggu server.
+        val coordinator = runCatching {
+            val ctx = requireNotNull(context) { "context aplikasi tidak tersedia" }
+            val cardService = CardServiceFactory.createWithMdd(ctx)
+
+            GateCardCoordinator(
+                cardService = cardService,
+                feeProvider = { GateFeeCache.fee },
+                openBarrier = { GateBarrierController.open(ctx) },
+            )
+        }.onFailure {
+            Log.e(
+                "GateFactory",
+                "Gagal merakit coordinator kartu: ${it.javaClass.simpleName}: ${it.message}",
+            )
+        }.getOrNull()
+
         return GateViewModel(
             repository = GateRepository(api),
             terminal = settings.tid,
+            cardCoordinator = coordinator,
         ) as T
     }
 }

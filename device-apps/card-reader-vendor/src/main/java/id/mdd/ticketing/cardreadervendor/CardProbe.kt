@@ -95,15 +95,33 @@ object CardProbe {
                 Log.i(TAG, "derivedKey tersedia — fingerprint = ${fingerprintText(deriveKeyHex(mKey))}")
             }
 
-            // ⭐ Cari kartu lewat jalur native (bukan BasicOper).
-            val uid = ByteArray(16)
-            val status = ByteArray(1)
-            val cardType = IntArray(1)
-            val found = lib.findCardJNI(5000, uid, status, cardType)
-            Log.i(TAG, "findCardJNI(5000) = $found status=${status[0]} cardType=${cardType[0]}")
-            if (found) {
-                Log.i(TAG, "UID_NATIVE = ${bytesToHex(uid.copyOf(16)).trimEnd('0').ifEmpty { "00" }}")
-                Log.i(TAG, "UID_NATIVE_RAW = ${bytesToHex(uid)}")
+            // ⭐⭐⭐ JANGAN pernah memanggil `findCardJNI` dari sini.
+            //
+            // ⚠️⚠️ **BUKTI CRASH (D2 Mini, 1 Des 2026):**
+            // ```
+            //   at com.medicom.dudikov.mybanklibrary.nativeLib.findCardJNI(Native method)
+            //   at id.mdd.ticketing.cardreadervendor.CardProbe.probeNativeLib(CardProbe.kt:102)
+            //   at id.mdd.ticketing.loket.MainActivity.onCreate$lambda$0(MainActivity.kt:65)
+            //   → art/runtime/java_vm_ext.cc:470] JNI DETECTED ERROR IN APPLICATION:
+            //     jmethodID was NULL
+            //   → Fatal signal 6 (SIGABRT)
+            // ```
+            // `findCardJNI` → `isContactlessAvailable` → `CallObjectMethodV`
+            // mencari method yang tidak ada di `halDriver` versi kita
+            // (`getSelectedDriver`/`loadSelectedDriver`/`getMk`/`getMc`/`getWk`)
+            // ⇒ `GetMethodID` NULL ⇒ **SELURUH PROSES APP MATI** (SIGABRT).
+            //
+            // Jalur yang AMAN untuk cari kartu = engine ticketing vendor
+            // `mddTicketingIsMyCardJNI` (lihat `MddNativeEngine`), yang tidak
+            // butuh `halDriver` dan sudah terbukti tidak crash di device.
+            val snapshot = MddNativeEngine(context).readCard(timeoutMs = 5000)
+            Log.i(
+                TAG,
+                "mddTicketingIsMyCardJNI (engine MDD) — kartuTerbaca=${snapshot != null} " +
+                    "tipe=${snapshot?.cardType ?: -1}",
+            )
+            if (snapshot != null) {
+                Log.i(TAG, "UID_MDD = ${bytesToHex(snapshot.uid)}")
             }
 
             lib.tryCloseLibJNI()
@@ -235,10 +253,15 @@ object CardProbe {
                 // gagal — persis kondisi di tablet saat reader belum terpasang.
                 // Sekarang: lanjut ke `probeNativeLib` supaya jalur native tetap
                 // diuji (dan hasilnya tetap tercatat di logcat).
+                //
+                // ⛔ PENTING: `findCardJNI` **TIDAK** dipanggil lagi di sini.
+                // Jalur itu memanggil `isContactlessAvailable` → `CallObjectMethodV`
+                // dengan `jmethodID` NULL ⇒ SIGABRT ⇒ proses app mati.
+                // Jalur native yang aman = engine ticketing MDD (`libmdd-lib.so`).
                 Log.e(
                     TAG,
                     "PROBE GAGAL: reader tidak bisa dibuka (=$openResult) — " +
-                        "tetap lanjut ke jalur nativeLib/findCardJNI",
+                        "lanjut ke engine ticketing MDD (bukan findCardJNI)",
                 )
                 probeNativeLib(context)
                 return

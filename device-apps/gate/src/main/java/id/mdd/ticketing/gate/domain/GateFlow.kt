@@ -48,6 +48,17 @@ sealed interface GateState {
     /** Gate dibuka, menunggu sensor/keluar. */
     data class GateOpen(val ticketNo: String) : GateState
 
+    /**
+     * ⭐⭐⭐ Gate dibuka lewat **TAP KARTU** — saldo sudah terpotong di kartu.
+     *
+     * @param ticketNo penanda ("KARTU").
+     * @param balanceAfter saldo kartu setelah dipotong.
+     */
+    data class CardGateOpen(
+        val ticketNo: String = "KARTU",
+        val balanceAfter: Int = 0,
+    ) : GateState
+
     /** Siklus selesai (tahun keluar). */
     data class Completed(val ticketNo: String) : GateState
 
@@ -56,7 +67,14 @@ sealed interface GateState {
 }
 
 /** Operasi yang sedang berjalan. */
-enum class Operation { INQUIRY, REDEEM, EXIT }
+enum class Operation {
+    INQUIRY,
+    REDEEM,
+    EXIT,
+
+    /** ⭐ Tap kartu di gerbang (baca → potong → palang). */
+    CARD_TAP,
+}
 
 /**
  * ⭐ Mesin alur gerbang — deterministik, tanpa side effect.
@@ -101,6 +119,15 @@ object GateFlow {
     }
 
     /**
+     * ⭐ State setelah **tap kartu sukses** — saldo sudah terpotong di kartu
+     * dan palang sudah terbuka.
+     *
+     * @param balanceAfter saldo kartu setelah dipotong.
+     */
+    fun onCardTapSuccess(balanceAfter: Int): GateState =
+        GateState.CardGateOpen(ticketNo = "KARTU", balanceAfter = balanceAfter)
+
+    /**
      * ⭐ Apakah barrier boleh dibuka pada state ini?
      */
     fun canOpenBarrier(state: GateState): Boolean = state is GateState.Redeemed
@@ -115,6 +142,8 @@ object GateFlow {
         is GateState.Idle, is GateState.Completed, is GateState.Error -> true
         is GateState.TicketFound -> true
         is GateState.Redeemed, is GateState.GateOpen -> false
+        // ⭐ Kartu: setelah palang terbuka, operator boleh tap berikutnya.
+        is GateState.CardGateOpen -> true
         is GateState.Busy -> false
     }
 

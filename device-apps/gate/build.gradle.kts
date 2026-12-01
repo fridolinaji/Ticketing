@@ -128,6 +128,12 @@ dependencies {
     // ⇒ PWA tidak bisa buka gerbang / cetak struk di tablet.
     implementation(project(":bridge"))
 
+    // ⭐⭐⭐ Adapter reader vendor (DECARD USB host transport) + engine MDD.
+    // Tanpa ini, gate tidak bisa menyusun `CardService` untuk jalur
+    // tap-kartu (potong saldo di kartu) — `GateCardCoordinator` butuh
+    // `CardService` yang konkret.
+    implementation(project(":card-reader-vendor"))
+
     // ⭐ BOM Compose WAJIB dipakai sebagai platform — tanpa ini library
     //   Compose tidak punya versi dan build gagal.
     implementation(platform(libs.androidx.compose.bom))

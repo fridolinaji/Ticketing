@@ -1,0 +1,273 @@
+package id.mdd.ticketing.loket.ui
+
+import id.mdd.ticketing.loket.data.LoketRepository
+import id.mdd.ticketing.shared.api.ApiEnvelope
+import id.mdd.ticketing.shared.api.ApiResponse
+import id.mdd.ticketing.shared.api.DataBlockList
+import id.mdd.ticketing.shared.api.DataDeductPrepaid
+import id.mdd.ticketing.shared.api.DataRefundPrepaid
+import id.mdd.ticketing.shared.api.DataTopupAmountList
+import id.mdd.ticketing.shared.api.DataTopupConfirm
+import id.mdd.ticketing.shared.api.DataTopupInquiry
+import id.mdd.ticketing.shared.api.DeductPrepaidRequest
+import id.mdd.ticketing.shared.api.PrepaidApi
+import id.mdd.ticketing.shared.api.PrepaidBlockListRequest
+import id.mdd.ticketing.shared.api.RefundPrepaidRequest
+import id.mdd.ticketing.shared.api.TopupAmountListRequest
+import id.mdd.ticketing.shared.api.TopupConfirmRequest
+import id.mdd.ticketing.shared.api.TopupInquiryRequest
+import id.mdd.ticketing.shared.api.ValidationCardData
+import id.mdd.ticketing.shared.api.ValidationRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * ⭐⭐⭐ Test debounce validasi kartu.
+ *
+ * ⭐⭐⭐ REGRESI yang diuji (terbukti di tablet asli):
+ * tanpa debounce, `onCardChanged` memicu 1 request validasi ke server **per
+ * karakter**. Respons yang datang acak membuat `LoketState.Error` menggantikan
+ * tampilan, `cardNumber` jadi kosong, Compose me-wipe `OutlinedTextField`, dan
+ * karakter berikutnya mendarat di posisi acak.
+ *
+ * Bukti di tablet: `DEV-TEST-0001` → `E-EST0010` (huruf hilang & tertukar).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class LoketCardValidationDebounceTest {
+
+    private val dispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    /** ⭐ Fake API yang MENGHITUNG jumlah request validasi. */
+    private class CountingPrepaidApi : PrepaidApi {
+        var validateCalls = 0
+        var lastRequested: String? = null
+        var amountCalls = 0
+
+        override suspend fun cardValidation(body: ValidationRequest): ApiEnvelope<ValidationCardData> {
+            validateCalls++
+            lastRequested = body.cardNumber
+            return ApiEnvelope(
+                data = ValidationCardData(
+                    cardNumber = body.cardNumber,
+                    cardUid = "4B0502B9112233",
+                    cardDepositAmount = "0",
+                    isBlock = false,
+                    isSuspect = false,
+                    isExists = true,
+                ),
+                response = ApiResponse(code = 0, message = "OK"),
+            )
+        }
+
+        override suspend fun topupAmountList(body: TopupAmountListRequest): ApiEnvelope<DataTopupAmountList> {
+            amountCalls++
+            return ApiEnvelope(
+                data = DataTopupAmountList(listOf(50000, 100000, 150000, 200000)),
+                response = ApiResponse(code = 0, message = "OK"),
+            )
+        }
+
+        override suspend fun topupInquiry(body: TopupInquiryRequest): ApiEnvelope<DataTopupInquiry> =
+            throw UnsupportedOperationException()
+
+        override suspend fun topupConfirm(body: TopupConfirmRequest): ApiEnvelope<DataTopupConfirm> =
+            throw UnsupportedOperationException()
+
+        override suspend fun deduct(body: DeductPrepaidRequest): ApiEnvelope<DataDeductPrepaid> =
+            throw UnsupportedOperationException()
+
+        override suspend fun refund(body: RefundPrepaidRequest): ApiEnvelope<DataRefundPrepaid> =
+            throw UnsupportedOperationException()
+
+        override suspend fun blockList(body: PrepaidBlockListRequest): ApiEnvelope<DataBlockList> =
+            throw UnsupportedOperationException()
+    }
+
+    @Test
+    fun `ketik 13 karakter hanya memicu satu request validasi`() = runTest(dispatcher) {
+        val api = CountingPrepaidApi()
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+
+        val target = "DEV-TEST-0001"
+        for (i in 1..target.length) {
+            vm.onCardTyped(target.substring(0, i))
+        }
+        advanceUntilIdle()
+
+        assertEquals(
+            "harus tepat 1 request validasi untuk 13 ketikan, bukan 13",
+            1,
+            api.validateCalls,
+        )
+        assertEquals(target, api.lastRequested)
+    }
+
+    @Test
+    fun `validasi belum jalan sebelum debounce lewat`() = runTest(dispatcher) {
+        val api = CountingPrepaidApi()
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+
+        vm.onCardTyped("DEV-TEST-0001")
+        advanceTimeBy(LoketViewModel.CARD_VALIDATE_DEBOUNCE_MS - 100)
+
+        assertEquals("belum boleh request sebelum debounce selesai", 0, api.validateCalls)
+    }
+
+    @Test
+    fun `request memakai nomor lengkap terakhir bukan prefix`() = runTest(dispatcher) {
+        val api = CountingPrepaidApi()
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+
+        vm.onCardTyped("DEV")
+        advanceTimeBy(300)
+        vm.onCardTyped("DEV-TEST-0001")
+        advanceUntilIdle()
+
+        assertEquals("DEV-TEST-0001", api.lastRequested)
+    }
+
+    @Test
+    fun `nomor kartu kosong tidak memicu request`() = runTest(dispatcher) {
+        val api = CountingPrepaidApi()
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+
+        vm.onCardTyped("")
+        advanceUntilIdle()
+
+        assertEquals(0, api.validateCalls)
+        assertNull(api.lastRequested)
+    }
+
+    @Test
+    fun `state CardReady tercapai setelah debounce`() = runTest(dispatcher) {
+        val api = CountingPrepaidApi()
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+
+        vm.onCardTyped("DEV-TEST-0001")
+        advanceUntilIdle()
+
+        val state = vm.state.value
+        assertTrue("harus CardReady, dapat: $state", state is id.mdd.ticketing.loket.domain.LoketState.CardReady)
+    }
+
+    @Test
+    fun `ketik lanjutan setelah validasi tidak menambah request`() = runTest(dispatcher) {
+        val api = CountingPrepaidApi()
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+
+        vm.onCardTyped("DEV-TEST-0001")
+        advanceUntilIdle()
+        val afterFirst = api.validateCalls
+
+        vm.onCardTyped("DEV-TEST-00012")
+        advanceUntilIdle()
+
+        assertEquals("hanya boleh 1 request tambahan", afterFirst + 1, api.validateCalls)
+    }
+
+    @Test
+    fun `cardNumber observable dan langsung mengikuti ketikan`() = runTest(dispatcher) {
+        val api = CountingPrepaidApi()
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+
+        // ⚠️ Ini yang dulu SALAH: `cardNumber` cuma `var` biasa ⇒ Compose
+        // tidak observing-nya ⇒ text field di tablet hanya menampilkan
+        // karakter terakhir, bukan teks lengkap.
+        vm.onCardTyped("DEV")
+        assertEquals("DEV", vm.cardNumber.value)
+
+        vm.onCardTyped("DEV-TEST-0001")
+        assertEquals("DEV-TEST-0001", vm.cardNumber.value)
+    }
+
+    @Test
+    fun `reset mengembalikan cardNumber ke kosong`() = runTest(dispatcher) {
+        val api = CountingPrepaidApi()
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+
+        vm.onCardTyped("DEV-TEST-0001")
+        advanceUntilIdle()
+        vm.reset()
+
+        assertEquals("", vm.cardNumber.value)
+    }
+
+    @Test
+    fun `nomor ternormalisasi dari server disinkronkan ke field`() = runTest(dispatcher) {
+        val api = CountingPrepaidApi()
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+
+        vm.onCardTyped("dev-test-0001")
+        advanceUntilIdle()
+
+        assertEquals(
+            "server mengembalikan nomor sama ⇒ field tetap sama",
+            "dev-test-0001",
+            vm.cardNumber.value,
+        )
+    }
+
+    @Test
+    fun `nominal tetap tersedia setelah kartu tervalidasi`() = runTest(dispatcher) {
+        // ⚠️ REGRESI proven di tablet asli: grid nominal (Rp50.000 dst)
+        // hilang begitu kartu tervalidasi ⇒ kasir terjebak. Nominal harus
+        // tetap ada di StateFlow terpisah.
+        val api = CountingPrepaidApi()
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+
+        advanceUntilIdle()
+        assertEquals(
+            "nominal harus termuat saat app start",
+            listOf(50000, 100000, 150000, 200000),
+            vm.amounts.value,
+        )
+
+        vm.onCardTyped("DEV-TEST-0001")
+        advanceUntilIdle()
+
+        assertTrue("state harus CardReady", vm.state.value is id.mdd.ticketing.loket.domain.LoketState.CardReady)
+        assertEquals(
+            "nominal TIDAK boleh hilang setelah kartu tervalidasi",
+            listOf(50000, 100000, 150000, 200000),
+            vm.amounts.value,
+        )
+    }
+
+    @Test
+    fun `nominal tidak dimuat ulang berulang saat kartu diketik`() = runTest(dispatcher) {
+        val api = CountingPrepaidApi()
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+
+        advanceUntilIdle()
+        val afterInit = api.amountCalls
+
+        vm.onCardTyped("DEV-TEST-0001")
+        advanceUntilIdle()
+        vm.onCardTyped("DEV-TEST-00012")
+        advanceUntilIdle()
+
+        assertEquals(
+            "request nominal tidak boleh diulang tiap ketikan",
+            afterInit,
+            api.amountCalls,
+        )
+    }
+}

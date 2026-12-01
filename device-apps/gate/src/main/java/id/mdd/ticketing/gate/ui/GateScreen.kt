@@ -36,6 +36,8 @@ fun GateScreen(
     onQrDetected: (String) -> Unit,
     onExitDetected: () -> Unit,
     onReset: () -> Unit,
+    /** ⭐⭐⭐ Trigger tap kartu di gerbang (baca → potong saldo → palang). */
+    onCardTapped: () -> Unit = {},
 ) {
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFF10151C))) {
         when (state) {
@@ -61,6 +63,14 @@ fun GateScreen(
                             color = Color(0xFFB0BEC5),
                             fontSize = 16.sp,
                         )
+                        // ⭐⭐⭐ Tombol tap-kartu — untuk reader DECARD USB
+                        // (bukan NFC built-in, jadi tombol ini diperlukan).
+                        Button(
+                            onClick = onCardTapped,
+                            modifier = Modifier.padding(top = 18.dp),
+                        ) {
+                            Text("TAP KARTU", fontSize = 20.sp)
+                        }
                     }
                     Text(
                         "TKL Ecopark · ${stateLabel(state)}",
@@ -84,6 +94,8 @@ fun GateScreen(
                             id.mdd.ticketing.gate.domain.Operation.INQUIRY -> "Memeriksa tiket..."
                             id.mdd.ticketing.gate.domain.Operation.REDEEM -> "Menukar tiket..."
                             id.mdd.ticketing.gate.domain.Operation.EXIT -> "Mencatat keluar..."
+                            id.mdd.ticketing.gate.domain.Operation.CARD_TAP ->
+                                "Membaca kartu, memotong saldo..."
                         },
                         color = Color.White,
                         fontSize = 22.sp,
@@ -112,6 +124,15 @@ fun GateScreen(
                 subtitle = "Menunggu pelanggan keluar",
                 color = Color(0xFF1B5E20),
                 detail = state.ticketNo,
+            )
+
+            // ⭐⭐⭐ TAP KARTU — saldo sudah terpotong di kartu, palang dibuka.
+            is GateState.CardGateOpen -> StatusPanel(
+                title = "KARTU DITERIMA",
+                subtitle = "SILAKAN MASUK — GERBANG DIBUKA",
+                color = Color(0xFF1B5E20),
+                detail = "Sisa saldo: Rp ${state.balanceAfter}",
+                primaryAction = "Tiket Berikutnya" to onReset,
             )
 
             is GateState.Completed -> StatusPanel(
@@ -197,6 +218,7 @@ private fun stateLabel(state: GateState): String = when (state) {
     is GateState.TicketFound -> "Ditemukan"
     is GateState.Redeemed -> "Ditukar"
     is GateState.GateOpen -> "Terbuka"
+    is GateState.CardGateOpen -> "Kartu Sah"
     is GateState.Completed -> "Selesai"
     is GateState.Error -> "Gagal"
 }

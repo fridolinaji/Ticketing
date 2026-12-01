@@ -1,6 +1,8 @@
 package id.mdd.ticketing.loket
 
+import android.content.Context
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
@@ -15,8 +17,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import id.mdd.ticketing.loket.data.LoketRepository
 import id.mdd.ticketing.loket.ui.LoketScreen
 import id.mdd.ticketing.loket.ui.LoketViewModel
+import id.mdd.ticketing.loket.domain.LoketCardCoordinator
 import id.mdd.ticketing.shared.api.PrepaidApi
 import id.mdd.ticketing.bridge.android.BridgeLauncher
+import id.mdd.ticketing.bridge.card.CardServiceFactory
+import id.mdd.ticketing.cardreadervendor.MddCardReader
+import id.mdd.ticketing.cardreadervendor.MddNativeEngine
 import id.mdd.ticketing.cardreadervendor.UsbReaderProvider
 import id.mdd.ticketing.shared.device.DeviceConfig
 import id.mdd.ticketing.shared.device.DeviceSettings
@@ -53,20 +59,25 @@ class MainActivity : ComponentActivity() {
         UsbReaderProvider.install(applicationContext)
         UsbReaderProvider.requestPermission(applicationContext)
 
-        // ⭐⭐ F8.2b E2E — probe reader DECARD via `.so` vendor.
+        // ⭐⭐⭐ DIAGNOSOSTIK TIDAK LAGI DIJALANKAN OTOMATIS SAAT APP START.
         //
-        // ⚠️ **DEV ONLY** — guarded `BuildConfig.DEBUG`.
-        //    Build `release` TIDAK menjalankan probe ini, sehingga
-        //    APK produksi tidak memuat log kredensial/kartu.
-        //    (Reguler: `adb shell am broadcast -a ...PROBE` untuk trigger manual.)
-        if (BuildConfig.DEBUG) {
-            Thread {
-                Thread.sleep(3000)
-                id.mdd.ticketing.cardreadervendor.CardProbe.run(applicationContext)
-            }.start()
-        }
+        // ⚠️⚠️ **BUKTI FORCE-CLOSE (D2 Mini, 1 Des 2026):**
+        // `MainActivity.onCreate` pernah menjalankan `CardProbe.run()` di thread
+        // background. `CardProbe` memanggil `nativeLib.findCardJNI` ⇒
+        // `jmethodID was NULL` ⇒ **SIGABRT** ⇒ SELURUH PROSES APP MATI
+        // setiap kali APK dibuka.
+        //
+        // Selain crash, probe otomatis juga **merebut reader** (`dc_open`)
+        // dari alur produksi top-up/deduct.
+        //
+        // ⭐ Probe kini **on-demand** saja:
+        // ```
+        // adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.PROBE
+        // adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.MDD_PROBE
+        // ```
+        // Jalur produksi (baca kartu) memakai engine MDD — bukan probe.
 
-        // ⭐⭐⭐ Field work Task T3 — probe NFC built-in.
+        // ⭐⭐ Field work Task T3 — probe NFC built-in.
         //
         // `enableReaderMode` **wajib** punya activity foreground, jadi
         // activity ini didaftarkan ke `NfcProbe` supaya probe on-demand
@@ -87,15 +98,29 @@ class MainActivity : ComponentActivity() {
                             onSave = { new -> scope.launch { config.save(new) } },
                         )
                     } else {
-                        val factory = remember(settings) { LoketViewModelFactory(settings) }
+                        val factory = remember(settings) {
+                            LoketViewModelFactory(settings, applicationContext)
+                        }
                         val vm: LoketViewModel = viewModel(factory = factory)
-
                         val state by vm.state.collectAsState()
+
+                        // ⭐⭐⭐ Nomor kartu HARUS observable (StateFlow).
+                        // Kalau `vm.cardNumber` cuma `var` biasa, Compose
+                        // tidak observing-nya ⇒ `OutlinedTextField` tidak
+                        // menampilkan teks yang diketik (terbukti di tablet:
+                        // field hanya berisi karakter terakhir).
+                        val cardNumber by vm.cardNumber.collectAsState()
+
+                        // ⭐⭐⭐ Nominal come dari StateFlow terpisah — supaya
+                        // grid nominal tetap tampil setelah kartu tervalidasi
+                        // (state → CardReady).
+                        val amounts by vm.amounts.collectAsState()
 
                         LoketScreen(
                             state = state,
-                            cardNumber = vm.cardNumber,
-                            onCardChanged = { vm.onCardRead(it) },
+                            cardNumber = cardNumber,
+                            amounts = amounts,
+                            onCardChanged = { vm.onCardTyped(it) },
                             onModeChanged = { },
                             onTopup = { amount -> vm.startTopup(amount, reffNo = "") },
                             onConfirm = { vm.confirmTopup() },
@@ -133,6 +158,7 @@ class MainActivity : ComponentActivity() {
  */
 private class LoketViewModelFactory(
     private val settings: DeviceSettings,
+    private val context: Context? = null,
 ) : ViewModelProvider.Factory {
 
     @Suppress("UNCHECKED_CAST")
@@ -144,10 +170,34 @@ private class LoketViewModelFactory(
         val retrofit = ApiClientFactory.retrofit(settings.baseUrl, client)
         val api = retrofit.create(PrepaidApi::class.java)
 
+        // ⭐⭐⭐ KOORDINATOR KARTU — rakit dari komposisi produksi
+        // (MDD engine → reader DECARD → session → CardService).
+        //
+        // ⚠️ Kalau perakitan gagal (mis. reader belum terpasang), top-up
+        //   **tidak** diam-diam jatuh ke server-only: `coordinator = null`
+        //   → `confirmTopup` menulis ke kartu dulu; kalau coordinator
+        //   null, penulisan dilewati... ⚠️ itu berarti bug. Karena itu
+        //   di sini kita **menolak keras**: tanpa coordinator, top-up
+        //   tidak boleh diklaim berhasil.
+        val coordinator = runCatching {
+            val ctx = requireNotNull(context) { "context aplikasi tidak tersedia" }
+            val cardService = CardServiceFactory.createWithMdd(ctx)
+            LoketCardCoordinator(
+                cardService = cardService,
+                activator = MddCardReader(MddNativeEngine(ctx)),
+            )
+        }.onFailure {
+            Log.e(
+                "LoketFactory",
+                "Gagal merakit coordinator kartu: ${it.javaClass.simpleName}: ${it.message}",
+            )
+        }.getOrNull()
+
         return LoketViewModel(
             repository = LoketRepository(api),
             mid = settings.mid,
             tid = settings.tid,
+            coordinator = coordinator,
         ) as T
     }
 }

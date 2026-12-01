@@ -4,13 +4,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.mdd.ticketing.loket.data.LoketRepository
 import id.mdd.ticketing.loket.data.LoketResult
+import id.mdd.ticketing.loket.domain.LoketCardCoordinator
 import id.mdd.ticketing.loket.domain.LoketFlow
 import id.mdd.ticketing.loket.domain.LoketState
 import id.mdd.ticketing.loket.domain.Operation
 import id.mdd.ticketing.shared.api.DeductPrepaidRequest
 import id.mdd.ticketing.shared.api.RefundPrepaidRequest
+import id.mdd.ticketing.shared.api.TicketingCode
 import id.mdd.ticketing.shared.api.TopupConfirmRequest
 import id.mdd.ticketing.shared.api.TopupInquiryRequest
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,15 +30,53 @@ class LoketViewModel(
     private val mid: String,
     private val tid: String,
     private val username: String = "cashier",
+    /**
+     * ⭐⭐⭐ KOORDINATOR KARTU — penulis value block ke kartu fisik.
+     *
+     * Nullable supaya unit test & mode server-only tetap bisa jalan.
+     * Kalau `null`, top-up hanya menyentuh server (⚠️ TIDAK sesuai flow
+     * produksi — kartu harus ditulis lebih dulu).
+     */
+    private val coordinator: LoketCardCoordinator? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<LoketState>(LoketState.Idle)
     val state: StateFlow<LoketState> = _state.asStateFlow()
 
-    /** Kartu yang sedang dibaca kasir. */
-    var cardNumber: String = ""
-        private set
+    /** ⭐ Job validasi kartu (dibatalkan tiap ketikan baru → debounce). */
+    private var validateJob: Job? = null
 
+    /**
+     * ⭐⭐⭐ Nomor kartu — OBSERVABLE (StateFlow), bukan `var` biasa.
+     *
+     * ⚠️⚠️ Kenapa wajib StateFlow:
+     * `LoketScreen` mengikat `OutlinedTextField(value = cardNumber)`.
+     * Kalau `cardNumber` cuma `var` biasa, Compose **tidak** observing-nya
+     * ⇒ text field hanya ter-update kalau ada state lain yang berubah
+     * (rekomposisi tidak terjadwal).
+     *
+     * Gejala yang Terbukti di tablet asli:
+     * - sebelum ada debounce, field "hidup" hanya karena tiap ketikan
+     *   memicu request server (rekomposisi tak sengaja),
+     * - setelah debounce aktif ⇒ **tidak ada rekomposisi** ⇒ field
+     *   menampilkan karakter terakhir saja, bukan teks lengkap.
+     */
+    private val _cardNumber = MutableStateFlow("")
+    val cardNumber: StateFlow<String> = _cardNumber.asStateFlow()
+
+    /**
+     * ⭐⭐⭐ Daftar nominal — STATE FLOW terpisah dari [state].
+     *
+     * ⚠️ Kenapa dipisah: `LoketState.CardReady` tidak membawa daftar
+     * nominal. Kalau nominal hanya ikut di `LoketState.AmountsLoaded`,
+     * maka begitu kartu tervalidasi (state → `CardReady`) **grid nominal
+     * hilang** ⇒ kasir terjebak (terbukti di tablet asli: setelah kartu
+     * dikenali, tombol Rp50.000 dst. lenyap).
+     */
+    private val _amounts = MutableStateFlow<List<Int>>(emptyList())
+    val amounts: StateFlow<List<Int>> = _amounts.asStateFlow()
+
+    /** UID kartu fisik (dipakai saat tulis value block). */
     var cardUid: String = ""
         private set
 
@@ -48,8 +90,10 @@ class LoketViewModel(
 
         viewModelScope.launch {
             when (val result = repository.topupAmounts(mid)) {
-                is LoketResult.Success ->
+                is LoketResult.Success -> {
+                    _amounts.value = result.data.amounts
                     _state.value = LoketFlow.onAmountsLoaded(result.data.amounts)
+                }
                 is LoketResult.Failure ->
                     _state.value = LoketFlow.onError(
                         Operation.LOAD_AMOUNTS, result.code, result.message,
@@ -59,31 +103,73 @@ class LoketViewModel(
     }
 
     /**
+     * ⭐⭐⭐ Kasir **mengetik** nomor kartu.
+     *
+     * ⭐⭐⭐ DEBOUNCE WAJIB — tanpa ini:
+     * - satu request validasi ke server **per karakter** (13 char = 13 request),
+     * - tiap respons error membuat field di-reset ⇒ nomor kartu jadi korup
+     *   (terbukti di tablet: `DEV-TEST-0001` → `E-EST0010`),
+     * - operator tidak bisa mengetik nomor kartu dengan tenang.
+     *
+     * ⭐ Validasi baru jalan setelah user **berhenti mengetik** selama
+     * [CARD_VALIDATE_DEBOUNCE_MS].
+     */
+    fun onCardTyped(number: String) {
+        _cardNumber.value = number
+        cardUid = ""
+
+        validateJob?.cancel()
+        if (number.isBlank()) {
+            _state.value = LoketState.Idle
+            return
+        }
+        validateJob = viewModelScope.launch {
+            delay(CARD_VALIDATE_DEBOUNCE_MS)
+            validateCardNow(number)
+        }
+    }
+
+    /**
+     * ⭐ Validasi kartu ke server (dipanggil setelah debounce, atau langsung
+     * dari reader NFC yang sudah memberi nomor lengkap).
+     */
+    private suspend fun validateCardNow(number: String) {
+        when (val result = repository.validateCard(number, "")) {
+            is LoketResult.Success -> {
+                val v = result.data
+                // ⭐ Server boleh mengembalikan nomor ternormalisasi
+                //   (mis. uppercase) ⇒ sinkronkan ke field supaya yang
+                //   dikirim ke inquiry = yang sudah dikenali server.
+                val canonical = v.cardNumber.ifBlank { number }
+                if (canonical != _cardNumber.value) _cardNumber.value = canonical
+
+                _state.value = LoketFlow.onCardValidated(
+                    cardNumber = canonical,
+                    cardUid = v.cardUid,
+                    balance = v.cardDepositAmount.toIntOrNull() ?: 0,
+                    isBlocked = v.isBlock,
+                    isSuspect = v.isSuspect,
+                    isExists = v.isExists,
+                )
+            }
+
+            is LoketResult.Failure ->
+                _state.value = LoketFlow.onError(
+                    Operation.VALIDATE_CARD, result.code, result.message,
+                )
+        }
+    }
+
+    /**
      * ⭐ Kasir tap / ketik kartu.
      */
     fun onCardRead(number: String, uid: String = "") {
-        cardNumber = number
+        _cardNumber.value = number
         cardUid = uid
+        validateJob?.cancel()
 
         viewModelScope.launch {
-            when (val result = repository.validateCard(number, uid)) {
-                is LoketResult.Success -> {
-                    val v = result.data
-                    _state.value = LoketFlow.onCardValidated(
-                        cardNumber = v.cardNumber.ifBlank { number },
-                        cardUid = v.cardUid.ifBlank { uid },
-                        balance = v.cardDepositAmount.toIntOrNull() ?: 0,
-                        isBlocked = v.isBlock,
-                        isSuspect = v.isSuspect,
-                        isExists = v.isExists,
-                    )
-                }
-
-                is LoketResult.Failure ->
-                    _state.value = LoketFlow.onError(
-                        Operation.VALIDATE_CARD, result.code, result.message,
-                    )
-            }
+            validateCardNow(number)
         }
     }
 
@@ -99,7 +185,7 @@ class LoketViewModel(
             val request = TopupInquiryRequest(
                 amount = amount.toString(),
                 bid = mid,
-                cardNumber = cardNumber,
+                cardNumber = _cardNumber.value,
                 tid = tid,
                 username = username,
                 reffNo = reffNo,
@@ -110,7 +196,7 @@ class LoketViewModel(
                     val d = result.data
                     _state.value = LoketFlow.onTopupInquiry(
                         approvalCode = d.approvalCode,
-                        cardNumber = d.cardNumber.ifBlank { cardNumber },
+                        cardNumber = d.cardNumber.ifBlank { _cardNumber.value },
                         amount = amount,
                         prevBalance = d.prevBalance.toIntOrNull() ?: 0,
                         reffNo = d.reffNo,
@@ -127,12 +213,63 @@ class LoketViewModel(
 
     /**
      * ⭐⭐⭐ FASE 2 top-up — confirm. ⭐ BARU DI SINI SALDO DIKREDITKAN.
+     *
+     * ⭐⭐⭐ URUTAN WAJIB — **KARTU DULU, SERVER SUSUL**:
+     * ```
+     * 1. Tulis value block kartu (LoketCardCoordinator.writeTopUpToCard)
+     * 2. Konfirmasi ke server (POST /topup-confirm)
+     * ```
+     *
+     * ⚠️ Kalau langkah 1 gagal ⇒ langkah 2 **TIDAK** boleh dipanggil
+     *   (server nambah saldo, tapi kartu tidak ⇒ uang hilang).
+     *   Kalau langkah 2 gagal ⇒ saldo kartu **sudah** bertambah ⇒
+     *   harus ada jalur kirim ulang (sync batch), persis pola vendor.
+     *
+     * ⭐ **Kartu = sumber kebenaran saldo.** Setelah langkah 1 sukses,
+     *   pelanggan sudah punya saldo baru, apa pun yang terjadi di server.
      */
     fun confirmTopup(paymentMethod: String = "cash") {
         val current = _state.value as? LoketState.TopupAwaitingConfirm ?: return
         if (!LoketFlow.canConfirmTopup(current)) return
 
         viewModelScope.launch {
+            // ── Langkah 1: TULIS KARTU (dulu) ────────────────────────────
+            //
+            // ⛔ Tanpa coordinator ⇒ TIDAK BOLEH menyentuh server.
+            //    Kalau diteruskan, server nambah saldo tapi kartu tidak ⇒
+            //    uang pelanggan hilang. Fail-closed, bukan fail-open.
+            val coordinatorRef = coordinator
+            if (coordinatorRef == null) {
+                _state.value = LoketFlow.onError(
+                    Operation.TOPUP_CONFIRM,
+                    code = TicketingCode.ERROR_CRC_ERROR,
+                    message = "Reader kartu tidak siap — top-up dibatalkan agar saldo " +
+                        "tidak tercatat di server tapi hilang di kartu.",
+                )
+                return@launch
+            }
+
+            val cardOutcome = runCatching {
+                coordinatorRef.writeTopUpToCard(
+                    amount = current.amount,
+                    timeoutMs = CARD_TIMEOUT_MS,
+                    expectedUidHex = cardUid.ifBlank { null },
+                )
+            }
+
+            val writeError = cardOutcome.exceptionOrNull()
+            if (writeError != null) {
+                // ⛔ Kartu gagal ditulis ⇒ jangan sentuh server.
+                _state.value = LoketFlow.onError(
+                    Operation.TOPUP_CONFIRM,
+                    code = TicketingCode.ERROR_CRC_ERROR,
+                    message = "Gagal menulis ke kartu: ${writeError.message}. " +
+                        "Server tidak disentuh agar saldo tidak dobel.",
+                )
+                return@launch
+            }
+
+            // ── Langkah 2: KONFIRMASI SERVER (sesudah kartu-written) ────
             val request = TopupConfirmRequest(
                 approvalCode = current.approvalCode,
                 cardNumber = current.cardNumber,
@@ -144,15 +281,23 @@ class LoketViewModel(
             when (val result = repository.topupConfirm(request)) {
                 is LoketResult.Success -> {
                     val d = result.data
+                    // ⭐ Saldo kartu = sumber kebenaran. Kalau server kirim
+                    //   angka berbeda, tampilkan yang dari KARTU.
+                    val cardBalance = cardOutcome.getOrNull()?.balance
                     _state.value = LoketFlow.onTopupConfirmed(
                         cardNumber = d.cardNumber.ifBlank { current.cardNumber },
                         amount = current.amount,
-                        lastBalance = d.lastBalance.toIntOrNull() ?: 0,
+                        lastBalance = cardBalance
+                            ?: d.lastBalance.toIntOrNull()
+                            ?: 0,
                         reffNo = d.reffNo.ifBlank { current.reffNo },
                     )
                 }
 
                 is LoketResult.Failure ->
+                    // ⚠️ Kartu SUDAH berisi saldo baru ⇒ server tinggal
+                    //   melakukan sinkronisasi ulang (tidak boleh rollback
+                    //   kartu di sini).
                     _state.value = LoketFlow.onError(
                         Operation.TOPUP_CONFIRM, result.code, result.message,
                     )
@@ -167,7 +312,7 @@ class LoketViewModel(
         viewModelScope.launch {
             val request = DeductPrepaidRequest(
                 amount = amount.toString(),
-                cardNumber = cardNumber,
+                cardNumber = _cardNumber.value,
                 mid = mid,
                 tid = tid,
                 reffNo = reffNo,
@@ -177,7 +322,7 @@ class LoketViewModel(
                 is LoketResult.Success -> {
                     val d = result.data
                     _state.value = LoketFlow.onDeducted(
-                        cardNumber = d.cardNumber.ifBlank { cardNumber },
+                        cardNumber = d.cardNumber.ifBlank { _cardNumber.value },
                         amount = amount,
                         lastBalance = d.lastBalance.toIntOrNull() ?: 0,
                         reffNo = d.reffNo,
@@ -199,7 +344,7 @@ class LoketViewModel(
         viewModelScope.launch {
             val request = RefundPrepaidRequest(
                 amount = amount.toString(),
-                cardNumber = cardNumber,
+                cardNumber = _cardNumber.value,
                 mid = mid,
                 tid = tid,
                 reffNo = reffNo,
@@ -211,7 +356,7 @@ class LoketViewModel(
                     //   yang dikembalikan). Tidak ada last_balance/reff_no.
                     val refunded = result.data.amounts.firstOrNull() ?: amount
                     _state.value = LoketFlow.onRefunded(
-                        cardNumber = cardNumber,
+                        cardNumber = _cardNumber.value,
                         amount = refunded,
                         reffNo = reffNo,
                     )
@@ -227,8 +372,21 @@ class LoketViewModel(
 
     /** ⭐ Kembali ke daftar nominal (transaksi selesai). */
     fun reset() {
-        cardNumber = ""
+        _cardNumber.value = ""
         cardUid = ""
         loadAmounts()
+    }
+
+    companion object {
+        /** Timeout pencarian/pembacaan kartu (ms). */
+        const val CARD_TIMEOUT_MS = 8000
+
+        /**
+         * ⭐⭐⭐ Jeda diam sebelum validasi kartu ke server (ms).
+         *
+         * ⭐ Tanpa debounce, tiap ketikan memicu 1 request validasi ke server
+         * dan respons error bisa me-reset field ⇒ nomor kartu korup.
+         */
+        const val CARD_VALIDATE_DEBOUNCE_MS = 600L
     }
 }

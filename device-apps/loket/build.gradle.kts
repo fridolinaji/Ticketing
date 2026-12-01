@@ -154,6 +154,9 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
+    // ⭐⭐ Test ViewModel butuh `runTest` / `StandardTestDispatcher` untuk
+    // menguji debounce validasi kartu (LoketCardValidationDebounceTest).
+    testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }
