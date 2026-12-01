@@ -1,5 +1,6 @@
 package id.mdd.ticketing.cardreadervendor
 
+import id.mdd.ticketing.shared.card.CardActivator
 import id.mdd.ticketing.shared.card.CardHandle
 import id.mdd.ticketing.shared.card.CardReader
 import id.mdd.ticketing.shared.card.CardTech
@@ -38,7 +39,14 @@ import id.mdd.ticketing.shared.card.CardTech
  */
 class MddCardReader(
     private val engine: MddEngine,
-) : CardReader {
+) : CardReader, CardActivator {
+
+    /**
+     * ⭐⭐ Aktifkan kartu (binding ke produk) via engine vendor.
+     *
+     * Delegasi ke [MddEngine.activateCard] — `mddTicketingActivate()`.
+     */
+    override fun activate(): Boolean = engine.activateCard()
 
     override fun findCard(timeoutMs: Int): CardHandle? {
         val card = engine.readCard(timeoutMs) ?: return null

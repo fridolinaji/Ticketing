@@ -1,6 +1,7 @@
 package id.mdd.ticketing.loket.domain
 
 import id.mdd.ticketing.bridge.card.CardService
+import id.mdd.ticketing.shared.card.CardActivator
 import id.mdd.ticketing.shared.card.CardHandle
 import id.mdd.ticketing.shared.card.CardKeys
 import id.mdd.ticketing.shared.card.CardReader
@@ -177,5 +178,84 @@ class LoketCardCoordinatorTest {
             "4B0502B9112233",
             read.uidHex.uppercase(),
         )
+    }
+
+    // ── Registrasi kartu ─────────────────────────────────────────────
+
+    /**
+     * ⭐ Aktivator palsu — mensimulasikan `mddTicketingActivate`.
+     */
+    private class FakeActivator(
+        var succeed: Boolean = true,
+    ) : CardActivator {
+        var called = 0
+
+        override fun activate(): Boolean {
+            called++
+            return succeed
+        }
+    }
+
+    @Test
+    fun `registrasi - aktivasi kartu lalu kembalikan identitas`() {
+        val reader = FakeCardReader(initialBalance = 0)
+        val activator = FakeActivator(succeed = true)
+
+        val coordinator = LoketCardCoordinator(
+            cardService = service(reader),
+            activator = activator,
+        )
+
+        val outcome = coordinator.registerCard(cardNumber = "CARD-001")
+
+        assertTrue("harus berhasil", outcome != null)
+        assertEquals("4B0502B9112233", outcome!!.cardUidHex.uppercase())
+        assertEquals("CARD-001", outcome.cardNumber)
+        assertEquals(1, activator.called)
+    }
+
+    @Test
+    fun `registrasi - aktivasi gagal maka registrasi BATAL`() {
+        val reader = FakeCardReader(initialBalance = 0)
+        val activator = FakeActivator(succeed = false)
+
+        val coordinator = LoketCardCoordinator(
+            cardService = service(reader),
+            activator = activator,
+        )
+
+        val outcome = coordinator.registerCard()
+
+        assertTrue("harus null (tidak boleh lanjut ke server)", outcome == null)
+        assertEquals("aktivasi tetap dicoba", 1, activator.called)
+    }
+
+    @Test
+    fun `registrasi tanpa aktivator menghasilkan null, tidak diam-diam sukses`() {
+        val reader = FakeCardReader(initialBalance = 0)
+
+        val coordinator = LoketCardCoordinator(cardService = service(reader))
+
+        assertTrue(coordinator.registerCard() == null)
+    }
+
+    @Test
+    fun `registrasi - kartu tidak terbaca maka gagal`() {
+        val reader = FakeCardReader(failRead = true)
+        val activator = FakeActivator(succeed = true)
+
+        val coordinator = LoketCardCoordinator(
+            cardService = service(reader),
+            activator = activator,
+        )
+
+        var thrown = false
+        try {
+            coordinator.registerCard()
+        } catch (e: Exception) {
+            thrown = true
+        }
+        assertTrue("kartu tidak terbaca harus lempar exception", thrown)
+        assertEquals("aktivasi TIDAK boleh dipanggil", 0, activator.called)
     }
 }

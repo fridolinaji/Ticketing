@@ -1,6 +1,7 @@
 package id.mdd.ticketing.loket.domain
 
 import id.mdd.ticketing.bridge.card.CardService
+import id.mdd.ticketing.shared.card.CardActivator
 import id.mdd.ticketing.shared.card.CardException
 
 /**
@@ -30,6 +31,13 @@ import id.mdd.ticketing.shared.card.CardException
  */
 class LoketCardCoordinator(
     private val cardService: CardService,
+    /**
+     * ⭐ Aktivator kartu (binding kartu ke produk).
+     *
+     * Nullable supaya modul lain (mis. gate, atau tool CLI) bisa memakai
+     * koordinator ini tanpa aktivator.
+     */
+    private val activator: CardActivator? = null,
 ) {
 
     /** Hasil top-up kartu di loket. */
@@ -114,6 +122,51 @@ class LoketCardCoordinator(
             uidHex = read.uidHex,
         )
     }
+
+
+    /**
+     * ⭐⭐⭐ Registrasi kartu — BAGIAN KARTU dari alur registrasi.
+     *
+     * ⭐ Registrasi punya 2 bagian, dan **kartu harus lebih dulu**:
+     *  1. **Sisi kartu (kelas ini):** baca UID → aktifkan/binding kartu
+     *     ke produk (`mddTicketingActivate`).
+     *  2. **Sisi server (repository):** `POST /loket/api/card/register`
+     *     dengan `card_uid` + `card_number` → buat row `cards`.
+     *
+     * ⭐ Kalau bagian 1 gagal ⇒ **bagian 2 TIDAK boleh dipanggil**,
+     * supaya tidak ada kartu terdaftar di server tanpa kartu aktif.
+     *
+     * @return identitas kartu hasil registrasi, atau `null` kalau gagal.
+     */
+    fun registerCard(
+        timeoutMs: Int = 5000,
+        cardNumber: String? = null,
+    ): RegistrationOutcome? {
+        // 1) Baca UID dari kartu (MAC tervalidasi oleh MifareCardSession).
+        val read = cardService.read(timeoutMs = timeoutMs)
+
+        // 2) Aktifkan / binding kartu ke produk.
+        val activated = activator?.activate() ?: false
+        if (!activated) {
+            return null
+        }
+
+        return RegistrationOutcome(
+            cardUidHex = read.uidHex,
+            cardNumber = cardNumber.orEmpty(),
+            balance = read.balance,
+        )
+    }
+
+    /** Hasil registrasi kartu (bagian kartu). */
+    data class RegistrationOutcome(
+        /** UID kartu (hex) — dikirim ke server saat mendaftarkan. */
+        val cardUidHex: String,
+        /** Nomor kartu (jika ada). */
+        val cardNumber: String,
+        /** Saldo kartu saat registrasi. */
+        val balance: Int,
+    )
 
     /**
      * ⭐ Kembalikan saldo ke kartu setelah deduct gagal.
