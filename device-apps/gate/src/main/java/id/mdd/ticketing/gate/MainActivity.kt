@@ -15,6 +15,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.mdd.ticketing.gate.data.GateRepository
+import id.mdd.ticketing.gate.data.PrepaidDeductSync
 import id.mdd.ticketing.gate.ui.GateScreen
 import id.mdd.ticketing.gate.ui.GateViewModel
 import id.mdd.ticketing.gate.domain.GateBarrierController
@@ -22,6 +23,7 @@ import id.mdd.ticketing.gate.domain.GateCardCoordinator
 import id.mdd.ticketing.gate.domain.GateFeeCache
 import id.mdd.ticketing.bridge.android.BridgeLauncher
 import id.mdd.ticketing.bridge.card.CardServiceFactory
+import id.mdd.ticketing.shared.api.PrepaidApi
 import id.mdd.ticketing.shared.device.DeviceConfig
 import id.mdd.ticketing.shared.device.DeviceSetupScreen
 import id.mdd.ticketing.shared.device.DeviceSettings
@@ -105,6 +107,21 @@ private class GateViewModelFactory(
         val retrofit = ApiClientFactory.retrofit(settings.baseUrl, client)
         val api = retrofit.create(GateApi::class.java)
 
+        // ⭐⭐⭐ API prepaid — untuk LAPOR potong saldo ke server.
+        //
+        // ⚠️ Gate memakai `api/v1/deduct` (bukan `gate/transaction`):
+        // `gate/transaction` hanya insert ke `card_transactions` dan
+        // **TIDAK** update `cards.balance_cached` ⇒ laporan pendapatan
+        // kartu selalu salah. `api/v1/deduct` lewat `ledger->debit` yang
+        // memperbarui saldo cache.
+        val prepaidApi = retrofit.create(PrepaidApi::class.java)
+
+        val deductSync = PrepaidDeductSync(
+            api = prepaidApi,
+            mid = settings.mid,
+            tid = settings.tid,
+        )
+
         // ⭐⭐⭐ KOORDINATOR KARTU — jalur tap kartu di gerbang.
         //
         // Biaya gate diambil dari `gate/sync` (`product_price`), di-cache
@@ -130,6 +147,7 @@ private class GateViewModelFactory(
             repository = GateRepository(api),
             terminal = settings.tid,
             cardCoordinator = coordinator,
+            deductSync = deductSync,
         ) as T
     }
 }

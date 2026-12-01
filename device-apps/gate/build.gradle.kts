@@ -159,6 +159,9 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
+    // ⭐⭐ Test GateDeductSyncTest butuh `runTest` untuk menguji sync
+    // deduct ke server setelah potong kartu (gate wajib lapor saldo).
+    testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }
