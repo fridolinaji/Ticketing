@@ -1,6 +1,7 @@
 package id.mdd.ticketing.gate.domain
 
 import id.mdd.ticketing.bridge.card.CardService
+import id.mdd.ticketing.shared.api.TicketingCode
 import id.mdd.ticketing.shared.card.CardException
 
 /**
@@ -39,6 +40,18 @@ class GateCardCoordinator(
     private val feeProvider: () -> Int,
     /** Aksi buka palang. Return true kalau berhasil. */
     private val openBarrier: () -> Boolean,
+    /**
+     * ⭐⭐⭐ **FAIL-CLOSED** — apakah kunci perangkat sudah terverifikasi?
+     *
+     * ⭐ **Default = `{ false }` (menolak)** — disengaja:
+     * kalau ada pemanggil baru yang lupa meng-wire penjaga ini, gerbang
+     * akan **menolak** tap (aman), bukan membuka palang tanpa bukti kunci
+     * (bahaya). Production **wajib** mengoper callback yang benar.
+     *
+     * Implementasi produksi: `DeviceKeyReadiness.isVerified` — true hanya
+     * kalau parity device↔server terbukti (lihat `DeviceKeyReadiness`).
+     */
+    private val deviceReady: () -> Boolean = { false },
 ) {
 
     /** Hasil satu tap kartu di gate. */
@@ -67,6 +80,27 @@ class GateCardCoordinator(
         expectedUidHex: String? = null,
     ): TapOutcome {
         val fee = feeProvider()
+
+        // ── ⭐⭐⭐ LANGKAH 0: PENJAGA KUNCI PERANGKAT (fail-closed) ────
+        //
+        // Dicek **SEBELUM kartu disentuh sama sekali**: tidak ada baca
+        // saldo, tidak ada potong saldo, tidak ada buka palang.
+        //
+        // Alasan: kalau kunci perangkat tidak terverifikasi, kita tidak
+        // tahu apakah value block kartu bisa ditafsirkan & ditulis dengan
+        // benar. Menyetor/motong dengan kunci yang salah = saldo rusak
+        // tanpa jejak.
+        if (!deviceReady()) {
+            return TapOutcome(
+                state = CardGateState.Error(
+                    code = TicketingCode.DEVICE_KEY_NOT_READY,
+                    message = "Kunci perangkat belum terverifikasi — gerbang menolak " +
+                        "tap. Jalankan provisioning / periksa key ceremony.",
+                    stage = CardStage.DEVICE_KEY,
+                ),
+                fee = fee,
+            )
+        }
 
         // ── Langkah 2: baca kartu ──────────────────────────────────
         val read = try {

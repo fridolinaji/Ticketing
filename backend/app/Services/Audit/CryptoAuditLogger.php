@@ -36,6 +36,16 @@ class CryptoAuditLogger
     public const ACTION_DEVICE_KEY_PROVISIONED = 'crypto.device_key_provisioned';
 
     /**
+     * Shared key device **diekspor** ke terminal operator ( provisioning).
+     *
+     * ⚠️ Nilai kunci TIDAK ikut — hanya sidik jari (non-reversible).
+     */
+    public const ACTION_DEVICE_KEY_EXPORTED = 'crypto.device_key_exported';
+
+    /** Shared key device **diimpor** (mis. dari QR code fisik). */
+    public const ACTION_DEVICE_KEY_IMPORTED = 'crypto.device_key_imported';
+
+    /**
      * ⭐ Mutasi kartu (topup / deduct / refund / redeem / void / postPerso).
      *
      * Bukan operasi kripto murni, TAPI menyentuh saldo kartu → harus ada

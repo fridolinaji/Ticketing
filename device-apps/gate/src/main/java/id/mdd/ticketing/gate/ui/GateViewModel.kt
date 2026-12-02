@@ -11,6 +11,10 @@ import id.mdd.ticketing.gate.domain.GateDeductSyncPolicy
 import id.mdd.ticketing.gate.domain.GateFlow
 import id.mdd.ticketing.gate.domain.GateState
 import id.mdd.ticketing.gate.domain.Operation
+import id.mdd.ticketing.shared.api.TicketingCode
+import id.mdd.ticketing.shared.device.DeviceSettings
+import id.mdd.ticketing.shared.gate.DeviceKeyReadiness
+import id.mdd.ticketing.shared.gate.KeyReadinessState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,10 +54,56 @@ class GateViewModel(
     private val reffNoFactory: (String) -> String = { uid ->
         "GATE-${System.currentTimeMillis()}-${uid.takeLast(6).uppercase()}"
     },
+    /**
+     * ⭐⭐⭐ PENAGA KUNCI PERANGKAT — fail-closed.
+     *
+     * Nullable supaya unit test & mode tiket-QR-only tetap jalan.
+     * Kalau `null` ⇒ **tap kartu ditolak** (fail-closed), bukan diteruskan.
+     */
+    private val keyReadiness: DeviceKeyReadiness? = null,
+    /**
+     * Sumber konfigurasi device (shared key, token, SN) untuk key ceremony.
+     * Mengembalikan `null` kalau device belum diprovisioning.
+     */
+    private val deviceSettingsProvider: () -> DeviceSettings? = { null },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<GateState>(GateState.Idle)
     val state: StateFlow<GateState> = _state.asStateFlow()
+
+    /**
+     * ⭐⭐⭐ Status kesiapan kunci perangkat — ditampilkan di UI.
+     *
+     * Gate **tidak boleh** membuka palang sebelum status ini
+     * [KeyReadinessState.isVerified].
+     */
+    val keyState: StateFlow<KeyReadinessState> =
+        keyReadiness?.state ?: MutableStateFlow(KeyReadinessState())
+
+    /**
+     * ⭐⭐⭐ Periksa & (kalau perlu) perbarui kesiapan kunci.
+     *
+     * - Sudah terverifikasi ⇒ **tidak ada panggilan jaringan** (aman offline).
+     * - Belum terverifikasi ⇒ jalankan key ceremony + cek parity.
+     *
+     * @return true kalau perangkat boleh beroperasi.
+     */
+    suspend fun ensureKeyReady(): Boolean {
+        val readiness = keyReadiness ?: return false
+        if (readiness.isVerified) return true
+
+        val settings = deviceSettingsProvider() ?: return false
+        return readiness.verify(settings).isVerified
+    }
+
+    /**
+     * ⭐⭐⭐ Verifikasi kunci saat aplikasi dibuka (status awal untuk UI).
+     */
+    fun refreshKeyReadiness() {
+        viewModelScope.launch {
+            ensureKeyReady()
+        }
+    }
 
     /** Tiket terakhir yang sukses redeemed — dipakai untuk `exit`. */
     private var activeTicket: String? = null
@@ -173,6 +223,21 @@ class GateViewModel(
         }
 
         viewModelScope.launch {
+            // ⭐⭐⭐ FAIL-CLOSED: kunci perangkat harus terverifikasi DULU.
+            //
+            // Dicek sebelum kartu disentuh — jadi tidak ada baca saldo,
+            // tidak ada potong saldo, tidak ada buka palang kalau kunci
+            // belum terverifikasi.
+            if (!ensureKeyReady()) {
+                _state.value = GateState.Error(
+                    code = TicketingCode.DEVICE_KEY_NOT_READY,
+                    message = keyReadiness?.state?.value?.message
+                        ?: "Kunci perangkat belum terverifikasi — tap kartu ditolak.",
+                    operation = Operation.CARD_TAP,
+                )
+                return@launch
+            }
+
             val outcome = runCatching {
                 coordinatorRef.processTap(
                     timeoutMs = timeoutMs,

@@ -87,8 +87,17 @@ class SharedCodeIntegrityTest {
             // ⭐ Ditambahkan 25 Nov 2026 — F8.1. `CardGateFlow` memuat aturan
             //   "palang hanya boleh dibuka setelah deduct sukses" ⇒ wajib
             //   tamper-proof.
+            // ⭐⭐⭐ Diperbarui 2 Des 2026 — Sesi B (fail-closed kunci perangkat).
+//   Perubahan **ADITIF SAJA**: satu konstanta enum baru
+//   `CardStage.DEVICE_KEY` (+ KDoc-nya). TIDAK ada logika yang
+//   berubah — `canOpenBarrier`, `onCardRead`, `onDeductSuccess`,
+//   `onBarrierFailed`, `onRollbackSuccess` semuanya utuh.
+//   Dipakai `GateCardCoordinator` untuk menolak tap saat parity
+//   device<->server belum terbukti. Cover oleh
+//   `GateCardCoordinatorTest` ("kunci perangkat belum terverifikasi -
+//   tap ditolak, kartu TIDAK disentuh").
             "gate/src/main/java/id/mdd/ticketing/gate/domain/CardGateFlow.kt" to
-                "3e86d3c7761fce8617cab9d9fe2297a22245369542030e7119ce7c4137f02d28",
+                "a00659fac57963318366b782ac6e02a59ffca328980008086d07331141778f15",
         )
 
         val problems = mutableListOf<String>()

@@ -1,6 +1,8 @@
 package id.mdd.ticketing.gate.domain
 
 import id.mdd.ticketing.bridge.card.CardService
+import id.mdd.ticketing.shared.api.TicketingCode
+import id.mdd.ticketing.shared.card.CardException
 import id.mdd.ticketing.shared.card.CardHandle
 import id.mdd.ticketing.shared.card.CardKeys
 import id.mdd.ticketing.shared.card.CardReader
@@ -99,6 +101,7 @@ class GateCardCoordinatorTest {
         var barrierOpened = false
 
         val coordinator = GateCardCoordinator(
+            deviceReady = { true },
             cardService = CardService(reader = reader, keys = CardKeys()),
             feeProvider = { 50_000 },
             openBarrier = { barrierOpened = true; true },
@@ -118,6 +121,7 @@ class GateCardCoordinatorTest {
         var barrierOpened = false
 
         val coordinator = GateCardCoordinator(
+            deviceReady = { true },
             cardService = CardService(reader = reader, keys = CardKeys()),
             feeProvider = { 50_000 },
             openBarrier = { barrierOpened = true; true },
@@ -139,6 +143,7 @@ class GateCardCoordinatorTest {
         var barrierOpened = false
 
         val coordinator = GateCardCoordinator(
+            deviceReady = { true },
             cardService = CardService(reader = reader, keys = CardKeys()),
             feeProvider = { 50_000 },
             openBarrier = { barrierOpened = true; true },
@@ -159,6 +164,7 @@ class GateCardCoordinatorTest {
         var barrierOpened = false
 
         val coordinator = GateCardCoordinator(
+            deviceReady = { true },
             cardService = CardService(reader = reader, keys = CardKeys()),
             feeProvider = { 50_000 },
             openBarrier = { barrierOpened = true; true },
@@ -177,6 +183,7 @@ class GateCardCoordinatorTest {
     fun `tap sukses - saldo di kartu benar berkurang`() {
         val reader = FakeCardReader(initialBalance = 100_000)
         val coordinator = GateCardCoordinator(
+            deviceReady = { true },
             cardService = CardService(reader = reader, keys = CardKeys()),
             feeProvider = { 50_000 },
             openBarrier = { true },
@@ -199,6 +206,7 @@ class GateCardCoordinatorTest {
         val reader = FakeCardReader(initialBalance = 100_000)
 
         val coordinator = GateCardCoordinator(
+            deviceReady = { true },
             cardService = CardService(reader = reader, keys = CardKeys()),
             feeProvider = { 50_000 },
             openBarrier = { false },
@@ -227,6 +235,7 @@ class GateCardCoordinatorTest {
         val reader = FakeCardReader(initialBalance = 100_000)
 
         val coordinator = GateCardCoordinator(
+            deviceReady = { true },
             cardService = CardService(reader = reader, keys = CardKeys()),
             feeProvider = { 50_000 },
             openBarrier = { throw RuntimeException("motor tidak berputar") },
@@ -244,6 +253,7 @@ class GateCardCoordinatorTest {
         val reader = FakeCardReader(initialBalance = 100_000, failWriteWhen = { newBal -> newBal > 50_000 })
 
         val coordinator = GateCardCoordinator(
+            deviceReady = { true },
             cardService = CardService(reader = reader, keys = CardKeys()),
             feeProvider = { 50_000 },
             openBarrier = { false },
@@ -268,6 +278,7 @@ class GateCardCoordinatorTest {
         var barrierOpened = false
 
         val coordinator = GateCardCoordinator(
+            deviceReady = { true },
             cardService = CardService(reader = reader, keys = CardKeys()),
             feeProvider = { 50_000 },
             openBarrier = { barrierOpened = true; true },
@@ -287,6 +298,7 @@ class GateCardCoordinatorTest {
     fun `UID cocok - operasi boleh jalan`() {
         val reader = FakeCardReader(initialBalance = 100_000)
         val coordinator = GateCardCoordinator(
+            deviceReady = { true },
             cardService = CardService(reader = reader, keys = CardKeys()),
             feeProvider = { 50_000 },
             openBarrier = { true },
@@ -295,5 +307,77 @@ class GateCardCoordinatorTest {
         val outcome = coordinator.processTap(expectedUidHex = fakeUidHex())
 
         assertTrue(outcome.state is CardGateState.Deducted)
+    }
+
+    // ── ⭐⭐⭐ FAIL-CLOSED: kunci perangkat belum terverifikasi ─────────
+
+    /**
+     * ⭐⭐⭐ REGRESI KEAMANAN (2 Des 2026, Sesi B).
+     *
+     * Kalau kunci perangkat belum terverifikasi (parity device↔server belum
+     * terbukti), gerbang **HARUS menolak** tap — dan yang lebih penting:
+     * kartu **tidak boleh disentuh sama sekali** (tidak ada findCard, tidak
+     * ada baca blok, tidak ada tulis value block) dan palang **tidak boleh
+     * terbuka**.
+     *
+     * Alasannya: kalau kunci yang dipakai device ternyata berbeda dari
+     * kunci server, value block bisa ditulis dengan aturan yang salah ⇒
+     * saldo kartu rusak tanpa jejak.
+     */
+    @Test
+    fun `kunci perangkat belum terverifikasi - tap ditolak, kartu TIDAK disentuh`() {
+        val reader = FakeCardReader()
+        var barrierOpened = false
+
+        val coordinator = GateCardCoordinator(
+            deviceReady = { false },
+            cardService = CardService(reader = reader, keys = CardKeys()),
+            feeProvider = { 50_000 },
+            openBarrier = { barrierOpened = true; true },
+        )
+
+        val outcome = coordinator.processTap()
+
+        val error = outcome.state as CardGateState.Error
+        assertEquals("stage harus DEVICE_KEY", CardStage.DEVICE_KEY, error.stage)
+        assertEquals(
+            "kode harus DEVICE_KEY_NOT_READY",
+            TicketingCode.DEVICE_KEY_NOT_READY,
+            error.code,
+        )
+        assertTrue("pesan harus menyebut kunci", error.message.contains("Kunci perangkat"))
+
+        // ⭐ Yang paling penting: kartu TIDAK boleh disentuh.
+        assertTrue("⭐ reader tidak boleh dipanggil sama sekali", reader.calls.isEmpty())
+        assertFalse("⭐ palang TIDAK boleh dibuka", barrierOpened)
+        assertEquals("tidak ada saldo sebelum", null, outcome.balanceBefore)
+        assertEquals("tidak ada saldo sesudah", null, outcome.balanceAfter)
+        assertEquals("tidak ada UID", null, outcome.uidHex)
+    }
+
+    /**
+     * ⭐⭐⭐ Fail-closed berlaku **berkas** — bukan cuma saat kunci kosong.
+     *
+     * Setelah kunci terverifikasi, tap berikutnya boleh jalan normal
+     * (potong + palang). Ini memastikan penjaga tidak sekadar memblokir
+     * semua tap selamanya.
+     */
+    @Test
+    fun `kunci terverifikasi - tapnormal dan palang terbuka`() {
+        val reader = FakeCardReader(initialBalance = 100_000)
+        var barrierOpened = false
+
+        val coordinator = GateCardCoordinator(
+            deviceReady = { true },
+            cardService = CardService(reader = reader, keys = CardKeys()),
+            feeProvider = { 50_000 },
+            openBarrier = { barrierOpened = true; true },
+        )
+
+        val outcome = coordinator.processTap()
+
+        assertTrue("harus Deducted", outcome.state is CardGateState.Deducted)
+        assertTrue("palang harus terbuka", barrierOpened)
+        assertEquals("sisa saldo", 50_000, outcome.balanceAfter)
     }
 }

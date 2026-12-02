@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -27,8 +28,13 @@ import id.mdd.ticketing.shared.api.PrepaidApi
 import id.mdd.ticketing.shared.device.DeviceConfig
 import id.mdd.ticketing.shared.device.DeviceSetupScreen
 import id.mdd.ticketing.shared.device.DeviceSettings
+import id.mdd.ticketing.shared.gate.DeviceKeyCeremony
+import id.mdd.ticketing.shared.gate.DeviceKeyInstaller
+import id.mdd.ticketing.shared.gate.DeviceKeyReadiness
 import id.mdd.ticketing.shared.gate.GateApi
+import id.mdd.ticketing.shared.gate.KeyCeremonyClient
 import id.mdd.ticketing.shared.network.ApiClientFactory
+import id.mdd.ticketing.cardreadervendor.MddNativeEngine
 import kotlinx.coroutines.launch
 
 /**
@@ -73,9 +79,16 @@ class MainActivity : ComponentActivity() {
                         val vm: GateViewModel = viewModel(factory = factory)
 
                         val state by vm.state.collectAsState()
+                        val keyState by vm.keyState.collectAsState()
+
+                        // ⭐⭐⭐ Verifikasi kunci perangkat saat app dibuka —
+                        // statusnya tampil di UI, dan gerbang tetap
+                        // fail-closed kalau belum terverifikasi.
+                        LaunchedEffect(Unit) { vm.refreshKeyReadiness() }
 
                         GateScreen(
                             state = state,
+                            keyState = keyState,
                             onQrDetected = { vm.onTicketScanned(it) },
                             onExitDetected = { vm.onExitDetected() },
                             onReset = { vm.reset() },
@@ -127,14 +140,46 @@ private class GateViewModelFactory(
         // Biaya gate diambil dari `gate/sync` (`product_price`), di-cache
         // lokal supaya **offline tetap bisa memotong saldo** — palang
         // tidak boleh menunggu server.
+        // ⭐⭐⭐ SATU engine native dipakai bersama oleh coordinator kartu
+        // dan verifier parity — supaya tidak ada dua handle reader native
+        // yang berebut perangkat yang sama.
+        val engine = runCatching {
+            val ctx = requireNotNull(context) { "context aplikasi tidak tersedia" }
+            MddNativeEngine(ctx.applicationContext)
+        }.onFailure {
+            Log.e("GateFactory", "Gagal membuat engine native: ${it.message}")
+        }.getOrNull()
+
+        // ⭐⭐⭐ KEY CEREMONY + VERIFIKASI PARITY.
+        //
+        // `KeyCeremonyClient` → `DeviceKeyCeremony` → `DeviceKeyInstaller`
+        // → `DeviceKeyReadiness` (state yang dibaca UI & gerbang).
+        //
+        // Verifier parity = `MddNativeEngine.verifyRuntimeKeyParity()`:
+        // membandingkan kunci yang dibaca native (`getKeyJNI()`) dengan
+        // material yang dipegang server. Inilah **satu-satunya bukti** yang
+        // sah untuk kunci canonical yang binary.
+        val keyReadiness = engine?.let { eng ->
+            val ceremony = DeviceKeyCeremony(KeyCeremonyClient(api))
+            val installer = DeviceKeyInstaller(
+                ceremony = ceremony,
+                installer = { key -> eng.installRuntimeKey(key) },
+                parityVerifier = { key -> eng.verifyRuntimeKeyParity(key) },
+            )
+            DeviceKeyReadiness(installer)
+        }
+
         val coordinator = runCatching {
             val ctx = requireNotNull(context) { "context aplikasi tidak tersedia" }
-            val cardService = CardServiceFactory.createWithMdd(ctx)
+            val cardService = CardServiceFactory.createWithMdd(ctx, engine = engine!!)
 
             GateCardCoordinator(
                 cardService = cardService,
                 feeProvider = { GateFeeCache.fee },
                 openBarrier = { GateBarrierController.open(ctx) },
+                // ⭐⭐⭐ FAIL-CLOSED: palang hanya boleh terbuka kalau kunci
+                // perangkat terverifikasi (parity device = server).
+                deviceReady = { keyReadiness?.isVerified == true },
             )
         }.onFailure {
             Log.e(
@@ -148,6 +193,8 @@ private class GateViewModelFactory(
             terminal = settings.tid,
             cardCoordinator = coordinator,
             deductSync = deductSync,
+            keyReadiness = keyReadiness,
+            deviceSettingsProvider = { settings },
         ) as T
     }
 }

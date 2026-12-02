@@ -80,7 +80,7 @@ class LoketTopUpOrderingTest {
     @Test
     fun `top up - penulisan kartu SELALU terjadi sebelum server disentuh`() {
         val reader = RecordingReader(initialBalance = 10_000)
-        val coordinator = LoketCardCoordinator(service(reader))
+        val coordinator = LoketCardCoordinator(service(reader), deviceReady = { true })
 
         // Sesi simulasi: kartu ditulis dulu...
         coordinator.writeTopUpToCard(amount = 25_000)
@@ -99,7 +99,7 @@ class LoketTopUpOrderingTest {
     @Test
     fun `top up - penulisan kartu benar-benar mengubah saldo kartu`() {
         val reader = RecordingReader(initialBalance = 10_000)
-        val coordinator = LoketCardCoordinator(service(reader))
+        val coordinator = LoketCardCoordinator(service(reader), deviceReady = { true })
 
         val outcome = coordinator.writeTopUpToCard(amount = 25_000)
 
@@ -110,7 +110,7 @@ class LoketTopUpOrderingTest {
     @Test
     fun `top up gagal - saldo kartu TIDAK berubah sehingga server tidak boleh dikreditkan`() {
         val reader = RecordingReader(initialBalance = 10_000, failWrite = true)
-        val coordinator = LoketCardCoordinator(service(reader))
+        val coordinator = LoketCardCoordinator(service(reader), deviceReady = { true })
 
         var thrown = false
         try {
@@ -130,7 +130,7 @@ class LoketTopUpOrderingTest {
     @Test
     fun `top up - UID yang tidak cocok ditolak SEBELUM menulis apa pun ke kartu`() {
         val reader = RecordingReader(initialBalance = 10_000)
-        val coordinator = LoketCardCoordinator(service(reader))
+        val coordinator = LoketCardCoordinator(service(reader), deviceReady = { true })
 
         var thrown = false
         try {
@@ -155,7 +155,7 @@ class LoketTopUpOrderingTest {
     @Test
     fun `inquiry tidak pernah mengubah saldo kartu`() {
         val reader = RecordingReader(initialBalance = 10_000)
-        val coordinator = LoketCardCoordinator(service(reader))
+        val coordinator = LoketCardCoordinator(service(reader), deviceReady = { true })
 
         // Fase 1 = inquiry → di domain ini tidak ada operasi kartu sama sekali.
         val state = LoketFlow.onTopupInquiry(
@@ -203,7 +203,7 @@ class LoketTopUpOrderingTest {
     @Test
     fun `refund menulis balik ke kartu bukan ke server`() {
         val reader = RecordingReader(initialBalance = 35_000)
-        val coordinator = LoketCardCoordinator(service(reader))
+        val coordinator = LoketCardCoordinator(service(reader), deviceReady = { true })
 
         val outcome = coordinator.refundToCard(amount = 25_000)
 

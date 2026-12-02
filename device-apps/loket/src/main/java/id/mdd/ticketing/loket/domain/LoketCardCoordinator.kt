@@ -2,6 +2,7 @@ package id.mdd.ticketing.loket.domain
 
 import id.mdd.ticketing.bridge.card.CardService
 import id.mdd.ticketing.shared.card.CardActivator
+import id.mdd.ticketing.shared.api.TicketingCode
 import id.mdd.ticketing.shared.card.CardException
 
 /**
@@ -38,6 +39,21 @@ class LoketCardCoordinator(
      * koordinator ini tanpa aktivator.
      */
     private val activator: CardActivator? = null,
+    /**
+     * ⭐⭐⭐ **FAIL-CLOSED** — apakah kunci perangkat sudah terverifikasi?
+     *
+     * ⭐ **Default = `{ false }` (menolak)** — kalau ada pemanggil baru
+     * yang lupa meng-wire penjaga ini, loket akan **menolak** menulis kartu
+     * (aman), bukan menimpa value block dengan kunci yang belum terbukti.
+     *
+     * Implementasi produksi: `DeviceKeyReadiness.isVerified` — true hanya
+     * kalau parity device↔server terbukti (lihat `DeviceKeyReadiness`).
+     *
+     * ⚠️ **Pengecualian yang disengaja:** jalur **refund**
+     * (`refundToCard` / `restoreAfterFailedDeduct`) **TIDAK** diblokir —
+     * uang pelanggan tidak boleh tertahan karena penjaga ini gagal.
+     */
+    private val deviceReady: () -> Boolean = { false },
 ) {
 
     /** Hasil top-up kartu di loket. */
@@ -68,6 +84,14 @@ class LoketCardCoordinator(
         expectedUidHex: String? = null,
     ): TopUpOutcome {
         require(amount > 0) { "Nominal top-up harus lebih dari 0, dapat $amount" }
+
+        // ⭐⭐⭐ FAIL-CLOSED — kunci perangkat harus terverifikasi dulu.
+        if (!deviceReady()) {
+            throw CardException(
+                TicketingCode.DEVICE_KEY_NOT_READY,
+                "Kunci perangkat belum terverifikasi — top-up kartu ditolak.",
+            )
+        }
 
         val read = cardService.topUp(
             amount = amount,
@@ -142,6 +166,16 @@ class LoketCardCoordinator(
         timeoutMs: Int = 5000,
         cardNumber: String? = null,
     ): RegistrationOutcome? {
+        // ⭐⭐⭐ FAIL-CLOSED — aktivasi kartu memakai hierarki kunci vendor,
+        // jadi tanpa parity device↔server yang terbukti, kartu tidak boleh
+        // diaktifkan (activate = binding kartu ke produk, sulit dibatalkan).
+        if (!deviceReady()) {
+            throw CardException(
+                TicketingCode.DEVICE_KEY_NOT_READY,
+                "Kunci perangkat belum terverifikasi — registrasi kartu ditolak.",
+            )
+        }
+
         // 1) Baca UID dari kartu (MAC tervalidasi oleh MifareCardSession).
         val read = cardService.read(timeoutMs = timeoutMs)
 

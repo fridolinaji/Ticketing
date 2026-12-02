@@ -12,6 +12,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -23,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.mdd.ticketing.gate.domain.GateFlow
 import id.mdd.ticketing.gate.domain.GateState
+import id.mdd.ticketing.shared.gate.KeyReadinessState
+import id.mdd.ticketing.shared.gate.KeyReadinessStatus
 
 /**
  * ⭐ Layar gerbang.
@@ -38,8 +41,18 @@ fun GateScreen(
     onReset: () -> Unit,
     /** ⭐⭐⭐ Trigger tap kartu di gerbang (baca → potong saldo → palang). */
     onCardTapped: () -> Unit = {},
+    /**
+     * ⭐⭐⭐ Status kesiapan kunci perangkat.
+     *
+     * Kalau belum terverifikasi ⇒ gerbang **menolak tap** (fail-closed)
+     * dan operator perlu tahu alasannya.
+     */
+    keyState: KeyReadinessState? = null,
 ) {
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFF10151C))) {
+        // ⭐⭐⭐ Pita status kunci perangkat (di atas segalanya).
+        KeyStatusBanner(keyState)
+
         when (state) {
             is GateState.Idle -> {
                 QrScannerView(
@@ -150,6 +163,47 @@ fun GateScreen(
                 detail = "Kode ${state.code}\n${state.message}",
                 primaryAction = "Coba Lagi" to onReset,
             )
+        }
+    }
+}
+
+/**
+ * ⭐⭐⭐ Pita status kunci perangkat.
+ *
+ * - [KeyReadinessStatus.VERIFIED] → pita hijau tipis "Kunci OK".
+ * - Selain itu → pita merah + alasannya, supaya operator tahu gerbang
+ *   sedang menolak tap dan apa yang harus diperbaiki.
+ */
+@Composable
+private fun KeyStatusBanner(keyState: KeyReadinessState?) {
+    if (keyState == null) return
+
+    val verified = keyState.status == KeyReadinessStatus.VERIFIED
+
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(12.dp),
+        color = if (verified) Color(0xFF1B5E20) else Color(0xFFB71C1C),
+        shape = MaterialTheme.shapes.medium,
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Text(
+                if (verified) "Kunci perangkat: OK" else "Kunci perangkat: BELUM SIAP",
+                color = Color.White,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            if (!verified) {
+                Text(
+                    keyState.message,
+                    color = Color.White,
+                    fontSize = 14.sp,
+                )
+                Text(
+                    "Gerbang menolak tap sampai kunci terverifikasi.",
+                    color = Color(0xFFFFCDD2),
+                    fontSize = 13.sp,
+                )
+            }
         }
     }
 }

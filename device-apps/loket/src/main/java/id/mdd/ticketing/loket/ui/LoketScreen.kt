@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.mdd.ticketing.loket.domain.LoketFlow
 import id.mdd.ticketing.loket.domain.LoketState
+import id.mdd.ticketing.shared.gate.KeyReadinessState
+import id.mdd.ticketing.shared.gate.KeyReadinessStatus
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -57,6 +60,13 @@ fun LoketScreen(
     onDeduct: (Int) -> Unit,
     onRefund: (Int) -> Unit,
     onReset: () -> Unit,
+    /**
+     * ⭐⭐⭐ Status kesiapan kunci perangkat.
+     *
+     * Kalau belum terverifikasi ⇒ loket **menahan** top-up & registrasi
+     * kartu (fail-closed) dan operator perlu tahu alasannya.
+     */
+    keyState: KeyReadinessState? = null,
 ) {
     var mode by remember { mutableStateOf(LoketMode.TOPUP) }
     var amountText by remember { mutableStateOf("") }
@@ -68,6 +78,9 @@ fun LoketScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("LOKET — KASIR", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+
+        // ⭐⭐⭐ Pita status kunci perangkat.
+        KeyStatusBanner(keyState)
 
         // ── kartu ───────────────────────────────────────────────────
         Card(modifier = Modifier.fillMaxWidth()) {
@@ -273,6 +286,43 @@ fun LoketScreen(
                 enabled = LoketFlow.isCardUsable(state),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Proses ${rupiah.format(amountText.toIntOrNull() ?: 0)}", fontSize = 17.sp) }
+        }
+    }
+}
+
+/**
+ * ⭐⭐⭐ Pita status kunci perangkat (loket).
+ *
+ * - [KeyReadinessStatus.VERIFIED] → pita hijau tipis "Kunci OK".
+ * - Selain itu → pita merah + alasannya; top-up & registrasi ditahan.
+ */
+@Composable
+private fun KeyStatusBanner(keyState: KeyReadinessState?) {
+    if (keyState == null) return
+
+    val verified = keyState.status == KeyReadinessStatus.VERIFIED
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = if (verified) Color(0xFF1B5E20) else Color(0xFFB71C1C),
+        ),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+            Text(
+                if (verified) "Kunci perangkat: OK" else "Kunci perangkat: BELUM SIAP",
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            if (!verified) {
+                Text(keyState.message, color = Color.White, fontSize = 13.sp)
+                Text(
+                    "Top-up & registrasi kartu ditahan sampai kunci terverifikasi.",
+                    color = Color(0xFFFFCDD2),
+                    fontSize = 12.sp,
+                )
+            }
         }
     }
 }

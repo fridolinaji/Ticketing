@@ -44,6 +44,19 @@ object TicketingCode {
     const val ERROR_BROKEN_CARD = 20489
     const val ERROR_MIFARE_SUSPECT_EXP_DATE = 20489
 
+    /**
+     * ⭐⭐⭐ Kunci perangkat belum terverifikasi (fail-closed).
+     *
+     * Kesalahan **lokal** — tidak pernah dikirim ke server. Dipakai
+     * gerbang/loket untuk menolak operasi saat parity device↔server
+     * belum terbukti.
+     *
+     * ⭐ Sengaja ditaruh di sini (bukan di `CardReader.kt`) supaya berkas
+     * logika kartu yang **terverifikasi** (di-pin checksum oleh
+     * `SharedCodeIntegrityTest`) tidak ikut berubah.
+     */
+    const val DEVICE_KEY_NOT_READY = 20490
+
     private val MESSAGES: Map<Int, String> = mapOf(
         NO_ERROR to "OK",
         ERROR_INVALID_CARD to "Invalid card",

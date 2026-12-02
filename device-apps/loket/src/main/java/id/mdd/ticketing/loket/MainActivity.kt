@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -28,6 +29,11 @@ import id.mdd.ticketing.shared.device.DeviceConfig
 import id.mdd.ticketing.shared.device.DeviceSettings
 import id.mdd.ticketing.shared.device.DeviceSetupScreen
 import id.mdd.ticketing.shared.network.ApiClientFactory
+import id.mdd.ticketing.shared.gate.DeviceKeyCeremony
+import id.mdd.ticketing.shared.gate.DeviceKeyInstaller
+import id.mdd.ticketing.shared.gate.DeviceKeyReadiness
+import id.mdd.ticketing.shared.gate.GateApi
+import id.mdd.ticketing.shared.gate.KeyCeremonyClient
 import kotlinx.coroutines.launch
 
 /**
@@ -103,6 +109,10 @@ class MainActivity : ComponentActivity() {
                         }
                         val vm: LoketViewModel = viewModel(factory = factory)
                         val state by vm.state.collectAsState()
+                        val keyState by vm.keyState.collectAsState()
+
+                        // ⭐⭐⭐ Verifikasi kunci perangkat saat app dibuka.
+                        LaunchedEffect(Unit) { vm.refreshKeyReadiness() }
 
                         // ⭐⭐⭐ Nomor kartu HARUS observable (StateFlow).
                         // Kalau `vm.cardNumber` cuma `var` biasa, Compose
@@ -120,6 +130,7 @@ class MainActivity : ComponentActivity() {
                             state = state,
                             cardNumber = cardNumber,
                             amounts = amounts,
+                            keyState = keyState,
                             onCardChanged = { vm.onCardTyped(it) },
                             onModeChanged = { },
                             onTopup = { amount -> vm.startTopup(amount, reffNo = "") },
@@ -179,12 +190,43 @@ private class LoketViewModelFactory(
         //   null, penulisan dilewati... ⚠️ itu berarti bug. Karena itu
         //   di sini kita **menolak keras**: tanpa coordinator, top-up
         //   tidak boleh diklaim berhasil.
+        // ⭐⭐⭐ SATU engine native dipakai bersama oleh coordinator kartu
+        // dan verifier parity — supaya tidak ada dua handle reader native
+        // yang berebut perangkat yang sama.
+        val engine = runCatching {
+            val ctx = requireNotNull(context) { "context aplikasi tidak tersedia" }
+            MddNativeEngine(ctx.applicationContext)
+        }.onFailure {
+            Log.e("LoketFactory", "Gagal membuat engine native: ${it.message}")
+        }.getOrNull()
+
+        // ⭐⭐⭐ KEY CEREMONY + VERIFIKASI PARITY.
+        //
+        // ⭐ Endpoint key ceremony yang dipakai: `dolan/v1/key-ceremony`
+        // (flat) — BUKAN `api/v1/key-ceremony` (prepaid) yang payload-nya
+        // bersarang `keyCeremonyData` dan tidak cocok dengan DTO
+        // `KeyCeremonyData`. Middleware `device.auth` resolves kredensial
+        // per token/SN (bukan per role), jadi loket boleh memakainya ✅.
+        val keyReadiness = engine?.let { eng ->
+            val gateApi = retrofit.create(GateApi::class.java)
+            val ceremony = DeviceKeyCeremony(KeyCeremonyClient(gateApi))
+            val installer = DeviceKeyInstaller(
+                ceremony = ceremony,
+                installer = { key -> eng.installRuntimeKey(key) },
+                parityVerifier = { key -> eng.verifyRuntimeKeyParity(key) },
+            )
+            DeviceKeyReadiness(installer)
+        }
+
         val coordinator = runCatching {
             val ctx = requireNotNull(context) { "context aplikasi tidak tersedia" }
-            val cardService = CardServiceFactory.createWithMdd(ctx)
+            val cardService = CardServiceFactory.createWithMdd(ctx, engine = engine!!)
             LoketCardCoordinator(
                 cardService = cardService,
-                activator = MddCardReader(MddNativeEngine(ctx)),
+                activator = MddCardReader(engine),
+                // ⭐⭐⭐ FAIL-CLOSED: tanpa parity device↔server yang
+                // terbukti, loket tidak boleh menulis/aktivasi kartu.
+                deviceReady = { keyReadiness?.isVerified == true },
             )
         }.onFailure {
             Log.e(
@@ -198,6 +240,8 @@ private class LoketViewModelFactory(
             mid = settings.mid,
             tid = settings.tid,
             coordinator = coordinator,
+            keyReadiness = keyReadiness,
+            deviceSettingsProvider = { settings },
         ) as T
     }
 }

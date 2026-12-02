@@ -15,6 +15,10 @@ import id.mdd.ticketing.shared.api.TopupConfirmRequest
 import id.mdd.ticketing.shared.api.TopupInquiryRequest
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import id.mdd.ticketing.shared.card.CardException
+import id.mdd.ticketing.shared.device.DeviceSettings
+import id.mdd.ticketing.shared.gate.DeviceKeyReadiness
+import id.mdd.ticketing.shared.gate.KeyReadinessState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,10 +42,45 @@ class LoketViewModel(
      * produksi — kartu harus ditulis lebih dulu).
      */
     private val coordinator: LoketCardCoordinator? = null,
+    /**
+     * ⭐⭐⭐ PENAGA KUNCI PERANGKAT — fail-closed.
+     *
+     * Nullable supaya unit test & mode server-only tetap jalan.
+     * Kalau `null` ⇒ **penulisan kartu ditolak** (fail-closed).
+     */
+    private val keyReadiness: DeviceKeyReadiness? = null,
+    /** Sumber konfigurasi device (shared key, token, SN) untuk key ceremony. */
+    private val deviceSettingsProvider: () -> DeviceSettings? = { null },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<LoketState>(LoketState.Idle)
     val state: StateFlow<LoketState> = _state.asStateFlow()
+
+    /**
+     * ⭐⭐⭐ Status kesiapan kunci perangkat — ditampilkan di UI.
+     */
+    val keyState: StateFlow<KeyReadinessState> =
+        keyReadiness?.state ?: MutableStateFlow(KeyReadinessState())
+
+    /**
+     * ⭐⭐⭐ Periksa & (kalau perlu) perbarui kesiapan kunci.
+     *
+     * Sudah terverifikasi ⇒ **tidak ada panggilan jaringan** (aman offline).
+     */
+    suspend fun ensureKeyReady(): Boolean {
+        val readiness = keyReadiness ?: return false
+        if (readiness.isVerified) return true
+
+        val settings = deviceSettingsProvider() ?: return false
+        return readiness.verify(settings).isVerified
+    }
+
+    /** ⭐⭐⭐ Verifikasi kunci saat aplikasi dibuka (status awal untuk UI). */
+    fun refreshKeyReadiness() {
+        viewModelScope.launch {
+            ensureKeyReady()
+        }
+    }
 
     /** ⭐ Job validasi kartu (dibatalkan tiap ketikan baru → debounce). */
     private var validateJob: Job? = null
@@ -233,6 +272,19 @@ class LoketViewModel(
         if (!LoketFlow.canConfirmTopup(current)) return
 
         viewModelScope.launch {
+            // ── ⭐⭐⭐ FAIL-CLOSED: kunci perangkat harus terverifikasi ──
+            //
+            // Dicek SEBELUM kartu disentuh & sebelum server disentuh.
+            if (!ensureKeyReady()) {
+                _state.value = LoketFlow.onError(
+                    Operation.TOPUP_CONFIRM,
+                    code = TicketingCode.DEVICE_KEY_NOT_READY,
+                    message = keyReadiness?.state?.value?.message
+                        ?: "Kunci perangkat belum terverifikasi — top-up dibatalkan.",
+                )
+                return@launch
+            }
+
             // ── Langkah 1: TULIS KARTU (dulu) ────────────────────────────
             //
             // ⛔ Tanpa coordinator ⇒ TIDAK BOLEH menyentuh server.

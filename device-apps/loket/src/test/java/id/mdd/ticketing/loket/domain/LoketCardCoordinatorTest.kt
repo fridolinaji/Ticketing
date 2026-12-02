@@ -2,6 +2,8 @@ package id.mdd.ticketing.loket.domain
 
 import id.mdd.ticketing.bridge.card.CardService
 import id.mdd.ticketing.shared.card.CardActivator
+import id.mdd.ticketing.shared.api.TicketingCode
+import id.mdd.ticketing.shared.card.CardException
 import id.mdd.ticketing.shared.card.CardHandle
 import id.mdd.ticketing.shared.card.CardKeys
 import id.mdd.ticketing.shared.card.CardReader
@@ -76,7 +78,7 @@ class LoketCardCoordinatorTest {
     @Test
     fun `top up - saldo kartu bertambah dan ada penulisan`() {
         val reader = FakeCardReader(initialBalance = 20_000)
-        val coordinator = LoketCardCoordinator(service(reader))
+        val coordinator = LoketCardCoordinator(service(reader), deviceReady = { true })
 
         val outcome = coordinator.writeTopUpToCard(amount = 50_000)
 
@@ -91,7 +93,7 @@ class LoketCardCoordinatorTest {
     @Test
     fun `top up - nominal harus positif`() {
         val reader = FakeCardReader(initialBalance = 20_000)
-        val coordinator = LoketCardCoordinator(service(reader))
+        val coordinator = LoketCardCoordinator(service(reader), deviceReady = { true })
 
         var thrown = false
         try {
@@ -105,7 +107,7 @@ class LoketCardCoordinatorTest {
     @Test
     fun `top up - UID tidak cocok ditolak sebelum menulis`() {
         val reader = FakeCardReader(initialBalance = 20_000)
-        val coordinator = LoketCardCoordinator(service(reader))
+        val coordinator = LoketCardCoordinator(service(reader), deviceReady = { true })
 
         var thrown = false
         try {
@@ -124,7 +126,7 @@ class LoketCardCoordinatorTest {
     @Test
     fun `top up - tulis ditolak kartu, saldo tidak berubah`() {
         val reader = FakeCardReader(initialBalance = 20_000, failWrite = true)
-        val coordinator = LoketCardCoordinator(service(reader))
+        val coordinator = LoketCardCoordinator(service(reader), deviceReady = { true })
 
         var thrown = false
         try {
@@ -141,7 +143,7 @@ class LoketCardCoordinatorTest {
     @Test
     fun `refund - saldo kembali ke kartu`() {
         val reader = FakeCardReader(initialBalance = 50_000)
-        val coordinator = LoketCardCoordinator(service(reader))
+        val coordinator = LoketCardCoordinator(service(reader), deviceReady = { true })
 
         val outcome = coordinator.refundToCard(amount = 50_000)
 
@@ -152,7 +154,7 @@ class LoketCardCoordinatorTest {
     @Test
     fun `restore setelah deduct gagal - menulis ke kartu, bukan ke server`() {
         val reader = FakeCardReader(initialBalance = 50_000)
-        val coordinator = LoketCardCoordinator(service(reader))
+        val coordinator = LoketCardCoordinator(service(reader), deviceReady = { true })
 
         val outcome = coordinator.restoreAfterFailedDeduct(amount = 50_000)
 
@@ -169,7 +171,7 @@ class LoketCardCoordinatorTest {
     @Test
     fun `baca kartu - kembalikan saldo dan UID`() {
         val reader = FakeCardReader(initialBalance = 33_000)
-        val coordinator = LoketCardCoordinator(service(reader))
+        val coordinator = LoketCardCoordinator(service(reader), deviceReady = { true })
 
         val read = coordinator.readCard()
 
@@ -202,6 +204,7 @@ class LoketCardCoordinatorTest {
         val activator = FakeActivator(succeed = true)
 
         val coordinator = LoketCardCoordinator(
+            deviceReady = { true },
             cardService = service(reader),
             activator = activator,
         )
@@ -220,6 +223,7 @@ class LoketCardCoordinatorTest {
         val activator = FakeActivator(succeed = false)
 
         val coordinator = LoketCardCoordinator(
+            deviceReady = { true },
             cardService = service(reader),
             activator = activator,
         )
@@ -234,7 +238,7 @@ class LoketCardCoordinatorTest {
     fun `registrasi tanpa aktivator menghasilkan null, tidak diam-diam sukses`() {
         val reader = FakeCardReader(initialBalance = 0)
 
-        val coordinator = LoketCardCoordinator(cardService = service(reader))
+        val coordinator = LoketCardCoordinator(cardService = service(reader), deviceReady = { true })
 
         assertTrue(coordinator.registerCard() == null)
     }
@@ -245,6 +249,7 @@ class LoketCardCoordinatorTest {
         val activator = FakeActivator(succeed = true)
 
         val coordinator = LoketCardCoordinator(
+            deviceReady = { true },
             cardService = service(reader),
             activator = activator,
         )
@@ -257,5 +262,77 @@ class LoketCardCoordinatorTest {
         }
         assertTrue("kartu tidak terbaca harus lempar exception", thrown)
         assertEquals("aktivasi TIDAK boleh dipanggil", 0, activator.called)
+    }
+
+    // ── ⭐⭐⭐ FAIL-CLOSED: kunci perangkat belum terverifikasi ─────────
+
+    /**
+     * ⭐⭐⭐ REGRESI KEAMANAN (2 Des 2026, Sesi B).
+     *
+     * Tanpa parity device↔server yang terbukti, loket **tidak boleh**
+     * menulis value block kartu — kartu yang ditulis dengan kunci yang
+     * belum terbukti benar bisa menghasilkan saldo yang rusak diam-diam.
+     */
+    @Test
+    fun `top up ditolak kalau kunci perangkat belum terverifikasi`() {
+        val reader = FakeCardReader(initialBalance = 20_000)
+        val coordinator = LoketCardCoordinator(service(reader), deviceReady = { false })
+
+        val error = runCatching { coordinator.writeTopUpToCard(amount = 50_000) }
+            .exceptionOrNull()
+
+        assertTrue("harus lempar CardException", error is CardException)
+        assertEquals(
+            "kode harus DEVICE_KEY_NOT_READY",
+            TicketingCode.DEVICE_KEY_NOT_READY,
+            (error as CardException).ticketingCode,
+        )
+        assertTrue("reader tidak boleh disentuh", reader.calls.isEmpty())
+        assertEquals("saldo kartu tidak boleh berubah", 20_000, reader.stored.balance)
+    }
+
+    /**
+     * ⭐⭐⭐ Registrasi (aktivasi kartu) juga ditahan.
+     *
+     * Aktivasi = binding kartu ke produk — sulit dibatalkan, jadi lebih
+     * baik ditolak daripada dilakukan dengan kunci yang belum terbukti.
+     */
+    @Test
+    fun `registrasi ditolak kalau kunci perangkat belum terverifikasi`() {
+        val reader = FakeCardReader()
+        val activator = FakeActivator(succeed = true)
+        val coordinator = LoketCardCoordinator(
+            cardService = service(reader),
+            activator = activator,
+            deviceReady = { false },
+        )
+
+        val error = runCatching { coordinator.registerCard(cardNumber = "CARD-001") }
+            .exceptionOrNull()
+
+        assertTrue("harus lempar CardException", error is CardException)
+        assertEquals(
+            "kode harus DEVICE_KEY_NOT_READY",
+            TicketingCode.DEVICE_KEY_NOT_READY,
+            (error as CardException).ticketingCode,
+        )
+        assertEquals("activator TIDAK boleh dipanggil", 0, activator.called)
+        assertTrue("reader tidak boleh disentuh", reader.calls.isEmpty())
+    }
+
+    /**
+     * ⭐⭐⭐ Pengecualian yang disengaja: **refund tidak diblokir**.
+     *
+     * Uang pelanggan tidak boleh tertahan hanya karena penjaga kunci gagal
+     * ⇒ jalur refund tetap boleh menulis ke kartu.
+     */
+    @Test
+    fun `refund TIDAK diblokir walau kunci belum terverifikasi`() {
+        val reader = FakeCardReader(initialBalance = 20_000)
+        val coordinator = LoketCardCoordinator(service(reader), deviceReady = { false })
+
+        val outcome = coordinator.refundToCard(amount = 50_000)
+
+        assertEquals("saldo kartu bertambah", 70_000, outcome.balance)
     }
 }

@@ -92,6 +92,14 @@ enum class CardStage {
 
     /** Mengembalikan saldo ke kartu (rollback). */
     ROLLBACK,
+
+    /**
+     * ⭐⭐⭐ Gerbang **ditolak** karena kunci perangkat belum terverifikasi.
+     *
+     * Tahap ini ada **sebelum** kartu disentuh sama sekali — tidak ada
+     * baca saldo, tidak ada potong saldo, tidak ada palang.
+     */
+    DEVICE_KEY,
 }
 
 /**

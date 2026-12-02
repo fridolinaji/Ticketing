@@ -252,7 +252,7 @@ class DeviceKeyInstallerTest {
     //   regresi off-by-2 keyring backend 
 
     @Test
-    fun `regresi off-by-2 keyring korup - engine tidak dipanggil`() = runTest {
+    fun `payload dengan kunci bergeser off-by-2 - engine tidak dipanggil`() = runTest {
         //  BUG NYATA (terverifikasi 2 Des 2026):
         // keyring backend = b"\xe3\xa3" + canonical[0:22] (2 byte_non-ASCII di depan).
         // Key itu tidak ASCII-safe  TIDAK BOLEH dipasang lewat setRandom.
