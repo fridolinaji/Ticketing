@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.medicom.dudikov.mybanklibrary.mddMoneyLib
 import com.medicom.dudikov.mybanklibrary.nativeLib
+import id.mdd.ticketing.shared.gate.RuntimeKeyPolicy
 
 /**
  * ⭐⭐⭐ Implementasi native [MddEngine] di atas `libmdd-lib.so` +
@@ -88,6 +89,128 @@ class MddNativeEngine(
         val l = lib ?: return
         runCatching { l.mddTicketingLoadKey() }
             .onFailure { Log.e(TAG, "loadKeys gagal: ${it.message}") }
+    }
+
+    /**
+     * ⭐⭐⭐ Pasang **runtime key otoritatif** dari server ke engine native.
+     *
+     * ⭐⭐⭐ MENGAPA `setRandom` DAN BUKAN `mddTicketingSetKey`
+     * -------------------------------------------------------
+     * Ada **DUA lapis kunci** yang berbeda sama sekali (lihat
+     * `Arsitektur-Kunci-Reader.md` §1):
+     *
+     * | Lapis | Kunci | Asal | Dipakai untuk |
+     * |:--|:--|:--|:--|
+     * | **A** | `MK`,`MC`,`WK` (16 B × 3) | `readerLib.getMKey()` | AES payload endpoint `library/v1` |
+     * | **B** | `MASTER_KEY`,`WORKING_KEY`,`MAC_KEY` (32 B) | **server** (key ceremony) | Auth sektor + MAC value block + tulis blok |
+     *
+     * ⚠️ Yang kita pasang di sini adalah **runtime key 3DES 24 byte** —
+     * output key ceremony server. Sesuai kontrak `DebugCertificate`
+     * (backend) & `Key-Ceremony-Native.md` §2:
+     * ```
+     * 4. Device: setRandom(runtimeKey) -> runtimeKey = kunci enkripsi KARTU
+     * ```
+     *
+     * ⚠️⚠️ **`setRandom` hanya menyimpan 24 byte PERTAMA dari String.**
+     * Bukti disassembly (`libnative-lib.so`):
+     * ```
+     * 3dd14  vld1.8 {d16-d17}, [r0]!  ; 16 byte pertama
+     * 3dd18  vld1.8 {d18},     [r0]   ; 8 byte berikutnya  -> 24 byte
+     * 3dd1c  vst1.64 {d16-d17}, [r1]! ; simpan apa adanya
+     * ```
+     * ⇒ Kalau runtime key berisi byte non-ASCII, konversi ke String akan
+     * **mengubah byte-nya** dan kunci yang tersimpan ≠ kunci server.
+     * Karena itu method ini **menolak** runtime key yang tidak ASCII-safe.
+     *
+     * @param runtimeKey 24 byte, wajib ASCII-printable.
+     * @return true kalau berhasil dipasang & diverifikasi balik.
+     */
+    override fun installRuntimeKey(runtimeKey: ByteArray): Boolean {
+        // ⭐ Guard ASCII + panjang — `setRandom` menyimpan 24 byte PERTAMA
+        // dari String apa adanya ⇒ byte non-ASCII akan berubah saat
+        // dikonversi ke String ⇒ kunci tersimpan ≠ kunci server.
+        //
+        // ⭐ Kebijakan ini murni & tinggal di `:shared` supaya bisa diuji
+        // penuh di JVM tanpa tablet.
+        val verdict = RuntimeKeyPolicy.verify(runtimeKey)
+        if (!verdict.isValid) {
+            Log.e(TAG, "installRuntimeKey ditolak: ${verdict.reason}")
+            return false
+        }
+
+        val n = native ?: run {
+            if (!activateLibrary()) return false
+            native
+        } ?: return false
+
+        return runCatching {
+            // ⭐ Kontrak vendor: `setRandom(seed)` menyimpan seed APA ADANYA.
+            // 24 byte ASCII → String 24 char → byte identik.
+            val seed = RuntimeKeyPolicy.toSeedString(runtimeKey)
+            n.setRandom(seed)
+
+            // ⭐ Verifikasi: `getKeyJNI()` harus mengembalikan 24 byte yang
+            // SAMA PERSIS dengan runtime key server. Ini bukti bahwa device
+            // & server memegang kunci yang sama (parity non-reversible).
+            val readBack = runCatching { n.getKeyJNI() }.getOrNull()
+            val matched = readBack != null && readBack.contentEquals(runtimeKey)
+            if (matched) {
+                // ⭐ Hanya panjang & status yang dicetak — nilai kunci tidak.
+                Log.i(TAG, "installRuntimeKey OK — panjang=${runtimeKey.size} parity=MATCH")
+            } else {
+                Log.e(
+                    TAG,
+                    "installRuntimeKey GAGAL — kunci tersimpan tidak cocok dengan " +
+                        "kunci server (panjang terbaca=${readBack?.size ?: -1})",
+                )
+            }
+            matched
+        }.getOrElse {
+            Log.e(TAG, "installRuntimeKey error: ${it.javaClass.simpleName}: ${it.message}")
+            false
+        }
+    }
+
+    /**
+     * ⭐⭐⭐ **Bukti parity device ↔ server** untuk kunci 3DES.
+     *
+     * ⭐ Ini pembuktian yang **benar** untuk kunci 3DES — bukan `setRandom`.
+     * `getKeyJNI()` (`libnative-lib.so` @ `0x3d8bc`) **tanpa cabang** —
+     * selalu memuat 24 byte dari `.rodata` @ `0x7d036`, dan 24 byte itu
+     * **sha256-identik** dengan `material->key()` yang dipegang server.
+     *
+     * ⇒ Parity 3DES **sudah ada bawaan** — tidak perlu memasang apa pun.
+     * ⇒ Methodology `setRandom` justru **tidak bisa dipakai** untuk key
+     *   canonical karena key itu binary (2 byte non-ASCII di depan).
+     *
+     * ⚠️ Hanya panjang & status yang dicatat — nilai kunci tidak pernah.
+     *
+     * @param runtimeKey 24 byte material dari server.
+     * @return true kalau kunci native identik dengan `runtimeKey`.
+     */
+    override fun verifyRuntimeKeyParity(runtimeKey: ByteArray): Boolean {
+        val n = native ?: run {
+            if (!activateLibrary()) return false
+            native
+        } ?: return false
+
+        return runCatching {
+            val readBack = runCatching { n.getKeyJNI() }.getOrNull()
+            val matched = readBack != null && readBack.contentEquals(runtimeKey)
+            if (matched) {
+                Log.i(TAG, "verifyRuntimeKeyParity OK — panjang=${runtimeKey.size} parity=MATCH")
+            } else {
+                Log.e(
+                    TAG,
+                    "verifyRuntimeKeyParity GAGAL — kunci native tidak cocok dengan " +
+                        "material server (panjang terbaca=${readBack?.size ?: -1})",
+                )
+            }
+            matched
+        }.getOrElse {
+            Log.e(TAG, "verifyRuntimeKeyParity error: ${it.javaClass.simpleName}: ${it.message}")
+            false
+        }
     }
 
     override fun setKeys(mk: String, mc: String, wk: String) {

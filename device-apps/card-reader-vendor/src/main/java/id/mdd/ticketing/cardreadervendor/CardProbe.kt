@@ -95,6 +95,29 @@ object CardProbe {
                 Log.i(TAG, "derivedKey tersedia — fingerprint = ${fingerprintText(deriveKeyHex(mKey))}")
             }
 
+            // ⭐⭐⭐ PROBE PARITY KUNCI 3DES (A3, 2 Des 2026).
+            //
+            // `getKeyJNI()` (`libnative-lib.so` @ `0x3d8bc`) **tidak punya
+            // cabang** — ia selalu memuat 24 byte dari `.rodata` @ `0x7d036`.
+            // Dan 24 byte itu sha256-identik dengan `material->key()` yang
+            // dipegang server (canonical material).
+            //
+            // ⇒ Sidik jari yang dicetak di sini HARUS sama dengan sidik jari
+            //   `material->key()` di server. Kalau sama ⇒ device & server
+            //   memegang kunci 3DES yang sama **tanpa perlu key ceremony
+            //   di-install** (parity sudah bawaan dari `.rodata`).
+            //
+            // ⚠️ Nilai kunci tidak pernah dicetak — hanya panjang & sidik jari.
+            val keyJni = runCatching { lib.getKeyJNI() }.getOrNull()
+            Log.i(TAG, "getKeyJNI() length = ${keyJni?.size ?: -1}")
+            if (keyJni != null && keyJni.isNotEmpty()) {
+                Log.i(
+                    TAG,
+                    "PARITY-3DES: fingerprint = ${fingerprintBytes(keyJni)} " +
+                        "(bandingkan dengan fingerprint material->key() di server)",
+                )
+            }
+
             // ⭐⭐⭐ JANGAN pernah memanggil `findCardJNI` dari sini.
             //
             // ⚠️⚠️ **BUKTI CRASH (D2 Mini, 1 Des 2026):**

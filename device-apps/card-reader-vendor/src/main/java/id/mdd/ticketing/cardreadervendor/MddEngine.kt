@@ -34,6 +34,43 @@ interface MddEngine {
     /** Muat kunci MK/MC/WK ke reader. */
     fun loadKeys()
 
+    /**
+     * ⭐⭐⭐ PASANG RUNTIME KEY OTORITATIF ke engine native.
+     *
+     * ⭐ Ini adalah output **key ceremony**: master key yang dipegang server
+     * (`KeyMaterial`) dan dikirim terenkripsi ke device. Setelah terpasang,
+     * `getMKey()` native akan mengembalikan material yang sama ⇒ device dan
+     * server talking about the SAME key.
+     *
+     * ⚠️ Implementasi native memakai `setRandom(runtime key)` — sesuai
+     * kontrak `DebugCertificate` (server) yang menyatakan:
+     * > Device mendekripsi → dapat runtime key → memanggil `setRandom(runtime key)`
+     * → runtime key itu yang dipakai untuk enkripsi/dekripsi KARTU.
+     *
+     * @param runtimeKey 24 byte (master key otoritatif).
+     * @return true kalau berhasil dipasang.
+     */
+    fun installRuntimeKey(runtimeKey: ByteArray): Boolean
+
+    /**
+     * ⭐⭐⭐ **BUKTI PARITY** device ↔ server untuk kunci 3DES.
+     *
+     * ⭐ Ini adalah pembuktian yang **benar** untuk kunci 3DES — bukan
+     * `setRandom`. Disassembly `getKeyJNI` (`libnative-lib.so` @ `0x3d8bc`)
+     * menunjukkan fungsi itu **tanpa cabang**: ia selalu memuat 24 byte dari
+     * `.rodata` @ `0x7d036`, dan 24 byte itu **sha256-identik** dengan
+     * `material->key()` yang dipegang server.
+     *
+     * ⇒ Parity 3DES **sudah ada secara bawaan**; tidak perlu memasang apa pun.
+     *
+     * ⚠️ Nilai kunci **tidak pernah** dicetak — caller hanya boleh mencatat
+     *   panjang & sidik jari non-reversible.
+     *
+     * @param runtimeKey 24 byte material dari server (hasil key ceremony).
+     * @return true kalau kunci yang dibaca native identik dengan `runtimeKey`.
+     */
+    fun verifyRuntimeKeyParity(runtimeKey: ByteArray): Boolean
+
     /** Isi kunci kartu (MK/MC/WK hex). */
     fun setKeys(mk: String, mc: String, wk: String)
 
