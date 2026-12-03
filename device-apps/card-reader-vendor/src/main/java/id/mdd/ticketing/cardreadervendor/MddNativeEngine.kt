@@ -70,12 +70,19 @@ class MddNativeEngine(
     override fun activateLibrary(): Boolean {
         if (lib != null) return true
         return try {
-            // ⭐ `nativeLib` dibuat lebih dulu — ia yang memuat
+            // ⭐ `native` dibuat lebih dulu — ia yang memuat
             //   `libnative-lib.so` dan registering symbol JNI-nya
             //   (`mifareAuthJNI`, `mifareReadBlockJNI`, ...).
             //
             // ⭐ driver 12 = `USE_Dcard_D8_N` (reader DECARD via USB).
-            native = nativeLib(context, DRIVER_DCARD_D8_N)
+            //
+            // ⭐⭐ WAJIB lewat VendorLibraryBootstrap: `libdc_mobile_mate.so`
+            // harus ter-load SEBELUM `nativeLib(...)`. Inisialisasi driver
+            // DECARD memanggil `BasicOper.dc_setLanguageEnv(1)`; kalau
+            // simbol JNI-nya belum ter-load, ART **membatalkan proses**
+            // (JNI abort) — bukan exception yang bisa ditangkap.
+            native = VendorLibraryBootstrap.openNative(context, DRIVER_DCARD_D8_N)
+                ?: return false
             val instance = mddMoneyLib()
             lib = instance
             instance.mddTicketingActiveLibrary()

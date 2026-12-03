@@ -134,11 +134,14 @@ internal object VendorNativeLib {
      */
     fun open(context: Context, driver: Int = USE_DCARD_D8_N): nativeLib {
         load()
-        return try {
-            nativeLib(context, driver)
-        } catch (e: UnsatisfiedLinkError) {
-            throw VendorNativeUnavailable("libnative-lib.so gagal di-init: ${e.message}", e)
-        }
+        // ⭐ WAJIB lewat VendorLibraryBootstrap: `libdc_mobile_mate.so`
+        // harus ter-load dulu, kalau tidak `nativeLib(...)` menyebabkan
+        // **crash proses** (JNI abort pada `BasicOper.dc_setLanguageEnv`).
+        return VendorLibraryBootstrap.openNative(context, driver)
+            ?: throw VendorNativeUnavailable(
+                "nativeLib gagal di-init: pustaka DECARD (libdc_mobile_mate.so) " +
+                    "tidak termuat atau driver tidak bisa diinisialisasi",
+            )
     }
 }
 

@@ -19,6 +19,12 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    testOptions {
+        // ⭐ Wajib agar `android.util.Log` tidak melempar "not mocked" saat
+        // unit test JVM (dipakai VendorLibraryBootstrap).
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {

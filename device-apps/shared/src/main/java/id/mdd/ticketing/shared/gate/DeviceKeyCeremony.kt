@@ -1,5 +1,7 @@
 package id.mdd.ticketing.shared.gate
 
+import android.util.Log
+
 /**
  * ⭐⭐⭐ PASANG KEY CEREMONY DI DEVICE — ambil master key otoritatif dari server.
  *
@@ -171,7 +173,23 @@ class DeviceKeyCeremony(
                 errorMessage = "Gagal mendekripsi debug_response: " +
                     (e.message ?: e::class.java.simpleName),
             )
+        } finally {
+            // ⭐⭐⭐ DIAGNOSTIK (3 Des 2026) — sidik jari NON-REVERSIBLE saja.
+            //
+            // Tujuan: membuktikan apakah shared key yang tersimpan di device
+            // sama dengan yang dipegang server. Nilai kunci tidak pernah
+            // dicatat — hanya 6 hex char = 3 byte pertama SHA-256.
+            Log.i(
+                TAG,
+                "ceremony: shared key device fingerprint = ${fingerprint(Hex.decode(sharedKeyHex))}",
+            )
         }
+
+        Log.i(
+            TAG,
+            "ceremony: runtime key dari server fingerprint = ${fingerprint(payload.runtimeKey)} " +
+                "(extra ${payload.extra.size} byte)",
+        )
 
         if (payload.runtimeKey.size != RUNTIME_KEY_SIZE) {
             return Outcome(
@@ -232,5 +250,18 @@ class DeviceKeyCeremony(
 
         /** Panjang master key otoritatif (24 byte = kunci 3DES). */
         const val RUNTIME_KEY_SIZE = 24
+
+        private const val TAG = "DeviceKeyCeremony"
+
+        /**
+         * ⭐ Sidik jari NON-REVERSIBLE (6 hex char = 3 byte pertama SHA-256).
+         *
+         * ⚠️ Aturan no-secrets-in-logs: nilai kunci TIDAK PERNAH dicetak —
+         * hanya sidik jari yang tidak bisa dibalik.
+         */
+        fun fingerprint(data: ByteArray): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(data)
+            return digest.take(3).joinToString("") { "%02x".format(it) }
+        }
     }
 }

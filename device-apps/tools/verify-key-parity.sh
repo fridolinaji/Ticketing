@@ -5,7 +5,8 @@
 # ------------------------------------------------------------------------
 # `getKeyJNI()` (`libnative-lib.so` @ `0x3d8bc`) **tidak punya cabang** —
 # disassembly membuktikan ia selalu memuat 24 byte dari `.rodata` @ `0x7d036`.
-# Dan 24 byte itu **sha256-identik** dengan `material->key()` di server.
+#   Dan 24 byte itu **sha256-identik** dengan `material->key()` yang dipegang server.
+#   ⭐ Offset kanonik = 0x7d038 (0x7d036 = off-by-2 → byte sampah non-ASCII).
 #
 # ⇒-- 3DES yang dipegang device = yang dipegang server, SECARA BAWAAN.
 #   Key ceremony tidak perlu di-install untuk lapisan 3DES ini.
@@ -63,8 +64,12 @@ log "device  memicu probe CardProbe (butuh reader USB terpasang untuk tahap.read
 # `CardProbe$ProbeReceiver` terdaftar di manifest APP LOKET
 # (bukan gate) => receiver hanya ada kalau APK loket terpasang.
 # `wait=true` => probe terus mencoba sampai 120 detik (reader mungkin belum siap).
+# ⭐ Broadcast IMPLISIT (component explicit tidak firing di ROM D2 Mini ini).
+# ⭐ App loket HARUS aktif dulu: Android 7.1 memblokir broadcast ke app
+#   yang berada di state stopped (setelah force-stop).
+"$ADB" -s "$SERIAL" shell am start -n id.mdd.ticketing.loket.debug/id.mdd.ticketing.loket.MainActivity >/dev/null 2>&1
+sleep 6
 "$ADB" -s "$SERIAL" shell am broadcast \
-  -n id.mdd.ticketing.loket.debug/id.mdd.ticketing.cardreadervendor.CardProbe\$ProbeReceiver \
   -a id.mdd.ticketing.cardreadervendor.PROBE --ez wait true >/dev/null 2>&1
 
 DEVICE_FP=""
@@ -89,7 +94,7 @@ log "device  getKeyJNI() fingerprint     = $DEVICE_FP"
 if [ "$SERVER_FP" = "$DEVICE_FP" ]; then
   log ""
   log "HASIL: ✅ PARITY OK — device & server memegang kunci 3DES yang sama"
-  log "        (parity bawaan dari .rodata @ 0x7d036, tanpa perlu install key)"
+  log "        (parity bawaan dari .rodata @ 0x7d038 - offset 0x7d036 itu off-by-2)"
   exit 0
 fi
 

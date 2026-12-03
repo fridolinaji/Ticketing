@@ -79,7 +79,15 @@ object CardProbe {
         try {
             Log.i(TAG, "=== PROBE2 START (nativeLib, engine=12 USE_Dcard_D8_N) ===")
 
-            val lib = com.medicom.dudikov.mybanklibrary.nativeLib(context, ENGINE_DCARD_D8_N)
+            // ⭐ WAJIB lewat VendorLibraryBootstrap: `libdc_mobile_mate.so`
+            // harus ter-load lebih dulu, kalau tidak inisialisasi driver
+            // DECARD memanggil `BasicOper.dc_setLanguageEnv` yang simbolnya
+            // belum ada → ART membatalkan proses (crash), bukan exception.
+            val lib = VendorLibraryBootstrap.openNative(context, ENGINE_DCARD_D8_N)
+            if (lib == null) {
+                Log.e(TAG, "nativeLib TIDAK terinisialisasi — pustaka DECARD gagal dimuat")
+                return
+            }
             Log.i(TAG, "nativeLib() constructed OK")
 
             // ⭐ Master key 48 byte (Mk/Mc/Wk) — sumber key ceremony.
