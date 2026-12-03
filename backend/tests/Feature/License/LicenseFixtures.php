@@ -24,6 +24,27 @@ trait LicenseFixtures
     /** Id kunci penerbit yang dipakai test. */
     protected const ISSUER_KEY_ID = 'k2026a';
 
+    /**
+     * ⭐⭐⭐ Momen waktu yang DIBEKUKAN untuk seluruh test lisensi.
+     *
+     * ⭐ Kenapa (2 Des 2026): fixture lisensi memakai periode **`2026-11`**
+     *   dengan `not_after = 2026-11-30 23:59:59`. Status lisensi dihitung
+     *   oleh `LicenseGuard` — satu-satunya sumber kebenaran:
+     *   `now > not_after` ⇒ EXPIRED.
+     *   ⇒ begitu waktu nyata melewati 30 Nov 2026, test ini **menua** dan
+     *     gagal (terbukti: `LicenseActivateTest` gagal `'active'` vs
+     *     `'expired'` pada 2 Des 2026) — padahal **tidak ada bug produk**.
+     *
+     * ⭐ Solusi: bekukan waktu ke tengah periode lisensi (15 Nov 2026).
+     *   - Jauh dari `not_after` (H-15) ⇒ status `active`, bukan `warning`.
+     *   - Semua test lain memakai `now()` **relatif** (`now()->addMonth()`,
+     *     `now()->subDay()`) ⇒ tetap benar saat waktu dibekukan.
+     *   - Test jadi **deterministik selamanya** — tidak akan menua lagi.
+     *
+     * ⚠️ Direset di `tearDownLicenseFixtures()` ⇒ tidak bocor ke test lain.
+     */
+    protected const FROZEN_NOW = '2026-11-15 12:00:00';
+
     /** PEM private key penerbit (per kelas test). */
     protected static string $issuerPrivatePem = '';
 
@@ -38,6 +59,10 @@ trait LicenseFixtures
 
     protected function setUpLicenseFixtures(): void
     {
+        // ⭐ Bekukan waktu dulu — SEBELUM seeding, supaya `now()` di seluruh
+        // fixture (trusted key, lisensi awal, kode aktivasi) konsisten.
+        $this->travelTo(self::FROZEN_NOW);
+
         $this->seed(ReferenceDataSeeder::class);
 
         $this->merchant = \App\Models\Merchant::where('code', 'ECOPARK')->firstOrFail();
@@ -76,6 +101,9 @@ trait LicenseFixtures
 
     protected function tearDownLicenseFixtures(): void
     {
+        // ⭐ Kembalikan waktu ke real — supaya tidak bocor ke test lain.
+        $this->travelBack();
+
         if ($this->issuerKeyPath !== '' && is_file($this->issuerKeyPath)) {
             unlink($this->issuerKeyPath);
         }
