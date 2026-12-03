@@ -49,6 +49,14 @@ class CardReaderPoller(
     /** Timeout baca per percobaan (ms). */
     private val readTimeoutMs: Int = 1500,
     /**
+     * ⭐⭐⭐ Batas waktu menunggu kartu **dicabut** (ms).
+     *
+     * ⛔ Tanpa batas ⇒ poller MACET di loop "tunggu dicabut" ⇒ kartu
+     *   berikutnya tidak pernah terbaca ⇒ operator harus restart APK
+     *   (laporan field 3 Des 2026).
+     */
+    private val cardRemovalTimeoutMs: Long = 2500L,
+    /**
      * ⭐ Dispatcher loop. Default [Dispatchers.IO] karena `findCard()`
      * memanggil JNI blocking. Di-inject supaya unit test bisa memakai
      * `StandardTestDispatcher` (virtual time).
@@ -104,13 +112,34 @@ class CardReaderPoller(
                     onCard(uid, uid)
                 }
 
-                // ⭐ Tunggu kartu dicabut ⇒ 1 tap = 1 aksi.
-                while (isActive && runCatching { reader.isPresent(handle) }.getOrDefault(false)) {
+                // ⭐⭐⭐ Tunggu kartu dicabut ⇒ 1 tap = 1 aksi — DENGAN BATAS WAKTU.
+                //   ⛔ Tanpa batas ⇒ poller macet ⇒ kartu berikutnya tak pernah
+                //   terbaca ⇒ harus restart APK (bukti field 3 Des 2026).
+                val deadline = System.currentTimeMillis() + cardRemovalTimeoutMs
+                var removed = false
+                while (isActive && System.currentTimeMillis() < deadline) {
+                    if (!runCatching { reader.isPresent(handle) }.getOrDefault(false)) {
+                        removed = true
+                        break
+                    }
                     delay(150)
                 }
-                lastUid = null
+                // ⭐ Kartu dicabut ⇒ siap untuk tap berikutnya (1 tap = 1 aksi).
+                //   Timeout tanpa dicabut ⇒ JANGAN reset `lastUid`, supaya kartu
+                //   yang sama tidak memicu event berulang.
+                if (removed) lastUid = null
             }
         }
+    }
+
+    /**
+     * ⭐⭐⭐ Reset "kartu terakhir" ⇒ kartu yang **sama** boleh ditap lagi.
+     *
+     * Dipanggil saat kasir **menghapus** nomor kartu di field: operator ingin
+     * tap kartu lain (bisa juga kartu yang sama) tanpa restart app.
+     */
+    fun resetLastUid() {
+        lastUid = null
     }
 
     /** ⭐ Hentikan polling (lifecycle activity / ViewModel). */

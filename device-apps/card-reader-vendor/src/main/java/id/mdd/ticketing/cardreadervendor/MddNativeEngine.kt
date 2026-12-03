@@ -100,6 +100,10 @@ class MddNativeEngine(
                 ?: return false
             val instance = mddMoneyLib()
             lib = instance
+            // ⭐ Tandai engine aktif ⇒ probe diagnostik tidak boleh membuat
+            //   instance `mddMoneyLib` kedua (double open + native abort).
+            //   ⚠️ Harus SEBELUM ekspresi terakhir `try` (nilai balik Boolean).
+            UsbReaderProvider.engineActive = true
             instance.mddTicketingActiveLibrary()
         } catch (t: Throwable) {
             Log.e(TAG, "activateLibrary gagal: ${t.javaClass.simpleName}: ${t.message}")

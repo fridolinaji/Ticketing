@@ -1,0 +1,22 @@
+fix(loket,shared): kartu berikutnya bisa ditap tanpa restart APK
+
+Bug (laporan operator 3 Des 2026): setelah satu kartu terbaca, nomor kartu
+dihapus, lalu tap kartu berikutnya TIDAK bereaksi - harus restart APK dulu.
+
+Akar: CardReaderPoller menunggu kartu "dicabut" dalam loop TANPA batas
+waktu. Kalau isPresent tidak pernah false, poller macet di dalam loop =>
+tidak pernah kembali ke atas => kartu berikutnya tidak pernah terbaca.
+Selain itu lastUid di-reset ke null sehingga satu kartu bisa memicu
+event berulang.
+
+Perbaikan:
+- CardReaderPoller: batas waktu menunggu kartu dicabut (cardRemovalTimeoutMs,
+  default 2500 ms). Kartu dicabut => lastUid direset (1 tap = 1 aksi);
+  timeout tanpa dicabut => lastUid dipertahankan (tanpa event berulang).
+- CardReaderPoller.resetLastUid(): kasir menghapus nomor kartu => kartu
+  yang sama boleh ditap lagi.
+- LoketViewModel.onCardTyped(): saat field dikosongkan, poller.resetLastUid().
+
+Test: 2 kasus baru di CardReaderPollerTest (kartu kedua tetap terbaca walau
+kartu pertama belum dicabut; resetLastUid mengizinkan tap ulang kartu sama).
+Semua 6 test CardReaderPoller lulus (0 failure).

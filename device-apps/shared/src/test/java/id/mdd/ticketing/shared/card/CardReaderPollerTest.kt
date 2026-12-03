@@ -145,4 +145,57 @@ class CardReaderPollerTest {
         assertEquals(1, calls)
         assertTrue(reader.findCalls > 0)
     }
+
+    @Test
+    fun `kartu kedua tetap terbaca walau kartu pertama belum dicabut`() = runBlocking {
+        // ⭐⭐⭐ Regresi bug field (3 Des 2026): poller MACET di loop
+        // "tunggu kartu dicabut" ⇒ kartu berikutnya tak pernah terbaca ⇒
+        // operator harus restart APK.
+        val reader = FakeReader()
+        reader.present = handle("A1B2C3D4")
+        val seen = mutableListOf<String>()
+        val poller = CardReaderPoller(
+            reader = reader,
+            isReady = { true },
+            onCard = { n, _ -> seen += n },
+            pollIntervalMs = 50,
+            readTimeoutMs = 10,
+            cardRemovalTimeoutMs = 120,
+            dispatcher = Dispatchers.Unconfined,
+        )
+        poller.start(this)
+        delay(150)
+        // ⭐ Kartu diganti TANPA sempat dicabut (kasir geser kartu).
+        reader.present = handle("11223344")
+        delay(250)
+        poller.stop()
+
+        assertEquals(listOf("A1B2C3D4", "11223344"), seen)
+    }
+
+    @Test
+    fun `resetLastUid membuat kartu yang sama boleh ditap lagi`() = runBlocking {
+        // ⭐ Kasir menghapus nomor kartu ⇒ tap kartu yang sama harus jalan lagi.
+        val reader = FakeReader()
+        reader.present = handle("A1B2C3D4")
+        val seen = mutableListOf<String>()
+        val poller = CardReaderPoller(
+            reader = reader,
+            isReady = { true },
+            onCard = { n, _ -> seen += n },
+            pollIntervalMs = 50,
+            readTimeoutMs = 10,
+            cardRemovalTimeoutMs = 120,
+            dispatcher = Dispatchers.Unconfined,
+        )
+        poller.start(this)
+        delay(150)
+        assertEquals(1, seen.size)
+
+        poller.resetLastUid()
+        delay(150)
+        poller.stop()
+
+        assertEquals(listOf("A1B2C3D4", "A1B2C3D4"), seen)
+    }
 }

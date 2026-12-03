@@ -103,6 +103,12 @@ object MddProbe {
 
     /** ⭐ Uji semua kandidat `dc_open`. */
     private fun probeReaderOpen(context: Context) {
+        // ⭐⭐⭐ Engine app sudah aktif ⇒ reader ter-open & library ticketing
+        //   sudah di-instansikan. Probe kedua ⇒ double open + native abort.
+        if (UsbReaderProvider.engineActive) {
+            Log.w(TAG, "PROBE dilewati: engine ticketing sudah aktif di proses ini (double open berbahaya)")
+            return
+        }
         val loaded = BasicOper.loadLibrary()
         Log.i(TAG, "loadLibrary(dc_mobile_mate) = $loaded")
         if (!loaded) {
@@ -131,6 +137,10 @@ object MddProbe {
 
     /** ⭐ Uji engine ticketing vendor (`libmdd-lib.so`). */
     private fun probeMddEngine(context: Context) {
+        if (UsbReaderProvider.engineActive) {
+            Log.w(TAG, "PROBE dilewati: engine ticketing sudah aktif (mddMoneyLib kedua = native abort)")
+            return
+        }
         Log.i(TAG, "--- uji engine mdd-lib ---")
         val lib = try {
             mddMoneyLib()
@@ -162,17 +172,21 @@ object MddProbe {
         }
         Log.i(TAG, "mddTicketingLoadKey() dipanggil = $loadKey")
 
-        // 4) IsMyCard — baca kartu.
-        val strings = arrayOfNulls<String>(8)
-        val i1 = IntArray(8); val i2 = IntArray(8); val i3 = IntArray(8); val i4 = IntArray(8)
-        val isMy = runCatching {
-            lib.mddTicketingIsMyCardJNI(strings, i1, i2, i3, i4)
-        }.getOrElse {
-            Log.e(TAG, "mddTicketingIsMyCardJNI ERROR: ${it.message}")
-            false
+        // 4) Baca kartu — lewat DRIVER DECARD, bukan `mddTicketingIsMyCardJNI`.
+        //
+        // ⛔ `mddTicketingIsMyCardJNI` memanggil balik ke Java lewat method ID
+        //    yang NULL di APK kita ⇒ `JNI DETECTED ERROR IN APPLICATION:
+        //    jmethodID was NULL` ⇒ SIGABRT ⇒ **PROSES APP MATI**.
+        //    ⛔ `runCatching` TIDAK bisa menangkapnya (bukan exception Java) —
+        //    bukti 3 Des 2026: probe membuat app berhenti di tablet.
+        // ✅ Resep proven 26 Nov 2026: `dc_card_n_hex(1)` → "0000|<uid hex>".
+        val cardRaw = runCatching { BasicOper.dc_card_n_hex(1) }.getOrElse {
+            Log.e(TAG, "dc_card_n_hex ERROR: ${it.message}")
+            ""
         }
-        Log.i(TAG, "mddTicketingIsMyCardJNI() = $isMy")
-        // ⚠️ Jangan cetak isi kartu mentah; cukup panjang + hex UID yang disensor.
-        Log.i(TAG, "  stringOut terisi=${strings.count { !it.isNullOrBlank() }} intOut1[0]=${i1.firstOrNull() ?: -1}")
+        val status = cardRaw.substringBefore('|')
+        Log.i(TAG, "dc_card_n_hex() status=$status")
+        // ⚠️ Jangan cetak isi kartu mentah; cukup status + panjang UID.
+        Log.i(TAG, "  uidHexLength=${cardRaw.substringAfter('|', "").length}")
     }
 }

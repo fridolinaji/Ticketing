@@ -43,6 +43,18 @@ object UsbReaderProvider {
     @Volatile
     private var operatorApprovedReader: Boolean = false
 
+    /**
+     * ⭐⭐⭐ True kalau engine ticketing vendor SUDAH aktif di proses ini.
+     *
+     * ⚠️ Penting untuk [MddProbe]: probe membuat instance `mddMoneyLib`
+     * **sendiri** ⇒ konteks kunci/halDriver tidak ada ⇒ panggilan balik
+     * native→Java memakai method ID NULL ⇒ **SIGABRT ⇒ app mati**
+     * (bukti 3 Des 2026). Jadi probe **harus dilewati** kalau engine app
+     * sedang aktif — reader juga sudah ter-open (double open ⇒ chaos).
+     */
+    @Volatile
+    var engineActive: Boolean = false
+
     /** ⭐ Hasil permintaan terakhir: ditolak operator? */
     @Volatile
     private var lastRequestDenied: Boolean = false

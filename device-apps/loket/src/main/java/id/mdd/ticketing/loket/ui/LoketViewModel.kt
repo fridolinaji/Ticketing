@@ -194,6 +194,10 @@ class LoketViewModel(
         validateJob?.cancel()
         if (number.isBlank()) {
             _state.value = LoketState.Idle
+            // ⭐⭐⭐ Kasir MENGHAPUS nomor kartu ⇒ tap berikutnya (kartu yang
+            //   sama atau kartu lain) harus jalan tanpa restart app.
+            //   Bukti field 3 Des 2026: tanpa ini operator harus restart APK.
+            cardPoller?.resetLastUid()
             return
         }
         validateJob = viewModelScope.launch {
