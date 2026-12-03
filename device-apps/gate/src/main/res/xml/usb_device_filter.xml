@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+
+    <uses-feature android:name="android.hardware.nfc" android:required="true" />
+
+    <!-- ⭐⭐ F8.2b — USB Host untuk reader DECARD (vendor DC.Ltd).
+         Reader `257B:A001` terverifikasi di D2 Mini: bulk 32B IN/OUT +
+         interrupt 8B, class SmartCard (11).
+         ⚠️ BUTUH: device harus dalam mode USB HOST (port USB-A aktif).
+         Mencolok kabel USB ke PC membuat device mode GADGET ⇒ reader mati
+         power. Lihat Hasil-F8-2a-Reader-DECARD-Live.md §7. -->
+    <uses-feature
+        android:name="android.hardware.usb.host"
+        android:required="true" />
+    <uses-feature
+        android:name="android.hardware.usb.accessory"
+        android:required="false" />
+
+    <application
+        android:allowBackup="false"
+        android:label="Loket"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Loket">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- ⭐ Receiver NFC untuk tag kartu -->
+        <receiver
+            android:name=".nfc.CardReaderReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.nfc.action.TAG_DISCOVERED" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.nfc.action.TAG_DISCOVERED"
+                android:resource="@xml/nfc_tech_filter" />
+        </receiver>
+    
+        <!-- ⭐ Receiver permission USB reader DECARD.
+             DeviceFilter = VID:PID 0x257B:0xA001, terverifikasi di D2 Mini. -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.UsbPermissionReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.USB_PERMISSION" />
+            </intent-filter>
+        </receiver>
+
+        <!-- ⭐⭐⭐ Receiver ATTACH reader DECARD.
+             Bukti field (D2 Mini, 3 Des 2026): tanpa receiver ini, app TIDAK
+             pernah tahu reader attach / re-enumerate ⇒
+               - Android tidak auto-grant permission (DeviceFilter butuh deklarasi),
+               - permission lama jadi basi ⇒ `dc_open` = -1,
+               - app tidak pernah membuka ulang reader ⇒ kartu tak terbaca.
+             `usb_device_filter.xml` (VID:PID 0x257B:0xA001) ⇒ auto-grant. -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.UsbAttachReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/usb_device_filter" />
+        </receiver>
+
+        <!-- ⭐ Receiver probe diagnostik reader (on-demand via ADB).
+             Dipakai untuk capture UID kartu saat trial lapangan.
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.PROBE` -->
+        <!-- ⭐⭐⭐ Probe engine ticketing vendor (libmdd-lib.so) — jalur yang
+             TIDAK lewat findCardJNI (yang crash jmethodID NULL). -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.MddProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.MDD_PROBE" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.CardProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.PROBE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- ⭐⭐ Receiver probe NFC built-in (field work Task T3).
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadernfc.PROBE`
+             ⚠️ Butuh app loket TERBUKA di tablet — `enableReaderMode`
+             terikat ke activity foreground. -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadernfc.NfcProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadernfc.PROBE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- ⭐⭐ Receiver USB_DEVICE_ATTACHED — WAJIB, bukan opsional.
+             ⭐ Nilai DeviceFilter + action-nya dibuat IDENTIK dengan vendor
+                app `com.mdd.dolan_tablet` (terbukti via aapt2 dump xmltree:
+                meta-data `android.hardware.usb.action.USB_DEVICE_ATTACHED`
+                pada component yang punya action tersebut).
+
+             ⚠️ TANPA receiver ini:
+                - app TIDAK masuk daftar "Device preferences" di `dumpsys usb`
+                - operator TIDAK bisa centang "Always allow from this application"
+                - reader DECARD re-enumerate tiap ~90 detik ⇒ device path
+                  berubah ⇒ permission lama jadi basi ⇒ reader tidak bisa
+                  dibuka lagi (EMPIRIS: D2 Mini 26 Nov 2026).
+
+             Dengan receiver ini:
+                - Android auto-grant permission ulang tiap reader attach
+                - `UsbReaderProvider.onReaderAttached()` jadi jaring pengaman
+                  kalau "always allow" belum pernah dicentang. -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.UsbAttachReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/usb_device_filter" />
+        </receiver>
+
+</application>
+
+</manifest>

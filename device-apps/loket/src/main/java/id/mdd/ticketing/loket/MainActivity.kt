@@ -126,11 +126,15 @@ class MainActivity : ComponentActivity() {
                         // (state → CardReady).
                         val amounts by vm.amounts.collectAsState()
 
+                        // ⭐⭐⭐ Status reader DECARD (dari poller).
+                        val readerReady by vm.readerReady.collectAsState()
+
                         LoketScreen(
                             state = state,
                             cardNumber = cardNumber,
                             amounts = amounts,
                             keyState = keyState,
+                            readerReady = readerReady,
                             onCardChanged = { vm.onCardTyped(it) },
                             onModeChanged = { },
                             onTopup = { amount -> vm.startTopup(amount, reffNo = "") },
@@ -235,13 +239,26 @@ private class LoketViewModelFactory(
             )
         }.getOrNull()
 
-        return LoketViewModel(
+        val viewModel = LoketViewModel(
             repository = LoketRepository(api),
             mid = settings.mid,
             tid = settings.tid,
             coordinator = coordinator,
             keyReadiness = keyReadiness,
             deviceSettingsProvider = { settings },
-        ) as T
+        ) as LoketViewModel
+
+        // ⭐⭐⭐ POLLING READER — menghidupkan jalur "tap kartu".
+        //
+        // ⭐ Fail-closed: tanpa parity kunci perangkat yang terverifikasi,
+        //   kartu TIDAK boleh disentuh. Lihat Desain-Loop-Pembaca-Kartu-Reader.md.
+        if (engine != null) {
+            viewModel.startCardPolling(
+                reader = MddCardReader(engine),
+                isReady = { keyReadiness?.isVerified == true },
+            )
+        }
+
+        return viewModel as T
     }
 }

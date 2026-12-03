@@ -60,6 +60,24 @@
             </intent-filter>
         </receiver>
 
+        <!-- ⭐⭐⭐ Receiver ATTACH reader DECARD.
+             Bukti field (D2 Mini, 3 Des 2026): tanpa receiver ini, app TIDAK
+             pernah tahu reader attach / re-enumerate ⇒
+               - Android tidak auto-grant permission (DeviceFilter butuh deklarasi),
+               - permission lama jadi basi ⇒ `dc_open` = -1,
+               - app tidak pernah membuka ulang reader ⇒ kartu tak terbaca.
+             `usb_device_filter.xml` (VID:PID 0x257B:0xA001) ⇒ auto-grant. -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.UsbAttachReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/usb_device_filter" />
+        </receiver>
+
         <!-- ⭐ Receiver probe diagnostik reader (on-demand via ADB).
              Dipakai untuk capture UID kartu saat trial lapangan.
              `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.PROBE` -->

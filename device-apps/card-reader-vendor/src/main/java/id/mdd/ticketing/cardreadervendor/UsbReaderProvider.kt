@@ -88,7 +88,7 @@ object UsbReaderProvider {
      *
      * @return true kalau permission sudah ada (tidak perlu dialog).
      */
-    fun requestPermission(context: Context): Boolean {
+    fun requestPermission(context: Context, force: Boolean = false): Boolean {
         val manager = context.usbManagerOrNull() ?: return false
         val device = findReader(context) ?: return false
 
@@ -97,7 +97,9 @@ object UsbReaderProvider {
             return true
         }
 
-        if (!permissionRequested.compareAndSet(false, true)) return false
+        // ⭐ `force` dipakai setelah reader RE-ENUMERATE: device path berubah ⇒
+        // grant lama basi ⇒ one-shot flag tidak boleh menghalangi request baru.
+        if (!force && !permissionRequested.compareAndSet(false, true)) return false
 
         val pendingIntent = AndroidUsbConnection.permissionIntent(context, device)
         manager.requestPermission(device, pendingIntent)

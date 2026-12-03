@@ -2,6 +2,7 @@ package id.mdd.ticketing.cardreadervendor
 
 import android.content.Context
 import android.util.Log
+import com.decard.NDKMethod.BasicOper
 import com.medicom.dudikov.mybanklibrary.mddMoneyLib
 import com.medicom.dudikov.mybanklibrary.nativeLib
 import id.mdd.ticketing.shared.gate.RuntimeKeyPolicy
@@ -51,6 +52,20 @@ class MddNativeEngine(
 
     private var lib: mddMoneyLib? = null
     private var native: nativeLib? = null
+
+    /** ⭐ VID reader DECARD (hex, tanpa "0x") — `dumpsys usb`: 0x257B. */
+    private val READER_VID_HEX = "257b"
+
+    /** ⭐ PID reader DECARD (hex, tanpa "0x") — `dumpsys usb`: 0xA001. */
+    private val READER_PID_HEX = "a001"
+
+    /** ⭐ Reader sudah ter-open (hasil `dc_open` terakhir). */
+    @Volatile
+    private var readerOpen: Boolean = false
+
+    /** ⭐ Device path reader saat terakhir dibuka (deteksi re-enumerate). */
+    @Volatile
+    private var readerOpenDeviceName: String? = null
 
     /** Kunci sektor 6 byte terakhir yang dipakai (disimpan lokal, tidak dicetak). */
     private var lastSectorKey: ByteArray? = null
@@ -231,31 +246,91 @@ class MddNativeEngine(
         return runCatching { l.mddTicketingValidateKeyJNI(key) }.getOrDefault(false)
     }
 
-    override fun readCard(timeoutMs: Int): MddEngine.CardSnapshot? {
-        val l = lib ?: return null
-        if (!activateLibrary()) return null
-
-        val strings = arrayOfNulls<String>(8)
-        val out1 = IntArray(8)
-        val out2 = IntArray(8)
-        val out3 = IntArray(8)
-        val out4 = IntArray(8)
-
-        val ok = runCatching {
-            l.mddTicketingIsMyCardJNI(strings, out1, out2, out3, out4)
-        }.getOrElse {
-            Log.e(TAG, "readCard ERROR: ${it.message}")
-            false
+    /**
+     * ⭐⭐⭐ Pastikan reader DECARD ter-OPEN dengan izin USB yang valid.
+     *
+     * Kenapa wajib (bukti field D2 Mini, 3 Des 2026):
+     * - reader DECARD **re-enumerate** tiap ±74 detik ⇒ device path berubah
+     *   ⇒ permission Android yang terikat ke path lama jadi **basi** ⇒
+     *   `dc_open` membalas **-1** (bukan -4: device-nya ada, izinya basi);
+     * - vendor `libnative-lib.so` punya tabel reader sendiri
+     *   (`compareVidPid: table vid=257b pid=3111`) ⇒ reader kita `257b:a001`
+     *   **tidak cocok** ⇒ open HARUS lewat `dc_open` eksplisit dengan path
+     *   `"VID:PID:endpointIn:endpointOut"` (resep proven 26 Nov 2026);
+     * - app yang hanya membuka reader SEKALI saat start **tidak pernah pulih**
+     *   ⇒ kartu tidak pernah terbaca.
+     *
+     * @return true kalau reader siap dibaca.
+     */
+    private fun ensureReaderOpen(): Boolean {
+        val device = UsbReaderProvider.findReader(context) ?: run {
+            Log.w(TAG, "ensureReaderOpen: reader TIDAK ter-enumerate")
+            return false
         }
 
-        if (!ok) return null
+        // ⭐ Re-enumerate ⇒ path/handle lama tak berlaku lagi.
+        if (device.deviceName != readerOpenDeviceName) {
+            if (readerOpen) Log.i(TAG, "reader re-enumerate: $readerOpenDeviceName → ${device.deviceName}")
+            readerOpen = false
+            readerOpenDeviceName = device.deviceName
+        }
+        if (readerOpen) return true
 
-        // ⭐ Ambil UID & saldo dari buffer vendor.
-        // ⚠️ Nilai UID tidak dicetak ke log (identitas kartu).
-        val uid = extractUid(out1, out2, out3, out4)
-        if (uid != null) lastUid = uid
-        lastBalance = extractBalance(out1, out2, out3, out4)
-        lastCardType = extractCardType(out1, out2, out3, out4)
+        if (!UsbReaderProvider.isReaderReady(context)) {
+            // ⭐ Izin basi (re-enumerate) ⇒ minta ulang; flag one-shot di
+            // provider karena itu di-*force*.
+            UsbReaderProvider.requestPermission(context, force = true)
+            return false
+        }
+
+        val result = runCatching {
+            BasicOper.dc_open("AUSB", context, "$READER_VID_HEX:$READER_PID_HEX:bulk:bulk", 0)
+        }.getOrElse {
+            Log.e(TAG, "ensureReaderOpen: dc_open EXCEPTION ${it.javaClass.simpleName}: ${it.message}")
+            -1
+        }
+        Log.i(TAG, "ensureReaderOpen: dc_open = $result")
+        if (result > 0) {
+            readerOpen = true
+            // ⭐ Setipe kartu (0 = MIFARE Classic) — proven 26 Nov 2026.
+            runCatching { BasicOper.dc_config_card(0) }
+                .onSuccess { Log.i(TAG, "dc_config_card(0) = $it") }
+                .onFailure { Log.w(TAG, "dc_config_card gagal: ${it.message}") }
+        }
+        return readerOpen
+    }
+
+    override fun readCard(timeoutMs: Int): MddEngine.CardSnapshot? {
+        // ⭐ activateLibrary() DULU: `lib` masih null pada panggilan pertama
+        //   ⇒ kalau dicek lebih dulu, pustaka tak pernah termuat.
+        if (!activateLibrary()) return null
+        if (lib == null) return null
+        // ⭐⭐ Reader harus ter-open & izinnya valid sebelum baca kartu.
+        if (!ensureReaderOpen()) return null
+
+        // ⭐⭐⭐ Baca UID lewat DRIVER DECARD (`dc_card_n_hex`), bukan
+        // `mddTicketingIsMyCardJNI`.
+        //
+        // ⛔ `mddTicketingIsMyCardJNI` memanggil balik ke Java lewat method ID
+        //    yang NULL di APK kita ⇒ `JNI DETECTED ERROR IN APPLICATION:
+        //    jmethodID was NULL` ⇒ SIGABRT ⇒ APP MATI (bukti 3 Des 2026).
+        //
+        // ✅ Resep proven 26 Nov 2026 (kartu fisik nyata, UID terbaca):
+        //    `dc_open` = 180 → `dc_config_card(0)` → `dc_card_n_hex(1)`
+        //    Balasan: `"0000"|<uid hex>` atau `"1003|No card or can't find card"`.
+        val raw = runCatching { BasicOper.dc_card_n_hex(1) }.getOrElse {
+            Log.e(TAG, "readCard: dc_card_n_hex EXCEPTION ${it.javaClass.simpleName}: ${it.message}")
+            return null
+        }
+        // ⚠️ Status saja dicetak — UID (identitas kartu) tidak pernah ke log.
+        Log.i(TAG, "readCard: dc_card_n_hex status=${raw.substringBefore('|')}")
+
+        val uid = parseDecardUid(raw) ?: return null
+        lastUid = uid
+        // ⭐ Saldo kartu dibaca dari value block (butuh auth sektor) — belum
+        //   diaktifkan di jalur ini; saldo authoritative = server.
+        lastBalance = 0
+        lastCardType = 0
 
         Log.i(
             TAG,
@@ -372,6 +447,29 @@ class MddNativeEngine(
      * sebagai hex. Kita coba kedua bentuk, dan hanya pakai yang valid
      * (7 atau 4 byte, bukan semua nol).
      */
+    /**
+     * ⭐⭐⭐ Parse UID dari balasan `dc_card_n_hex`.
+     *
+     * Format proven (26 Nov 2026): `"<status>|<payload>"`.
+     * - sukses: `0000|<uid hex>` (contoh `0000|54082C39`)
+     * - gagal:  `1003|No card or can't find card`
+     *
+     * ⚠️ UID = identitas kartu ⇒ TIDAK pernah dicetak ke log.
+     */
+    private fun parseDecardUid(raw: String): ByteArray? {
+        val sep = raw.indexOf('|')
+        if (sep < 0) return null
+        val status = raw.substring(0, sep).trim()
+        if (status != "0000") return null
+        val payload = raw.substring(sep + 1).trim()
+        val hex = payload.takeWhile { it.isDigit() || it.lowercaseChar() in 'a'..'f' }
+        // ⭐ MIFARE Classic 4-byte UID (8 hex) — ditolak kalau bukan.
+        if (hex.length < 8 || hex.length % 2 != 0) return null
+        return ByteArray(hex.length / 2) { i ->
+            hex.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+        }
+    }
+
     private fun extractUid(vararg buffers: IntArray): ByteArray? {
         // Bentuk 1: string hex di stringsOut — tapi stringsOut tidak
         // diteruskan ke sini; bentuk 2: intsOut.

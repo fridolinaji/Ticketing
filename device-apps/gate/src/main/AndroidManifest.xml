@@ -38,6 +38,29 @@
                 android:name="android.nfc.action.TAG_DISCOVERED"
                 android:resource="@xml/nfc_tech_filter" />
         </receiver>
+        <!-- ⭐ Receiver permission USB reader DECARD (dialog izin). -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.UsbPermissionReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.USB_PERMISSION" />
+            </intent-filter>
+        </receiver>
+
+        <!-- ⭐⭐⭐ Receiver ATTACH reader DECARD (auto-grant + deteksi re-enumerate).
+             Tanpa ini: app tak pernah tahu reader attach ⇒ izin tak auto-grant ⇒
+             `dc_open` = -1 ⇒ kartu tak pernah terbaca.
+             Bukti field: `Sesi-C-Reader-DECARD-LOKET-Live.md`. -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.UsbAttachReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/usb_device_filter" />
+        </receiver>
     </application>
 
 </manifest>

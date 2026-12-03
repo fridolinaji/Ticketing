@@ -67,6 +67,12 @@ fun LoketScreen(
      * kartu (fail-closed) dan operator perlu tahu alasannya.
      */
     keyState: KeyReadinessState? = null,
+    /**
+     * ⭐⭐⭐ Status reader DECARD — `true` = reader terdeteksi & siap.
+     *
+     * `null` = belum diketahui (mis. app belum sempat memindai).
+     */
+    readerReady: Boolean? = null,
 ) {
     var mode by remember { mutableStateOf(LoketMode.TOPUP) }
     var amountText by remember { mutableStateOf("") }
@@ -81,6 +87,16 @@ fun LoketScreen(
 
         // ⭐⭐⭐ Pita status kunci perangkat.
         KeyStatusBanner(keyState)
+
+        // ⭐⭐⭐ Pita status reader — kasir harus tahu reader hidup atau tidak.
+        if (readerReady != null) {
+            Text(
+                if (readerReady) "Reader: siap — tap kartu" else "Reader: belum terdeteksi",
+                color = if (readerReady) Color(0xFF2E7D32) else Color(0xFFB71C1C),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
 
         // ── kartu ───────────────────────────────────────────────────
         Card(modifier = Modifier.fillMaxWidth()) {

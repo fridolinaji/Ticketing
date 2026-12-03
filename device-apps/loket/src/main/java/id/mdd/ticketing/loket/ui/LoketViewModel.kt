@@ -16,6 +16,8 @@ import id.mdd.ticketing.shared.api.TopupInquiryRequest
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import id.mdd.ticketing.shared.card.CardException
+import id.mdd.ticketing.shared.card.CardReader
+import id.mdd.ticketing.shared.card.CardReaderPoller
 import id.mdd.ticketing.shared.device.DeviceSettings
 import id.mdd.ticketing.shared.gate.DeviceKeyReadiness
 import id.mdd.ticketing.shared.gate.KeyReadinessState
@@ -53,6 +55,9 @@ class LoketViewModel(
     private val deviceSettingsProvider: () -> DeviceSettings? = { null },
 ) : ViewModel() {
 
+    /** Poller pembaca kartu (null ⇒ polling belum diaktifkan). */
+    private var cardPoller: CardReaderPoller? = null
+
     private val _state = MutableStateFlow<LoketState>(LoketState.Idle)
     val state: StateFlow<LoketState> = _state.asStateFlow()
 
@@ -61,6 +66,35 @@ class LoketViewModel(
      */
     val keyState: StateFlow<KeyReadinessState> =
         keyReadiness?.state ?: MutableStateFlow(KeyReadinessState())
+
+    /**
+     * ⭐⭐⭐ Status reader — `true` = reader terdeteksi & siap dibaca.
+     *
+     * Diisi oleh [CardReaderPoller] (lihat [startCardPolling]).
+     */
+    private val _readerReady = MutableStateFlow(false)
+    val readerReady: StateFlow<Boolean> = _readerReady.asStateFlow()
+
+    /**
+     * ⭐⭐⭐ POLLER PEMBACA KARTU — menghidupkan jalur "tap kartu".
+     *
+     * ⭐ Kenapa perlu (temuan 3 Des 2026, tablet LOKET): `onCardRead()`
+     * ada tapi **tidak ada pemanggil** dan tidak ada loop `findCard()` ⇒
+     * kartu yang ditap **tidak pernah** sampai ke app. Adapter reader
+     * sudah ada; yang hilang adalah loop-nya.
+     *
+     * @param reader adapter reader (satu-satunya titik yang memanggil JNI vendor).
+     * @param isReady gerbang fail-closed — `false` ⇒ kartu tidak boleh disentuh.
+     */
+    fun startCardPolling(reader: CardReader, isReady: () -> Boolean) {
+        if (cardPoller != null) return
+        cardPoller = CardReaderPoller(
+            reader = reader,
+            isReady = isReady,
+            onCard = { number, uid -> onCardRead(number, uid) },
+            onReaderState = { ready -> _readerReady.value = ready },
+        ).also { it.start(viewModelScope) }
+    }
 
     /**
      * ⭐⭐⭐ Periksa & (kalau perlu) perbarui kesiapan kunci.
