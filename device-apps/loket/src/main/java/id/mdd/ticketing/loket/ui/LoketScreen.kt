@@ -237,7 +237,13 @@ fun LoketScreen(
                 onReset = onReset,
             )
 
-            is LoketState.Idle -> Text("Memuat...", fontSize = 16.sp)
+            // ⭐⭐⭐ BUKAN "Memuat..." — `Idle` berarti tidak ada aksi berjalan.
+            //   Teks "Memuat..." yang nyangkut di sini yang bikin kasir mengira
+            //   scan pertama gagal (bukti operator 3 Des 2026).
+            is LoketState.Idle -> Text(
+                "Tap kartu di reader atau ketik nomor kartu.",
+                fontSize = 16.sp,
+            )
             is LoketState.CardReady -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Pilih nominal di atas.", fontSize = 16.sp)
                 OutlinedTextField(

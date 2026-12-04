@@ -101,6 +101,87 @@ class LoketCardValidationDebounceTest {
             throw UnsupportedOperationException()
     }
 
+    /**
+     * ⭐ Fake API dengan GERBANG pada load nominal — supaya urutan bisa dikontrol:
+     * validasi kartu selesai DULU, baru load nominal selesai belakangan.
+     */
+    private class GatedAmountsPrepaidApi : PrepaidApi {
+        val amountsGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var validateCalls = 0
+
+        override suspend fun cardValidation(body: ValidationRequest): ApiEnvelope<ValidationCardData> {
+            validateCalls++
+            return ApiEnvelope(
+                data = ValidationCardData(
+                    cardNumber = body.cardNumber,
+                    cardUid = "4B0502B9112233",
+                    cardDepositAmount = "0",
+                    isBlock = false,
+                    isSuspect = false,
+                    isExists = true,
+                ),
+                response = ApiResponse(code = 0, message = "OK"),
+            )
+        }
+
+        override suspend fun topupAmountList(body: TopupAmountListRequest): ApiEnvelope<DataTopupAmountList> {
+            amountsGate.await()
+            return ApiEnvelope(
+                data = DataTopupAmountList(listOf(50000, 100000)),
+                response = ApiResponse(code = 0, message = "OK"),
+            )
+        }
+
+        override suspend fun topupInquiry(body: TopupInquiryRequest): ApiEnvelope<DataTopupInquiry> =
+            throw UnsupportedOperationException()
+
+        override suspend fun topupConfirm(body: TopupConfirmRequest): ApiEnvelope<DataTopupConfirm> =
+            throw UnsupportedOperationException()
+
+        override suspend fun deduct(body: DeductPrepaidRequest): ApiEnvelope<DataDeductPrepaid> =
+            throw UnsupportedOperationException()
+
+        override suspend fun refund(body: RefundPrepaidRequest): ApiEnvelope<DataRefundPrepaid> =
+            throw UnsupportedOperationException()
+
+        override suspend fun blockList(body: PrepaidBlockListRequest): ApiEnvelope<DataBlockList> =
+            throw UnsupportedOperationException()
+    }
+
+    @Test
+    fun `load nominal yang selesai belakangan tidak menimpa status kartu tervalidasi`() = runTest(dispatcher) {
+        // ⭐⭐⭐ REGRESI proven di tablet asli (3 Des 2026): grid/panel nominal
+        // baru muncul setelah kartu di-scan KEDUA. Akar: load nominal
+        // (saat app start) dan validasi kartu bisa berjalan BERBARUAN; kalau
+        // load nominal selesai belakangan ⇒ state `AmountsLoaded` menimpa
+        // `CardReady` ⇒ panel "Pilih nominal di atas." hilang ⇒ kasir
+        // mengira scan pertama gagal dan scan kartu lagi.
+        val api = GatedAmountsPrepaidApi()
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+
+        // Load nominal masih TERTAHAN di gerbang.
+        vm.onCardTyped("DEV-TEST-0001")
+        advanceUntilIdle()
+        assertTrue(
+            "kartu harus sudah tervalidasi (CardReady)",
+            vm.state.value is id.mdd.ticketing.loket.domain.LoketState.CardReady,
+        )
+
+        // ⭐ Baru load nominal selesai — SETELAH kartu tervalidasi.
+        api.amountsGate.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue(
+            "state TIDAK boleh berubah dari CardReady setelah load nominal selesai, dapat: ${vm.state.value}",
+            vm.state.value is id.mdd.ticketing.loket.domain.LoketState.CardReady,
+        )
+        assertEquals(
+            "nominal tetap tersedia",
+            listOf(50000, 100000),
+            vm.amounts.value,
+        )
+    }
+
     @Test
     fun `ketik 13 karakter hanya memicu satu request validasi`() = runTest(dispatcher) {
         val api = CountingPrepaidApi()

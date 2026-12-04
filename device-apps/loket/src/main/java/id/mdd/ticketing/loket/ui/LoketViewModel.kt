@@ -165,12 +165,25 @@ class LoketViewModel(
             when (val result = repository.topupAmounts(mid)) {
                 is LoketResult.Success -> {
                     _amounts.value = result.data.amounts
-                    _state.value = LoketFlow.onAmountsLoaded(result.data.amounts)
+                    // ⭐⭐⭐ JANGAN menimpa status kartu yang sudah tervalidasi.
+                    //   Load nominal (waktu app start) bisa selesai SETELAH
+                    //   validasi kartu ⇒ state `AmountsLoaded` menimpa
+                    //   `CardReady` ⇒ panel "Pilih nominal di atas." hilang
+                    //   ⇒ kasir harus scan kartu kedua (bukti operator
+                    //   3 Des 2026 di tablet asli).
+                    if (_state.value !is LoketState.CardReady) {
+                        _state.value = LoketFlow.onAmountsLoaded(result.data.amounts)
+                    }
                 }
-                is LoketResult.Failure ->
-                    _state.value = LoketFlow.onError(
-                        Operation.LOAD_AMOUNTS, result.code, result.message,
-                    )
+                is LoketResult.Failure -> {
+                    // ⭐⭐⭐ Error nominal tidak boleh menghapus status kartu.
+                    val current = _state.value
+                    if (current !is LoketState.CardReady) {
+                        _state.value = LoketFlow.onError(
+                            Operation.LOAD_AMOUNTS, result.code, result.message,
+                        )
+                    }
+                }
             }
         }
     }
