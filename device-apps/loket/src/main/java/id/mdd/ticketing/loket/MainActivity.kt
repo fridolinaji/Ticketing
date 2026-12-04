@@ -129,6 +129,9 @@ class MainActivity : ComponentActivity() {
                         // ⭐⭐⭐ Status reader DECARD (dari poller).
                         val readerReady by vm.readerReady.collectAsState()
 
+                        // ⭐⭐⭐ True saat registrasi kartu berjalan.
+                        val registering by vm.registeringCard.collectAsState()
+
                         LoketScreen(
                             state = state,
                             cardNumber = cardNumber,
@@ -137,6 +140,8 @@ class MainActivity : ComponentActivity() {
                             readerReady = readerReady,
                             onCardChanged = { vm.onCardTyped(it) },
                             onModeChanged = { },
+                            onRegisterCard = { vm.registerCard() },
+                            registering = registering,
                             onTopup = { amount -> vm.startTopup(amount, reffNo = "") },
                             onConfirm = { vm.confirmTopup() },
                             onDeduct = { amount -> vm.deduct(amount, reffNo = "") },

@@ -24,6 +24,12 @@ Route::prefix('api/v1')->group(function () {
     // Referensi
     Route::post('/get-block-list',      [PrepaidController::class, 'blockList']);
     Route::post('/card-validation',     [PrepaidController::class, 'cardValidation']);
+    // ⭐ Registrasi kartu dari device LOKET. WAJIB device-auth: merchant
+    //   diambil dari terminal device, bukan dari payload ⇒ tidak ada
+    //   permukaan cross-tenant (device A tidak bisa daftar kartu ke
+    //   merchant B).
+    Route::post('/card/register',        [PrepaidController::class, 'registerCard'])
+        ->middleware('device.auth');
     // ⭐ Key ceremony WAJIB device-auth: sertifikat kunci memakai shared key
     //   milik device itu sendiri (24 byte). Tanpa kredensial → state PENDING,
     //   bukan berpura-pura sukses.

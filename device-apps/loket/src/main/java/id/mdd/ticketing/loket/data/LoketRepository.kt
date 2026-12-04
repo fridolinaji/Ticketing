@@ -9,6 +9,8 @@ import id.mdd.ticketing.shared.api.DataTopupInquiry
 import id.mdd.ticketing.shared.api.DeductPrepaidRequest
 import id.mdd.ticketing.shared.api.PrepaidApi
 import id.mdd.ticketing.shared.api.RefundPrepaidRequest
+import id.mdd.ticketing.shared.api.RegisterCardData
+import id.mdd.ticketing.shared.api.RegisterCardRequest
 import id.mdd.ticketing.shared.api.TicketingCode
 import id.mdd.ticketing.shared.api.TopupAmountListRequest
 import id.mdd.ticketing.shared.api.TopupConfirmRequest
@@ -42,6 +44,23 @@ class LoketRepository(private val api: PrepaidApi) {
     /** Validasi kartu sebelum transaksi. */
     suspend fun validateCard(cardNumber: String, cardUid: String): LoketResult<ValidationCardData> =
         call { api.cardValidation(ValidationRequest(cardNumber = cardNumber, cardUid = cardUid)) }
+
+    /**
+     * ⭐ Daftarkan kartu ke server.
+     *
+     * ⚠️ Merchant di server diambil dari terminal device — `mid` sengaja
+     *    tidak dikirim (device tidak boleh memilih merchant tujuan).
+     */
+    suspend fun registerCard(
+        tid: String,
+        cardUid: String,
+        cardNumber: String = "",
+    ): LoketResult<RegisterCardData> =
+        call {
+            api.registerCard(
+                RegisterCardRequest(tid = tid, cardUid = cardUid, cardNumber = cardNumber)
+            )
+        }
 
     /**
      * ⭐ FASE 1 top-up — saldo BELUM berubah, hanya dapat `approval_code`.

@@ -8,8 +8,10 @@ use App\Models\Card;
 use App\Models\CardBlock;
 use App\Models\CardHistory;
 use App\Models\Merchant;
+use App\Models\Outlet;
 use App\Models\Product;
 use App\Models\Terminal;
+use App\Services\Card\CardRegistrationService;
 use App\Services\Prepaid\CardLedger;
 use App\Services\Prepaid\PrepaidContext;
 use App\Services\Prepaid\TopupService;
@@ -34,6 +36,7 @@ class PrepaidController extends Controller
     public function __construct(
         private readonly TopupService $topup,
         private readonly CardLedger $ledger,
+        private readonly CardRegistrationService $registration,
     ) {}
 
     // ── 1. daftar nominal top-up ────────────────────────────────────────
@@ -140,6 +143,64 @@ class PrepaidController extends Controller
         }
 
         return PrepaidResponse::make(TicketingCode::NO_ERROR, null, $payload);
+    }
+
+
+    /**
+     * ⭐⭐⭐ Registrasi kartu dari device LOKET — `POST /api/v1/card/register`.
+     *
+     * ⚠️ MERCHANT DIAMBIL DARI TERMINAL (hasil middleware `device.auth`),
+     *    BUKAN dari payload. `PrepaidContext::fromRequest()` memang
+     *    mengizinkan merchant dari payload (`mid`) — pola itu TIDAK dipakai
+     *    di sini: kalau merchant ikut payload, device bisa mendaftarkan
+     *    kartu ke merchant lain (cross-tenant).
+     *
+     * ⚠️ Registrasi di server TIDAK mengaktifkan kartu fisik. Aktivasi
+     *    kartu (binding kartu↔produk) adalah langkah native terpisah di
+     *    sisi device dan harus sukses lebih dulu (fail-closed, lihat
+     *    `LoketCardCoordinator.registerCard()`).
+     */
+    public function registerCard(Request $request): JsonResponse
+    {
+        $terminal = $request->attributes->get('gate_terminal');
+
+        if (! $terminal instanceof Terminal) {
+            return PrepaidResponse::make(
+                TicketingCode::ERROR_HOST_VALIDATION_FAILED,
+                'Terminal tidak terautentikasi',
+                null,
+                $request,
+                401,
+            );
+        }
+
+        $merchant = Merchant::query()->find($terminal->merchant_id);
+
+        if (! $merchant) {
+            return PrepaidResponse::make(
+                TicketingCode::ERROR_HOST_VALIDATION_FAILED,
+                'Merchant terminal tidak ditemukan',
+                null,
+                $request,
+                401,
+            );
+        }
+
+        $outlet = $terminal->outlet_id ? Outlet::query()->find($terminal->outlet_id) : null;
+
+        // ⭐ Konteks merchant DIKUNCI ke merchant terminal device.
+        $ctx = new PrepaidContext($merchant, $outlet, $terminal);
+
+        $card = $this->registration->register($request->all(), $ctx);
+
+        return PrepaidResponse::make(TicketingCode::NO_ERROR, null, [
+            'card_number'   => $card->card_number,
+            'card_uid'      => $card->card_uid,
+            'is_exists'     => true,
+            'status'        => $card->status,
+            'balance'       => (string) $card->balance_cached,
+            'registered_at' => optional($card->registered_at)->toIso8601String(),
+        ]);
     }
 
     // ── 8. key ceremony (dipakai loket & gate) ──────────────────────────

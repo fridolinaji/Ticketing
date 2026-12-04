@@ -55,6 +55,10 @@ fun LoketScreen(
     amounts: List<Int>,
     onCardChanged: (String) -> Unit,
     onModeChanged: (LoketMode) -> Unit,
+    /** ⭐ Daftarkan kartu ke server (aktivasi fisik dulu, fail-closed). */
+    onRegisterCard: () -> Unit = {},
+    /** ⭐ True saat registrasi kartu sedang berjalan. */
+    registering: Boolean = false,
     onTopup: (Int) -> Unit,
     onConfirm: () -> Unit,
     onDeduct: (Int) -> Unit,
@@ -120,6 +124,30 @@ fun LoketScreen(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 8.dp),
                     )
+
+                    // ⭐⭐⭐ KARTU BELUM TERDAFTAR → tombol registrasi.
+                    //
+                    // ⚠️ Registrasi = aktivasi kartu fisik DULU (fail-closed),
+                    //    baru daftar ke server. Opsi A disetujui Aji 4 Des 2026.
+                    if (!card.isExists) {
+                        Button(
+                            onClick = onRegisterCard,
+                            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                            enabled = !registering,
+                        ) {
+                            Text(
+                                if (registering) "Mendaftarkan..."
+                                else "Daftarkan kartu ini",
+                            )
+                        }
+                        Text(
+                            "Kartu belum terdaftar di server. Tekan tombol untuk " +
+                                "mengaktifkan kartu lalu mendaftarkannya.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
                 }
             }
         }

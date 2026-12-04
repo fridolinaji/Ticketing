@@ -36,4 +36,14 @@ interface PrepaidApi {
 
     @POST("api/v1/card-validation")
     suspend fun cardValidation(@Body body: ValidationRequest): ApiEnvelope<ValidationCardData>
+
+    /**
+     * ⭐ Registrasi kartu (device LOKET).
+     *
+     * ⛔ Endpoint ini WAJIB device-auth. Token device dikirim sebagai header
+     *    `X-Device-Token` oleh `ApiClientFactory` ⇒ server mengunci merchant
+     *    ke terminal device (bukan dari payload).
+     */
+    @POST("api/v1/card/register")
+    suspend fun registerCard(@Body body: RegisterCardRequest): ApiEnvelope<RegisterCardData>
 }

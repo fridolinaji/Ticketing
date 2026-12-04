@@ -58,6 +58,17 @@ class LoketViewModel(
     /** Poller pembaca kartu (null ⇒ polling belum diaktifkan). */
     private var cardPoller: CardReaderPoller? = null
 
+    /**
+     * ⭐⭐⭐ True saat proses registrasi kartu berjalan (aktivasi fisik →
+     *    daftar server).
+     *
+     * ⚠️ Dipisah dari [LoketState] dengan sengaja: kalau jadi state baru,
+     *    panel "Kartu" beserta tombol registrasi ikut hilang (dan `when`
+     *    di UI jadi eksklusif). Flag ini hanya mematikan tombol.
+     */
+    private val _registeringCard = MutableStateFlow(false)
+    val registeringCard: StateFlow<Boolean> = _registeringCard.asStateFlow()
+
     private val _state = MutableStateFlow<LoketState>(LoketState.Idle)
     val state: StateFlow<LoketState> = _state.asStateFlow()
 
@@ -260,6 +271,82 @@ class LoketViewModel(
 
         viewModelScope.launch {
             validateCardNow(number)
+        }
+    }
+
+    /**
+     * ⭐⭐⭐ DAFTARKAN KARTU (device LOKET).
+     *
+     * ⭐ URUTAN (fail-closed, Opsi A disetujui Aji 4 Des 2026):
+     * ```
+     * 1) coordinator.registerCard()  → baca UID + AKTIVASI kartu fisik
+     * 2) repository.registerCard()    → daftarkan ke server
+     * 3) validateCardNow()            → kartu jadi "terdaftar" (isExists=true)
+     * ```
+     * ⚠️ Kalau aktivasi fisik GAGAL ⇒ **server TIDAK boleh dipanggil**
+     *    (jangan sampai ada kartu terdaftar di server tanpa kartu aktif).
+     * ⚠️ Registrasi server TIDAK mengaktifkan kartu fisik — itu langkah 1.
+     */
+    fun registerCard() {
+        val current = _state.value as? LoketState.CardReady ?: return
+        if (current.isExists) return
+
+        val coord = coordinator
+        if (coord == null) {
+            _state.value = LoketFlow.onError(
+                Operation.REGISTER_CARD,
+                TicketingCode.ERROR_UNKNOWN,
+                "Koordinator kartu tidak tersedia — registrasi ditolak.",
+            )
+            return
+        }
+
+        _registeringCard.value = true
+
+        viewModelScope.launch {
+            // 1) Aktivasi fisik (fail-closed di dalam coordinator).
+            val outcome = try {
+                coord.registerCard(cardNumber = current.cardNumber)
+            } catch (e: CardException) {
+                _registeringCard.value = false
+                _state.value = LoketFlow.onError(
+                    Operation.REGISTER_CARD,
+                    e.ticketingCode,
+                    e.message ?: "Aktivasi kartu gagal.",
+                )
+                return@launch
+            }
+
+            if (outcome == null) {
+                _registeringCard.value = false
+                _state.value = LoketFlow.onError(
+                    Operation.REGISTER_CARD,
+                    TicketingCode.ERROR_UNKNOWN,
+                    "Aktivasi kartu fisik gagal — kartu tidak didaftarkan.",
+                )
+                return@launch
+            }
+
+            // 2) Daftar ke server (merchant di server = merchant terminal).
+            when (val result = repository.registerCard(
+                tid = tid,
+                cardUid = outcome.cardUidHex,
+                cardNumber = outcome.cardNumber.ifBlank { current.cardNumber },
+            )) {
+                is LoketResult.Success -> {
+                    // 3) Validasi ulang ⇒ kartu sekarang isExists=true.
+                    _cardNumber.value = current.cardNumber
+                    validateCardNow(current.cardNumber)
+                }
+
+                is LoketResult.Failure ->
+                    _state.value = LoketFlow.onError(
+                        Operation.REGISTER_CARD, result.code, result.message,
+                    )
+            }
+
+            // ⭐ Flag ALWAYS dimatikan — baik sukses maupun gagal.
+            _registeringCard.value = false
         }
     }
 

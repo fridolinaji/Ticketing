@@ -94,6 +94,20 @@ data class PrepaidBlockListRequest(
     @SerialName("mid") val mid: String,
 )
 
+/**
+ * ⭐ Registrasi kartu dari device LOKET.
+ *
+ * ⚠️ `mid` SENGAJA TIDAK ADA di sini: merchant diambil server dari
+ *    terminal device (`device.auth`), bukan dari payload ⇒ device tidak
+ *    bisa mendaftarkan kartu ke merchant lain (cross-tenant).
+ */
+@Serializable
+data class RegisterCardRequest(
+    @SerialName("tid") val tid: String = "",
+    @SerialName("card_uid") val cardUid: String = "",
+    @SerialName("card_number") val cardNumber: String = "",
+)
+
 // ── response ───────────────────────────────────────────────────────────────
 
 @Serializable
@@ -137,6 +151,22 @@ data class DataRefundPrepaid(
 @Serializable
 data class DataBlockList(
     @SerialName("block_list") val blockList: List<String> = emptyList(),
+)
+
+/**
+ * ⭐ Hasil registrasi kartu di server.
+ *
+ * `is_exists` = true ⇒ kartu sudah terdaftar ⇒ validasi berikutnya
+ * mengizinkan transaksi.
+ */
+@Serializable
+data class RegisterCardData(
+    @SerialName("card_number") val cardNumber: String = "",
+    @SerialName("card_uid") val cardUid: String = "",
+    @SerialName("is_exists") val isExists: Boolean = false,
+    @SerialName("status") val status: String = "",
+    @SerialName("balance") val balance: String = "",
+    @SerialName("registered_at") val registeredAt: String = "",
 )
 
 @Serializable

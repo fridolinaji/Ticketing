@@ -94,6 +94,7 @@ sealed interface LoketState {
 
 enum class Operation {
     LOAD_AMOUNTS,
+    REGISTER_CARD,
     VALIDATE_CARD,
     TOPUP_INQUIRY,
     TOPUP_CONFIRM,

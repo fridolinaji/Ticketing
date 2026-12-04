@@ -11,6 +11,8 @@ import id.mdd.ticketing.shared.api.DataTopupConfirm
 import id.mdd.ticketing.shared.api.DataTopupInquiry
 import id.mdd.ticketing.shared.api.DeductPrepaidRequest
 import id.mdd.ticketing.shared.api.PrepaidApi
+import id.mdd.ticketing.shared.api.RegisterCardData
+import id.mdd.ticketing.shared.api.RegisterCardRequest
 import id.mdd.ticketing.shared.api.PrepaidBlockListRequest
 import id.mdd.ticketing.shared.api.RefundPrepaidRequest
 import id.mdd.ticketing.shared.api.TopupAmountListRequest
@@ -99,6 +101,9 @@ class LoketCardValidationDebounceTest {
 
         override suspend fun blockList(body: PrepaidBlockListRequest): ApiEnvelope<DataBlockList> =
             throw UnsupportedOperationException()
+
+        override suspend fun registerCard(body: RegisterCardRequest): ApiEnvelope<RegisterCardData> =
+            throw UnsupportedOperationException()
     }
 
     /**
@@ -145,6 +150,9 @@ class LoketCardValidationDebounceTest {
             throw UnsupportedOperationException()
 
         override suspend fun blockList(body: PrepaidBlockListRequest): ApiEnvelope<DataBlockList> =
+            throw UnsupportedOperationException()
+
+        override suspend fun registerCard(body: RegisterCardRequest): ApiEnvelope<RegisterCardData> =
             throw UnsupportedOperationException()
     }
 
