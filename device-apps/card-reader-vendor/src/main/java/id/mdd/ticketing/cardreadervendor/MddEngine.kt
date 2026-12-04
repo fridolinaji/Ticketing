@@ -28,6 +28,17 @@ interface MddEngine {
             31 * (31 * balance + cardType) + uid.contentHashCode()
     }
 
+    /**
+     * ⭐⭐⭐ Jalankan operasi kartu sebagai SATU rangkaian atomik.
+     *
+     * ⛔ Tanpa ini, poller (scan ±400 ms) bisa menyela di tengah
+     *    rangkaian `findCard` → `authenticate` → `readBlock` dan
+     *    melepas kartu yang sedang diautentikasi (`dc_reset`).
+     *
+     * @see id.mdd.ticketing.shared.card.CardReader.withExclusiveAccess
+     */
+    fun <T> withExclusiveAccess(block: () -> T): T
+
     /** Aktivasi library ticketing (sekali per aplikasi). */
     fun activateLibrary(): Boolean
 
@@ -102,6 +113,22 @@ interface MddEngine {
     /** Potong saldo (untuk GATE). */
     fun deduct(sessionId: Int, amount: Int): Boolean
 
-    /** Registrasi/aktivasi kartu (untuk LOKET). */
-    fun activateCard(): Boolean
+    /**
+     * ⭐⭐⭐ Lepaskan kartu dari reader (`dc_halt` + `dc_reset`).
+     *
+     * Pemakaian:
+     * - setelah operasi kartu gagal (aktivasi ditolak, MAC tak cocok);
+     * - setelah selesai memakai kartu di dalam satu rangkaian atomik.
+     */
+    fun releaseCard()
+
+    /**
+     * Registrasi/aktivasi kartu TIDAK lagi lewat vendor JNI.
+     *
+     * Jalur vendor (`mddTicketingActivate` + `mddTicketingValidateKeyJNI`)
+     * membutuhkan hierarki kunci vendor (MK/MC/WK) yang tidak tersedia ⇒
+     * tidak bisa dipakai. Aktivasi sekarang memakai jalur internal kita:
+     * `id.mdd.ticketing.shared.card.ValueBlockActivator` (tulis value block
+     * awal yang valid).
+     */
 }

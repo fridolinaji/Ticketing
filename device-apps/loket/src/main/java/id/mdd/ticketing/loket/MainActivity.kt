@@ -232,7 +232,11 @@ private class LoketViewModelFactory(
             val cardService = CardServiceFactory.createWithMdd(ctx, engine = engine!!)
             LoketCardCoordinator(
                 cardService = cardService,
-                activator = MddCardReader(engine),
+                // ⭐⭐⭐ Aktivasi kartu lewat JALUR INTERNAL
+                // (`ValueBlockActivator`) — bukan vendor JNI
+                // (`mddTicketingActivate`) yang butuh hierarki kunci vendor
+                // (MK/MC/WK) yang tidak tersedia.
+                activator = cardService.activator,
                 // ⭐⭐⭐ FAIL-CLOSED: tanpa parity device↔server yang
                 // terbukti, loket tidak boleh menulis/aktivasi kartu.
                 deviceReady = { keyReadiness?.isVerified == true },

@@ -176,20 +176,44 @@ class LoketCardCoordinator(
             )
         }
 
-        // 1) Baca UID dari kartu (MAC tervalidasi oleh MifareCardSession).
-        val read = cardService.read(timeoutMs = timeoutMs)
+        // ⭐⭐⭐ URUTAN VENDOR (terbukti dari source vendor
+        // `MifareTicketing.activateLibrary()`):
+        // ```
+        // findCard(5000, ...)          ← DETECT kartu (TANPA baca value block)
+        // mddTicketingActivate(...)   ← AKTIVASI / binding kartu ke produk
+        // mddTicketingValidateKeyJNI  ← validasi key hasil aktivasi
+        // ```
+        //
+        // ⛔ VERSI SEBELUMNYA salah urutan: `cardService.read()` (verifikasi
+        // MAC value block) dijalankan DULU. Kartu yang belum diaktivasi belum
+        // punya value block valid ⇒ CRC/MAC gagal ⇒ "notif gagal" dan
+        // aktivasi tidak pernah dijalankan (bukti operator 4 Des 2026).
+        //
+        // ⭐⭐⭐ ATOMIK: `detect` → `activate` → `read` dalam satu scope.
+        //    Tanpa ini, poller (±400 ms) bisa menyela di tengah dan
+        //    melepas kartu yang sedang diaktivasi (`dc_reset`) ⇒
+        //    "notif gagal" + reader macet.
+        return cardService.withExclusiveAccess {
+            // 1) DETEKSI kartu — UID saja, tanpa auth & tanpa verifikasi MAC.
+            val detectedUid = cardService.detectCard(timeoutMs = timeoutMs)
 
-        // 2) Aktifkan / binding kartu ke produk.
-        val activated = activator?.activate() ?: false
-        if (!activated) {
-            return null
+            // 2) Aktifkan / binding kartu ke produk.
+            val activated = activator?.activate() ?: false
+            if (!activated) {
+                return@withExclusiveAccess null
+            }
+
+            // 3) Baru baca saldo (setelah aktivasi, value block sudah valid).
+            //    Saldo authoritative tetap server; hasil baca hanya informatif.
+            val balance = runCatching { cardService.read(timeoutMs = timeoutMs).balance }
+                .getOrElse { 0 }
+
+            RegistrationOutcome(
+                cardUidHex = detectedUid,
+                cardNumber = cardNumber.orEmpty(),
+                balance = balance,
+            )
         }
-
-        return RegistrationOutcome(
-            cardUidHex = read.uidHex,
-            cardNumber = cardNumber.orEmpty(),
-            balance = read.balance,
-        )
     }
 
     /** Hasil registrasi kartu (bagian kartu). */

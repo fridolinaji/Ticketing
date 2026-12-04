@@ -38,6 +38,27 @@ class MifareCardSession(
         }
     }
 
+    /**
+     * ⭐⭐⭐ DETEKSI KARTU SAJA — tanpa autentikasi, tanpa verifikasi MAC.
+     *
+     * ⭐ Dipakai oleh alur **registrasi/aktivasi** kartu. Vendor
+     * (`MifareTicketing.activateLibrary`) juga begini: `findCard` dulu,
+     * baru `mddTicketingActivate`, baru baca value block.
+     *
+     * ⚠️ Value block kartu yang BELUM diaktivasi belum punya MAC valid ⇒
+     *   `readBalance()` pada kartu seperti itu gagal dengan CRC error
+     *   (bukti operator 4 Des 2026: "klik tombol registrasi → notif gagal").
+     */
+    fun detectCard(timeoutMs: Int = 5000): CardHandle =
+        reader.findCard(timeoutMs) ?: throw CardException.notFound()
+
+    /**
+     * ⭐⭐⭐ Jalankan rangkaian kartu sebagai SATU bagian atomik.
+     *
+     * @see id.mdd.ticketing.shared.card.CardReader.withExclusiveAccess
+     */
+    fun <T> withExclusiveAccess(block: () -> T): T = reader.withExclusiveAccess(block)
+
     /** Hasil pembacaan kartu. */
     data class Balance(
         val handle: CardHandle,
@@ -62,7 +83,15 @@ class MifareCardSession(
      *
      * @throws CardException dengan kode 65488 / 20481 / 20485 / 4135
      */
-    fun readBalance(timeoutMs: Int = 5000, block: Int = MifareLayout.MAIN_VALUE_BLOCK): Balance {
+    fun readBalance(timeoutMs: Int = 5000, block: Int = MifareLayout.MAIN_VALUE_BLOCK): Balance =
+        // ⭐⭐⭐ ATOMIK: `findCard` → `authenticate` → `readBlock` jalan dalam
+        // satu scope ⇒ poller (±400 ms) tidak bisa menyela di tengah dan
+        // melepas kartu yang sedang diautentikasi (`dc_reset`).
+        reader.withExclusiveAccess {
+            readBalanceLocked(timeoutMs, block)
+        }
+
+    private fun readBalanceLocked(timeoutMs: Int, block: Int): Balance {
         val handle = reader.findCard(timeoutMs) ?: throw CardException.notFound()
 
         if (handle.tech != CardTech.MIFARE_CLASSIC) {
@@ -97,14 +126,17 @@ class MifareCardSession(
     ): Balance {
         require(amount > 0) { "Nominal top-up harus > 0" }
 
-        val current = readBalance(timeoutMs, block)
-        val updated = current.valueBlock
-            .copy(balance = current.balance + amount)
-            .signedWithCounter(counterPolicy.next(current.counter), block)
+        // ⭐⭐⭐ ATOMIK: baca → tulis → verifikasi-read-back dalam satu scope.
+        return reader.withExclusiveAccess {
+            val current = readBalanceLocked(timeoutMs, block)
+            val updated = current.valueBlock
+                .copy(balance = current.balance + amount)
+                .signedWithCounter(counterPolicy.next(current.counter), block)
 
-        writeAndVerify(current.handle, current.block, updated)
+            writeAndVerify(current.handle, current.block, updated)
 
-        return Balance(current.handle, updated, current.block)
+            Balance(current.handle, updated, current.block)
+        }
     }
 
     /**
@@ -122,21 +154,24 @@ class MifareCardSession(
     ): Balance {
         require(amount > 0) { "Nominal potong harus > 0" }
 
-        val current = readBalance(timeoutMs, block)
+        // ⭐⭐⭐ ATOMIK: baca → tulis → verifikasi-read-back dalam satu scope.
+        return reader.withExclusiveAccess {
+            val current = readBalanceLocked(timeoutMs, block)
 
-        if (current.balance < amount) {
-            throw CardException.insufficientFund(
-                "Saldo ${current.balance} tidak cukup untuk ${amount}"
-            )
+            if (current.balance < amount) {
+                throw CardException.insufficientFund(
+                    "Saldo ${current.balance} tidak cukup untuk ${amount}"
+                )
+            }
+
+            val updated = current.valueBlock
+                .copy(balance = current.balance - amount)
+                .signedWithCounter(counterPolicy.next(current.counter), block)
+
+            writeAndVerify(current.handle, current.block, updated)
+
+            Balance(current.handle, updated, current.block)
         }
-
-        val updated = current.valueBlock
-            .copy(balance = current.balance - amount)
-            .signedWithCounter(counterPolicy.next(current.counter), block)
-
-        writeAndVerify(current.handle, current.block, updated)
-
-        return Balance(current.handle, updated, current.block)
     }
 
     // ── internal ──────────────────────────────────────────────────────────

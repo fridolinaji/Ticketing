@@ -1,6 +1,5 @@
 package id.mdd.ticketing.cardreadervendor
 
-import id.mdd.ticketing.shared.card.CardActivator
 import id.mdd.ticketing.shared.card.CardHandle
 import id.mdd.ticketing.shared.card.CardReader
 import id.mdd.ticketing.shared.card.CardTech
@@ -39,14 +38,7 @@ import id.mdd.ticketing.shared.card.CardTech
  */
 class MddCardReader(
     private val engine: MddEngine,
-) : CardReader, CardActivator {
-
-    /**
-     * ⭐⭐ Aktifkan kartu (binding ke produk) via engine vendor.
-     *
-     * Delegasi ke [MddEngine.activateCard] — `mddTicketingActivate()`.
-     */
-    override fun activate(): Boolean = engine.activateCard()
+) : CardReader {
 
     override fun findCard(timeoutMs: Int): CardHandle? {
         val card = engine.readCard(timeoutMs) ?: return null
@@ -63,4 +55,22 @@ class MddCardReader(
         engine.writeBlock(block, data)
 
     override fun isPresent(handle: CardHandle): Boolean = engine.isCardPresent()
+
+    /**
+     * ⭐⭐⭐ Lepaskan kartu dari reader (`dc_halt` + `dc_reset`).
+     *
+     * Dipanggil setelah operasi kartu gagal supaya reader kembali bisa
+     * membaca (bukti lapangan 4 Des 2026: setelah aktivasi ditolak, kartu
+     * tertinggal *selected* ⇒ anti-collision selalu `1003`).
+     */
+    override fun release(handle: CardHandle) {
+        engine.releaseCard()
+    }
+
+    /**
+     * ⭐⭐⭐ Rangkaian kartu atomik — poller tidak boleh menyela.
+     *
+     * @see id.mdd.ticketing.shared.card.CardReader.withExclusiveAccess
+     */
+    override fun <T> withExclusiveAccess(block: () -> T): T = engine.withExclusiveAccess(block)
 }

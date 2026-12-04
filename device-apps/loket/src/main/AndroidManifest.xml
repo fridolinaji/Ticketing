@@ -99,6 +99,19 @@
             </intent-filter>
         </receiver>
 
+        <!-- ⭐⭐⭐ Probe autentikasi sektor (read-only, Sesi C Tahap 2B).
+             Membedakan kartu circulating (kunci venue) vs kartu blank
+             (factory key) dalam 1 kali jalan.
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.SECTOR_AUTH_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.SectorAuthProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.SECTOR_AUTH_PROBE" />
+            </intent-filter>
+        </receiver>
+
+
         <!-- ⭐⭐ Receiver probe NFC built-in (field work Task T3).
              `adb shell am broadcast -a id.mdd.ticketing.cardreadernfc.PROBE`
              ⚠️ Butuh app loket TERBUKA di tablet — `enableReaderMode`

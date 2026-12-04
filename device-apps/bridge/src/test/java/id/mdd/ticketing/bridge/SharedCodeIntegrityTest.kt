@@ -50,12 +50,46 @@ class SharedCodeIntegrityTest {
                 "522056ac656f6f91c2ccb1e6c49fc77d15be065ac6865e61bc5913297325a59e",
             // ⭐ Diperbarui 25 Nov 2026 — T-7: `INSUFFICIENT_FUND` 4106 → 4099
             //   (kode vendor + PHP), supaya server mengenali "saldo tidak cukup".
+            //   ⭐⭐⭐ Diperbarui 4 Des 2026 — Sesi C Tahap 2B (lanjutan).
+            //   Ditambah satu method baru: `release(handle)` — melepas kartu
+            //   dari reader (`dc_halt` + `dc_reset`) setelah operasi kartu
+            //   GAGAL. Tanpa itu kartu tertinggal *selected* ⇒ anti-collision
+            //   selalu `1003` ⇒ reader macet (gejala lapangan 4 Des 2026).
+            //   Default = no-op ⇒ test double tidak berubah.
             "shared/src/main/java/id/mdd/ticketing/shared/card/CardReader.kt" to
-                "fdf5ce8d28bc0585dc2cab335eb83af932a20549695445b69a9e9021c0a5677c",
+                "355284025fd7fb93f3575d22538bbc5d90fb60a4bd4ae113a9bb0fe68c2e07d9",
             // ⭐ Diperbarui 25 Nov 2026 — T-4: `block` diteruskan ke
             //   `signedWithCounter()` + parameter `block` di readBalance/topUp/deduct.
+            //
+            // ⭐⭐⭐ Diperbarui 4 Des 2026 — Sesi C Tahap 2B (BUG-1 "notif gagal").
+            //   Perubahan **ADITIF SAJA**: satu method baru
+            //   `detectCard(timeoutMs)` — mencari UID SAJA, tanpa autentikasi
+            //   dan tanpa verifikasi MAC value block.
+            //   TIDAK ada logika `readBalance`/`topUp`/`deduct` yang berubah.
+            //
+            // ⭐⭐⭐ Diperbarui 4 Des 2026 — Sesi C Tahap 2B (lanjutan).
+            //   Kontrak `withExclusiveAccess()` (rangkaian kartu atomik)
+            //   ditambahkan ke interface `CardReader` — dipakai engine
+            //   produksi supaya poller tidak menyela di tengah
+            //   `detect → activate → read`.
+            //
+            //   ⚠️ Kenapa perlu: alur registrasi kartu tadinya memanggil
+            //   `read()` DULU ⇒ verifikasi MAC pada kartu yang BELUM
+            //   diaktivasi gagal ⇒ "notif gagal" ⇒ aktivasi tidak pernah
+            //   dijalankan. Vendor (`MifareTicketing.activateLibrary`) juga
+            //   begini: `findCard` → `mddTicketingActivate` → baca value block.
+            //   Cover oleh `LoketCardCoordinatorTest` ("kartu belum
+            //   diaktivasi MAC rusak, aktivasi tetap dijalankan").
+            //
+            // ⭐⭐⭐ Diperbarui 4 Des 2026 — Sesi C Tahap 2B (lanjutan).
+            //   `withExclusiveAccess()` kini dipakai juga oleh
+            //   `detectCard()` dan `topUp()`/`deduct()` sudah atomik.
+            //   Rantai `detect → activate → read` dijalankan sebagai SATU
+            //   rangkaian ⇒ poller (±400 ms) tidak bisa menyela dan
+            //   melepas kartu (`dc_reset`) di tengah aktivasi.
+            //   Logika MAC/counter/read-after-write TIDAK berubah.
             "shared/src/main/java/id/mdd/ticketing/shared/card/MifareCardSession.kt" to
-                "d067ce6a1e0e5a7739ce5526276c2fe5104d3af87c7eed6947cf90622c94cd8a",
+                "690fd0e6d652dcc7dad7fa353d2c9537a5cb9262c8a560946c82d6e72d3442d7",
             "shared/src/main/java/id/mdd/ticketing/shared/card/MifareLayout.kt" to
                 "a5a1b31e6e22307531ef1b007382653f4a4fd3c16fc79c3df952bd115db4d27b",
             "shared/src/main/java/id/mdd/ticketing/shared/card/ValueBlock.kt" to
@@ -82,8 +116,24 @@ class SharedCodeIntegrityTest {
             //   sesudahnya tetap dijaga). Cover oleh
             //   `LoketCardCoordinatorTest` ("UID tidak cocok ditolak sebelum
             //   menulis").
+            //
+            // ⭐⭐⭐ Diperbarui 4 Des 2026 — Sesi C Tahap 2B (BUG-1 "notif gagal").
+            //   Perubahan **ADITIF SAJA**: satu method baru
+            //   `detectCard(timeoutMs)` — pass-through ke
+            //   `MifareCardSession.detectCard()`. TIDAK ada logika
+            //   `read`/`topUp`/`deduct`/`assertUidMatches` yang berubah.
+            //   Alasan & cover: lihat entri `MifareCardSession.kt` di atas.
+            //
+            // ⭐⭐⭐ Diperbarui 4 Des 2026 — Sesi C Tahap 2B (lanjutan).
+            //   Perubahan **ADITIF SAJA**: satu property baru
+            //   `activator: CardActivator` (= `ValueBlockActivator`) —
+            //   aktivasi kartu lewat jalur internal (tulis value block awal
+            //   yang valid), bukan vendor JNI `mddTicketingActivate` yang
+            //   butuh hierarki kunci vendor (MK/MC/WK) yang tidak tersedia.
+            //   TIDAK ada logika `read`/`topUp`/`deduct`/`assertUidMatches`
+            //   yang berubah. Cover oleh `ValueBlockActivatorTest`.
             "bridge/src/main/java/id/mdd/ticketing/bridge/card/CardService.kt" to
-                "2e28843e909cf5d2490521a84d7639191a56435bd5d0365d342c1b5879658a7a",
+                "d6f9bbbcd95b50fea5b6a81edfe568b5bcc840daeb9bf8d73c60b13b89fa7954",
             // ⭐ Ditambahkan 25 Nov 2026 — F8.1. `CardGateFlow` memuat aturan
             //   "palang hanya boleh dibuka setelah deduct sukses" ⇒ wajib
             //   tamper-proof.

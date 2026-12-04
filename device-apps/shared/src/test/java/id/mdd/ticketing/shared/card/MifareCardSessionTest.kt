@@ -21,6 +21,55 @@ class MifareCardSessionTest {
     private fun session(reader: FakeCardReader) =
         MifareCardSession(reader, CardKeys())
 
+    // ── ⭐⭐⭐ REGRESI: rangkaian kartu harus ATOMIK ────────────────────
+    //
+    // ⛔ BUG LAPANGAN (4 Des 2026): "klik registrasi → notif gagal", lalu
+    //    "reader tidak mau membaca kartu lagi".
+    //
+    // ⛔ Akar: poller memindai kartu tiap ±400 ms. Bila `findCard` →
+    //    `authenticate` → `readBlock` bukan SATU bagian atomik, poller bisa
+    //    menyela di tengah ⇒ `dc_reset()` melepas kartu yang sedang
+    //    diautentikasi ⇒ auth/read gagal DAN kartu tertinggal *selected*
+    //    ⇒ anti-collision berikutnya selalu `1003` ⇒ reader macet.
+    //
+    // ✅ Perbaikan: `CardReader.withExclusiveAccess` membungkus seluruh
+    //    rangkaian.
+    //
+    // ⭐ Test ini membuktikan `findCard` dijalankan DI DALAM scope eksklusif
+    //    (bukan di luar/di sela).
+
+    @Test
+    fun `read balance - seluruh rangkaian kartu jalan dalam satu scope eksklusif`() {
+        val reader = FakeCardReader()
+        reader.seedValueBlock(MifareLayout.MAIN_VALUE_BLOCK, balance = 75000, counter = 1)
+
+        val result = session(reader).readBalance()
+
+        assertEquals(75000, result.balance)
+        assertTrue(
+            "⭐⭐⭐ findCard WAJIB jalan di dalam scope eksklusif",
+            reader.findCardInsideExclusive,
+        )
+        assertTrue(
+            "⭐⭐⭐ scope eksklusif WAJIB dipakai",
+            reader.exclusiveCallCount >= 1,
+        )
+    }
+
+    @Test
+    fun `top up - seluruh rangkaian baca tulis jalan dalam satu scope eksklusif`() {
+        val reader = FakeCardReader()
+        reader.seedValueBlock(MifareLayout.MAIN_VALUE_BLOCK, balance = 20_000, counter = 0)
+
+        val result = session(reader).topUp(amount = 30_000)
+
+        assertEquals(50_000, result.balance)
+        assertTrue(
+            "⭐⭐⭐ findCard WAJIB jalan di dalam scope eksklusif",
+            reader.findCardInsideExclusive,
+        )
+    }
+
     // ── baca ─────────────────────────────────────────────────────────────
     @Test
     fun `read balance authenticates sector three and returns value`() {

@@ -1,10 +1,12 @@
 package id.mdd.ticketing.bridge.card
 
+import id.mdd.ticketing.shared.card.CardActivator
 import id.mdd.ticketing.shared.card.CardException
 import id.mdd.ticketing.shared.card.CardKeys
 import id.mdd.ticketing.shared.card.CardReader
 import id.mdd.ticketing.shared.card.MifareCardSession
 import id.mdd.ticketing.shared.card.MifareLayout
+import id.mdd.ticketing.shared.card.ValueBlockActivator
 
 /**
  * ⭐ F6.10 — Operasi kartu pada bridge.
@@ -25,12 +27,45 @@ class CardService(
 ) {
     private val session = MifareCardSession(reader, keys)
 
+    /**
+     * ⭐⭐⭐ Aktivator kartu — JALUR INTERNAL (bukan vendor JNI).
+     *
+     * Menulis value block awal yang valid ke kartu yang masih kosong
+     * (blok 12). Kartu yang MAC-nya sudah valid **tidak pernah** ditulis
+     * ulang ⇒ kartu circulating yang sudah punya saldo tetap utuh.
+     *
+     * @see id.mdd.ticketing.shared.card.ValueBlockActivator
+     */
+    val activator: CardActivator = ValueBlockActivator(reader, keys)
+
     /** Hasil pembacaan kartu (ringkas, tanpa data sensitif lain). */
     data class CardRead(
         val uidHex: String,
         val balance: Int,
         val counter: Int,
     )
+
+    /**
+     * ⭐⭐⭐ Deteksi kartu tanpa membaca value block.
+     *
+     * Dipakai alur registrasi/aktivasi: kartu yang belum diaktivasi belum
+     * punya MAC value block yang valid ⇒ `read()` akan gagal dengan CRC
+     * error. Detect ini hanya mencari UID.
+     *
+     * @return UID kartu (hex)
+     * @throws CardException kalau kartu tidak ditemukan
+     */
+    fun detectCard(timeoutMs: Int = 5000): String =
+        session.detectCard(timeoutMs).uidHex()
+
+    /**
+     * ⭐⭐⭐ Jalankan rangkaian kartu sebagai SATU bagian atomik.
+     *
+     * ⛔ Tanpa ini, poller (±400 ms) bisa menyela di tengah rangkaian
+     *    `detect` → `activate` → `read` dan melepas kartu yang sedang
+     *    diaktivasi (`dc_reset`) ⇒ "notif gagal" + reader macet.
+     */
+    fun <T> withExclusiveAccess(block: () -> T): T = reader.withExclusiveAccess(block)
 
     /**
      * Baca saldo kartu.

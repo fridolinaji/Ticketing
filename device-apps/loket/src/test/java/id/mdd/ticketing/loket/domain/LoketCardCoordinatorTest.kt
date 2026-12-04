@@ -32,6 +32,12 @@ class LoketCardCoordinatorTest {
         initialBalance: Int = 0,
         var failRead: Boolean = false,
         var failWrite: Boolean = false,
+        /**
+         * ⭐ Simulasi **kartu belum diaktivasi**: value block ada tapi
+         * MAC-nya rusak ⇒ `ValueBlockCrc.verify` gagal ⇒ `read()` lempar
+         * CRC error. Ini persis kondisi kartu baru sebelum aktivasi.
+         */
+        val brokenMac: Boolean = false,
     ) : CardReader {
         val calls = mutableListOf<String>()
 
@@ -50,7 +56,13 @@ class LoketCardCoordinatorTest {
 
         override fun readBlock(handle: CardHandle, block: Int): ByteArray {
             calls += "readBlock($block)"
-            return stored.toRaw()
+            // ⭐ MAC rusak ⇒ byte terakhir dibalik ⇒ CRC/MAC tidak cocok.
+            val raw = stored.toRaw()
+            return if (brokenMac) {
+                raw.copyOf().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 0xFF).toByte() }
+            } else {
+                raw
+            }
         }
 
         override fun writeBlock(handle: CardHandle, block: Int, data: ByteArray): Boolean {
@@ -241,6 +253,90 @@ class LoketCardCoordinatorTest {
         val coordinator = LoketCardCoordinator(cardService = service(reader), deviceReady = { true })
 
         assertTrue(coordinator.registerCard() == null)
+    }
+
+    /**
+     * ⭐⭐⭐ REGRESI BUG-1 (lapangan 4 Des 2026): "klik tombol registrasi →
+     * notif gagal".
+     *
+     * ⛔ VERSI LAMA: `registerCard()` menjalankan `cardService.read()` DULU.
+     *    `read()` memverifikasi **MAC value block**. Kartu yang BELUM
+     *    diaktivasi belum punya value block valid ⇒ CRC/MAC gagal ⇒
+     *    exception ⇒ "notif gagal" ⇒ aktivasi **tidak pernah dijalankan**.
+     *
+     * ✅ VERSI BARU (urutan vendor `MifareTicketing.activateLibrary`):
+     *    `detectCard` (UID saja, tanpa MAC) → `activate` → baru `read`.
+     *
+     * ⇒ Test ini memakai reader yang value block-nya **MAC-nya rusak**
+     *   (simulasi kartu belum diaktivasi). Aktivasi HARUS tetap jalan.
+     */
+    @Test
+    fun `registrasi - kartu belum diaktivasi MAC rusak, aktivasi tetap dijalankan`() {
+        // ⭐ MAC rusak ⇒ `read()` akan gagal dengan CRC error.
+        val reader = FakeCardReader(initialBalance = 0, brokenMac = true)
+        val activator = FakeActivator(succeed = true)
+
+        val coordinator = LoketCardCoordinator(
+            deviceReady = { true },
+            cardService = service(reader),
+            activator = activator,
+        )
+
+        val outcome = coordinator.registerCard(cardNumber = "CARD-001")
+
+        assertTrue("registrasi harus berhasil", outcome != null)
+        assertEquals(
+            "⭐⭐⭐ aktivasi WAJIB dijalankan sebelum baca MAC",
+            1,
+            activator.called,
+        )
+        assertEquals("4B0502B9112233", outcome!!.cardUidHex.uppercase())
+    }
+
+    /**
+     * ⭐⭐⭐ REGRESI BUG-2 (lapangan 4 Des 2026): "setelah registrasi, reader
+     * tidak mau membaca kartu lagi".
+     *
+     * ⛔ Akar: kartu tertinggal dalam state *selected* setelah auth gagal ⇒
+     *    anti-collision berikutnya (`dc_card_n_hex`) selalu `1003` ⇒ reader
+     *    "mati" walau app di-restart.
+     *
+     * ✅ Perbaikan: `dc_halt()` dipanggil saat auth gagal (kartu dilepas
+     *    dengan rapi) ⇒ reader kembali normal.
+     *
+     * ⇒ Di level koordinator, ini berarti: **auth gagal tidak boleh
+     *   menyisakan reader dalam keadaan rusak** — reader harus bisa
+     *   digunakan lagi (kartu berikutnya).
+     */
+    @Test
+    fun `registrasi - kartu tidak terbaca TIDAK boleh merusak reader untuk tap berikutnya`() {
+        val reader = FakeCardReader(initialBalance = 0, failRead = true)
+        val activator = FakeActivator(succeed = true)
+
+        val coordinator = LoketCardCoordinator(
+            deviceReady = { true },
+            cardService = service(reader),
+            activator = activator,
+        )
+
+        // Paksa error.
+        var thrown = false
+        try {
+            coordinator.registerCard()
+        } catch (e: Exception) {
+            thrown = true
+        }
+        assertTrue("kartu tidak terbaca harus lempar exception", thrown)
+
+        // ⭐ Reader harus pulih: kartu berikutnya (dan kartu yang sama)
+        //   masih bisa dibaca ⇒ `failRead` dimatikan.
+        reader.failRead = false
+        val second = coordinator.registerCard(cardNumber = "CARD-002")
+        assertTrue(
+            "⭐⭐⭐ reader harus pulih — kartu berikutnya harus bisa didaftarkan",
+            second != null,
+        )
+        assertEquals("4B0502B9112233", second!!.cardUidHex.uppercase())
     }
 
     @Test

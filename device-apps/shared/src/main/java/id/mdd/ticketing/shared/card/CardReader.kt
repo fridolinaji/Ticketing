@@ -37,6 +37,42 @@ interface CardReader {
 
     /** Kartu masih di posisi? */
     fun isPresent(handle: CardHandle): Boolean
+
+    /**
+     * ⭐⭐⭐ Lepaskan kartu dari reader setelah selesai dipakai.
+     *
+     * Dipanggil setelah operasi kartu **gagal** (mis. aktivasi ditolak).
+     * Tanpa ini, kartu tertinggal dalam state *selected* ⇒ anti-collision
+     * berikutnya selalu balas `1003` ⇒ reader tidak bisa membaca kartu lagi
+     * (gejala lapangan 4 Des 2026: "klik daftarkan → reader mati").
+     *
+     * Implementasi default = no-op (aman untuk fake reader / test).
+     */
+    fun release(handle: CardHandle) = Unit
+
+    /**
+     * ⭐⭐⭐ Jalankan operasi kartu sebagai **satu rangkaian atomik**.
+     *
+     * ⛔ MASALAH YANG DISELESAIKAN (lapangan 4 Des 2026):
+     *    "klik tombol registrasi → notif gagal" lalu
+     *    "reader tidak mau membaca kartu lagi".
+     *
+     *    Poller reader memindai kartu tiap ±400 ms. Bila tiap panggilan
+     *    reader dikunci **saja-saja**, poller bisa menyela **di tengah**
+     *    rangkaian `findCard` → `authenticate` → `readBlock`:
+     *      - `dc_reset()` dari poller melepas kartu yang sedang
+     *        diautentikasi ⇒ pembacaan blok gagal;
+     *      - kartu tertinggal dalam state *selected* ⇒ anti-collision
+     *        berikutnya selalu `1003` ⇒ reader tidak pernah pulih.
+     *
+     * ✅ Kontrak: seluruh rangkaian kartu (cari → auth → baca → tulis)
+     *    dijalankan di bawah **satu** kunci, sehingga poller tidak
+     *    bisa menyela di antaranya.
+     *
+     * ⭐ Default = tanpa locking (aman untuk test double / reader palsu).
+     *    Implementasi production overriding method ini.
+     */
+    fun <T> withExclusiveAccess(block: () -> T): T = block()
 }
 
 /** Handle kartu yang sedang dipegang. */

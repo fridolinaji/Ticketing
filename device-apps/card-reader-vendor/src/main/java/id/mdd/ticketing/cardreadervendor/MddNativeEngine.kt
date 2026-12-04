@@ -5,6 +5,8 @@ import android.util.Log
 import com.decard.NDKMethod.BasicOper
 import com.medicom.dudikov.mybanklibrary.mddMoneyLib
 import com.medicom.dudikov.mybanklibrary.nativeLib
+import id.mdd.ticketing.shared.card.CardException
+import id.mdd.ticketing.shared.card.ValueBlockCrc
 import id.mdd.ticketing.shared.gate.RuntimeKeyPolicy
 
 /**
@@ -304,7 +306,82 @@ class MddNativeEngine(
         return readerOpen
     }
 
-    override fun readCard(timeoutMs: Int): MddEngine.CardSnapshot? {
+    /**
+     * ⭐⭐⭐ MUTEX operasi kartu native.
+     *
+     * ⛔ Tanpa ini: poller (`readCard`, tiap ~400 ms) bisa menyela di antara
+     *    `findCard` → `authenticateSector` → `readBlock` pada alur registrasi
+     *    atau top-up. `dc_reset()` dari poller saat auth sedang berjalan
+     *    ⇒ kartu ter-lepas ⇒ auth/read berikutnya gagal.
+     *
+     * ✅ Semua operasi native (baca kartu, auth, baca/tulis blok, aktivasi)
+     *    dikunci oleh mutex yang sama ⇒ tidak ada interleave.
+     */
+    private val cardMutex = java.util.concurrent.locks.ReentrantLock()
+
+    /**
+     * ⭐ Status terakhir yang DILOG. Dipakai supaya log `readCard` hanya
+     * tercetak saat status berubah — bukan tiap polling (±400 ms).
+     *
+     * Tanpa ini: ±135 baris/menit dari satu proses ⇒ kernel Android 7.1
+     * membalas `I/chatty: DefaultDispatch expire N lines` ⇒ baris log
+     * penting (auth/read/write/error) dibuang (kejadian 4 Des 2026).
+     */
+    private var lastLoggedStatus: String? = null
+
+    /** Timestamp log heartbeat terakhir (ms). */
+    private var lastHeartbeatLogAt: Long = 0L
+
+    // ── Recovery reader ────────────────────────────────────────────────────
+
+    /** Level recovery aktif: 0 = normal, 1 = + dc_halt, 2 = + dc_reset_close. */
+    private var recoveryLevel: Int = RECOVERY_L0
+
+    /** Jumlah polling berturut-turut tanpa kartu. */
+    private var consecutiveNoCard: Int = 0
+
+    /**
+     * ⭐⭐⭐ Timestamp pembacaan kartu terakhir yang **berhasil** (ms).
+     *
+     * Ini pembeda penting:
+     * - `1003` tanpa kartu pernah terbaca = **NORMAL** (reader kosong).
+     * - `1003` shortly setelah kartu pernah terbaca = **KARTU MACET**
+     *   (state selected / authenticated tertinggal di kartu) ⇒ baru layak
+     *   recovery agresif.
+     *
+     * Tanpa pembeda ini, ladder recovery akan `dc_reset_close()` + buka
+     * reader ulang **setiap polling** (±2,7 kali/detik) — itu merusak reader
+     * dan memenuhi log (kejadian 4 Des 2026, teramati langsung).
+     */
+    private var lastSuccessfulReadAt: Long = 0L
+
+    /** Timestamp recovery L2 terakhir (ms) — dibatasi agar tidak terlalu sering. */
+    private var lastL2RecoveryAt: Long = 0L
+
+    /**
+     * ⭐⭐⭐ Rangkaian kartu atomik.
+     *
+     * ✅ Memakai **mutex yang sama** dengan operasi individual ⇒ tidak ada
+     *    deadlock (ReentrantLock) dan poller benar-benar terblokir selama
+     *    rangkaian `findCard` → `authenticate` → `readBlock` berjalan.
+     */
+    override fun <T> withExclusiveAccess(block: () -> T): T = withCardLock(block)
+
+    /** Jalankan [block] dengan mutex kartu (aman, tanpa deadlock). */
+    private fun <T> withCardLock(block: () -> T): T {
+        cardMutex.lock()
+        try {
+            return block()
+        } finally {
+            cardMutex.unlock()
+        }
+    }
+
+    override fun readCard(timeoutMs: Int): MddEngine.CardSnapshot? = withCardLock {
+        readCardLocked(timeoutMs)
+    }
+
+    private fun readCardLocked(timeoutMs: Int): MddEngine.CardSnapshot? {
         // ⭐ activateLibrary() DULU: `lib` masih null pada panggilan pertama
         //   ⇒ kalau dicek lebih dulu, pustaka tak pernah termuat.
         if (!activateLibrary()) return null
@@ -322,12 +399,66 @@ class MddNativeEngine(
         // ✅ Resep proven 26 Nov 2026 (kartu fisik nyata, UID terbaca):
         //    `dc_open` = 180 → `dc_config_card(0)` → `dc_card_n_hex(1)`
         //    Balasan: `"0000"|<uid hex>` atau `"1003|No card or can't find card"`.
-        val raw = runCatching { BasicOper.dc_card_n_hex(1) }.getOrElse {
-            Log.e(TAG, "readCard: dc_card_n_hex EXCEPTION ${it.javaClass.simpleName}: ${it.message}")
+        // ⭐⭐⭐ RESET SEBELUM ANTI-COLLISION — WAJIB.
+        //
+        // ⛔ Tanpa ini: begitu `mifareAuthJNI` (native JNI) gagal atau
+        //    menyisakan kartu dalam state *selected*, anti-collision
+        //    berikutnya SELALU balas `1003` (no card) ⇒ reader "mati" dan
+        //    tidak pernah pulih walau app di-restart — karena state-nya
+        //    ada di KARTU, bukan di app (bukti operator 4 Des 2026:
+        //    "setelah klik registrasi, reader tidak mau baca kartu lagi").
+        //
+        // ✅ Resep proven: `dc_reset()` → `dc_config_card(0)` → `dc_card_n_hex(1)`
+        //    (sama dengan DecardBasicOperReaderBridge.findCard).
+        //
+        // ⚠️ `dc_reset()` aman dipanggil ulang tiap polling — itu perintah
+        // "reset kartu", bukan "tutup reader".
+        //
+        // ⭐⭐⭐ TANGGA RECOVERY BERJENJANG.
+        //
+        // Gejala lapangan (4 Des 2026): kartu tertinggal sehingga
+        // anti-collision balas `1003` terus-menerus ⇒ reader "mati" dan
+        // tidak membaca kartu lagi meski app di-restart.
+        //
+        // Tiga tingkat, dari yang paling murah:
+        //   L0 → `dc_reset()` + `dc_config_card(0)`  (resep vendor `clDetect`)
+        //   L1 → + `dc_halt()`                        (vendor `clDisconnect` —
+        //          melepas kartu dari state *selected*)
+        //   L2 → + `dc_reset_close()` lalu `dc_open()` ulang
+        //          (primitive `BasicOper.dc_reset_close()` — reset + tutup
+        //           sesi reader, Primitive ada di `BasicOper.java:405`)
+        //
+        // Tingkat naik hanya setelah beberapa polling `1003` berturut-turut
+        // ⇒ reader yang normal tidak pernah memakai langkah recovery yang
+        // lebih agresif.
+        val raw = anticollisionWithRecovery()
+        if (raw == null) {
+            Log.e(TAG, "readCard: dc_card_n_hex EXCEPTION")
             return null
         }
         // ⚠️ Status saja dicetak — UID (identitas kartu) tidak pernah ke log.
-        Log.i(TAG, "readCard: dc_card_n_hex status=${raw.substringBefore('|')}")
+        //
+        // ⭐⭐⭐ LOG HANYA SAAT STATUS BERUBAH (bukan tiap polling).
+        //
+        // Poller berjalan ±400 ms ⇒ log tiap poll = ±135 baris/menit dari
+        // SATU proses. Kernel Android 7.1 membalas dengan
+        // `I/chatty: DefaultDispatch expire N lines` ⇒ **baris log yang
+        // penting (auth/read/write/error) dibuang** dan bukti underground
+        // hilang (kejadian 4 Des 2026). Log per-perubahan menjaga buffer
+        // tetap berisi yang berguna.
+        val status = raw.substringBefore('|')
+        if (status != lastLoggedStatus) {
+            Log.i(TAG, "readCard: dc_card_n_hex status=$status")
+            lastLoggedStatus = status
+        } else {
+            // ⭐ Heartbeat periodik (±30 detik) —operator tahu reader hidup
+            // tanpa membuat buffer log meledak.
+            val now = System.currentTimeMillis()
+            if (now - lastHeartbeatLogAt > 30_000L) {
+                lastHeartbeatLogAt = now
+                Log.i(TAG, "readCard: heartbeat — reader aktif, status=$status")
+            }
+        }
 
         val uid = parseDecardUid(raw) ?: return null
         lastUid = uid
@@ -348,54 +479,297 @@ class MddNativeEngine(
         )
     }
 
-    override fun authenticateSector(sector: Int, key: ByteArray): Boolean {
-        val n = native ?: return false
-        val block = (sector * 4).toByte()
-        val out = IntArray(16)
-        val ok = runCatching {
-            n.mifareAuthJNI(
-                block,
-                KEY_TYPE_A,
-                key,
-                block,
-                ByteArray(16),
-                0,
-                out,
-            )
+    override fun authenticateSector(sector: Int, key: ByteArray): Boolean =
+        withCardLock { authenticateSectorLocked(sector, key) }
+
+    private fun authenticateSectorLocked(sector: Int, key: ByteArray): Boolean {
+        // ⭐⭐⭐ AUTENTIKASI LANGSUNG VIA DECARD (satu stack).
+        //
+        // Driver vendor `dcard_d8_nDriver.m1Auth` (baris 227-231) melakukan
+        // PERSIS hal ini:
+        // ```java
+        // int i  = b2 == 65 ? 0 : 4;   // keyType: 0 = key A, 4 = key B
+        // int i2 = b >> 2;             // ⭐ keyIndex = SEKTOR (b >> 2)
+        // dc_load_key_hex(i, i2, keyHex) && dc_authentication(i, i2)
+        // ```
+        //
+        // ⚠️ Indeks kunci = SEKTOR (bukan nomor blok). Lihat
+        //    [DecardSectorAuth] & `DecardSectorAuthContractTest`.
+        //
+        // ⭐ Alasan tidak lewat `mifareAuthJNI` (lapisan JNI `libnative-lib.so`):
+        // fungsi itu memanggil balik ke Java via method ID, dan kelas callback
+        // di APK kita tidak lengkap persis ⇒ risiko `jmethodID was NULL`
+        // (SIGABRT, proses mati). Memakai DECARD langsung menghilangkan
+        // lapisan itu **sambil tetap identik dengan perilaku vendor**.
+        val keyIndex = DecardSectorAuth.keyIndexForSector(sector)
+        val keyHex = bytesToHex(key)
+
+        val loaded = runCatching {
+            BasicOper.dc_load_key_hex(DecardSectorAuth.KEY_TYPE_A, keyIndex, keyHex)
         }.getOrElse {
-            Log.e(TAG, "authenticateSector ERROR: ${it.message}")
+            Log.e(TAG, "authenticateSector ERROR dc_load_key_hex: ${it.message}")
+            return false
+        }
+        if (!loaded.startsWith(STATUS_OK)) {
+            Log.w(TAG, "authenticateSector GAGAL sector=$sector — dc_load_key_hex ditolak")
+            haltCard()
+            return false
+        }
+
+        val ok = runCatching {
+            BasicOper.dc_authentication(DecardSectorAuth.KEY_TYPE_A, keyIndex)
+                .startsWith(STATUS_OK)
+        }.getOrElse {
+            Log.e(TAG, "authenticateSector ERROR dc_authentication: ${it.message}")
             false
         }
         if (ok) {
             lastSector = sector
             lastSectorKey = key.copyOf()
+        } else {
+            // ⭐⭐⭐ AUTH GAGAL ⇒ KARTU TERTINGGAL DALAM STATE *SELECTED*.
+            //
+            // Efeknya: anti-collision berikutnya (`dc_card_n_hex`) selalu
+            // balas `1003` ⇒ reader tidak bisa membaca kartu lagi sampai
+            // kartu dicabut/fisik di-reset. `dc_halt()` melepas kartu dengan
+            // rapi supaya reader kembali normal (bukti operator 4 Des 2026).
+            //
+            // ⚠️ Tidak melempar error — pemanggil yang memutuskan.
+            Log.w(TAG, "authenticateSector GAGAL sector=$sector — dc_halt untuk lepas kartu")
+            haltCard()
         }
         return ok
     }
 
-    override fun readBlock(block: Int): ByteArray {
-        val n = native ?: return ByteArray(16)
-        val out = ByteArray(16)
-        val status = IntArray(4)
-        val ok = runCatching {
-            n.mifareReadBlockJNI(block.toByte(), out, status)
-        }.getOrElse {
-            Log.e(TAG, "readBlock ERROR: ${it.message}")
-            false
+
+    /**
+     * ⭐⭐⭐ Anti-collision dengan **tangga recovery** bertingkat.
+     *
+     * @return balasan mentah `dc_card_n_hex`, atau null kalau exception.
+     */
+    private fun anticollisionWithRecovery(): String? {
+        var attempt = 0
+        while (attempt <= RECOVERY_MAX_ATTEMPT) {
+            // ── Persiapan sesuai RecoveryLevel ────────────────────
+            when (recoveryLevel) {
+                RECOVERY_L1 -> {
+                    // ⭐ Lepas kartu dari state *selected* (vendor `clDisconnect`).
+                    runCatching { BasicOper.dc_halt() }
+                        .onFailure { Log.w(TAG, "recovery L1: dc_halt gagal: ${it.message}") }
+                }
+                // ⛔ Level L2 (`dc_exit()` + `dc_open()`) **DIHAPUS**.
+                //
+                // Bukti lapangan 4 Des 2026 (log `scan-2b.log`):
+                // `dc_exit()` + `dc_open()` dijalankan **setiap 440 ms** dan
+                // justru membuat reader **tidak pernah** membaca kartu lagi
+                // (sebelumnya kartu terbaca 85 polling berturut-turut).
+                // Session reader yang ditutup tidak pulih dengan `dc_open`
+                // pada path yang sama ⇒ jangan pernah menutup sesi reader
+                // selama aplikasi hidup.
+                //
+                // Recovery yang aman hanya `dc_halt()` (vendor `clDisconnect`)
+                // + `dc_reset()` + `dc_config_card(0)` (vendor `clDetect`).
+            }
+
+            runCatching { BasicOper.dc_reset() }
+                .onFailure { Log.w(TAG, "readCard: dc_reset gagal: ${it.message}") }
+            runCatching { BasicOper.dc_config_card(0) }
+                .onFailure { Log.w(TAG, "readCard: dc_config_card gagal: ${it.message}") }
+
+            val raw = runCatching { BasicOper.dc_card_n_hex(1) }.getOrElse {
+                Log.e(TAG, "readCard: dc_card_n_hex EXCEPTION ${it.javaClass.simpleName}: ${it.message}")
+                return null
+            }
+            val status = raw.substringBefore('|')
+            if (status.startsWith(STATUS_OK)) {
+                if (recoveryLevel != RECOVERY_L0) {
+                    Log.i(TAG, "recovery: kartu kembali terbaca pada level L$recoveryLevel")
+                }
+                recoveryLevel = RECOVERY_L0
+                consecutiveNoCard = 0
+                lastSuccessfulReadAt = System.currentTimeMillis()
+                return raw
+            }
+
+            // ── Kartu tidak terbaca → cek apakah kartu benar-benar ada ──
+            //
+            // ⭐⭐⭐ `dc_card_exist()` = presence check yang TIDAK bergantung
+            // pada anti-collision. Ini membedakan dua kondisi yang dari
+            // `dc_card_n_hex` sama-sama terlihat `1003`:
+            //
+            // | `dc_card_exist()` | `dc_card_n_hex` | Arti                    |
+            // |:------------------|:---------------|:-----------------------|
+            // | bukan `0000`      | `1003`         | reader kosong — NORMAL |
+            // | `0000|1010`       | `1003`         | ⚠️ KARTU MACET          |
+            //
+            // Tanpa pemisah ini, recovery agresif jalan terus padahal
+            // reader memang kosong (kejadian 4 Des 2026: `dc_open` ulang
+            // 2,7 kali/detik sampai reader macet).
+            consecutiveNoCard++
+            if (consecutiveNoCard < NO_CARD_ESCALATE_L1) {
+                return raw
+            }
+
+            // ⭐⭐⭐ Sinyal "kartu macet": kartu **baru saja** berhasil
+            // terbaca (≤ STUCK_WINDOW_MS). Kalau tidak, kartu memang dicabut
+            // operator ⇒ `1003` itu normal dan recovery tidak boleh jalan.
+            //
+            // ⚠️ `dc_card_exist()` (presence check tanpa anti-collision) TIDAK
+            // dipakai: deklarasi native-nya tidak boleh ditambah/ubah —
+            // `RegisterNatives` SDK DECARD gagal **seluruhnya** kalau
+            // himpunan method di kelas `BasicOper` tidak persis sama dengan
+            // tabel C native (kejadian 4 Des 2026: seluruh primitive lepas
+            // ⇒ `No implementation found`).
+            val nowL2 = System.currentTimeMillis()
+            val recentlySeen = lastSuccessfulReadAt > 0L &&
+                (nowL2 - lastSuccessfulReadAt) < STUCK_WINDOW_MS
+            if (!recentlySeen) {
+                // Kartu dicabut operator — normal. Tidak perlu recovery.
+                consecutiveNoCard = 0
+                recoveryLevel = RECOVERY_L0
+                return raw
+            }
+
+            // Kartu BARU SAJA terbaca tapi anti-collision gagal ⇒ macet.
+            Log.w(TAG, "readCard: kartu baru saja terbaca tapi anti-collision gagal — recovery L$recoveryLevel")
+            val nextLevel = when {
+                recoveryLevel == RECOVERY_L0 -> RECOVERY_L1
+                else -> recoveryLevel
+            }
+            if (nextLevel != recoveryLevel) {
+                recoveryLevel = nextLevel
+                Log.w(
+                    TAG,
+                    "readCard: $consecutiveNoCard× tanpa kartu (status=$status) — " +
+                        "naik ke recovery L$recoveryLevel",
+                )
+                attempt++
+                continue
+            }
+            return raw
         }
-        if (!ok) return ByteArray(16)
-        return out
+        return null
     }
 
-    override fun writeBlock(block: Int, data: ByteArray): Boolean {
-        val n = native ?: return false
-        val status = IntArray(4)
-        return runCatching {
-            n.mifareWriteBlockJNI(block.toByte(), data, status)
-        }.getOrElse {
-            Log.e(TAG, "writeBlock ERROR: ${it.message}")
-            false
+    override fun readBlock(block: Int): ByteArray = withCardLock { readBlockLocked(block) }
+
+    private fun readBlockLocked(block: Int): ByteArray {
+        // ⭐⭐⭐ BACA BLOK LANGSUNG VIA DECARD — primitive yang sama dengan
+        // driver vendor `dcard_d8_nDriver.m1ReadBlock` (baris 234-241):
+        // ```java
+        // String raw = BasicOper.dc_read_hex(b);
+        // if (!raw.startsWith("0000")) return false;
+        // HexStringToByteArray(raw.substring(5))   // ⭐ substring(5): lewati "0000" + 1
+        // ```
+        //
+        // ⚠️ Format balasan `dc_read_hex` = `"0000"` + 32 hex char.
+        //    Driver vendor memotong pada indeks 5 (4 status + 1 pemisah),
+        //    jadi payload 16 byte dimulai di indeks 5. Parser di bawah
+        // Parser di bawah mengambil 32 hex karakter terakhir — robust
+        // terhadap variasi jumlah pemisah.
+        val raw = runCatching { BasicOper.dc_read_hex(block) }.getOrElse {
+            Log.e(TAG, "readBlock ERROR dc_read_hex: ${it.message}")
+            // ⭐⭐⭐ LEMPAR, jangan kembalikan 16 byte nol.
+            //
+            // 16 byte nol bisa disalahartikan sebagai "isi kartu" ⇒
+            // aktivasi akan menyimpulkan "kartu misterius" (MAC rusak)
+            // padahal sebenarnya **pembacaan gagal**. Kode error yang
+            // jujur lebih berguna daripada data palsu.
+            throw CardException(
+                CardException.MIFARE_READ,
+                "Gagal membaca blok $block (dc_read_hex error: ${it.message})",
+            )
         }
+        if (!raw.startsWith(STATUS_OK)) {
+            Log.w(TAG, "readBlock GAGAL block=$block — status ${raw.take(4)}")
+            throw CardException(
+                CardException.MIFARE_READ,
+                "Reader menolak baca blok $block (status ${raw.take(4)})",
+            )
+        }
+        val payload = raw.substring(STATUS_OK.length)
+            .filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }
+        if (payload.length < ValueBlockCrc.BLOCK_SIZE * 2) {
+            Log.w(TAG, "readBlock payload terlalu pendek block=$block — ${payload.length} hex char")
+            return ByteArray(16)
+        }
+        return hexToBytes(payload.takeLast(ValueBlockCrc.BLOCK_SIZE * 2))
+    }
+
+    override fun writeBlock(block: Int, data: ByteArray): Boolean =
+        withCardLock { writeBlockLocked(block, data) }
+
+    private fun writeBlockLocked(block: Int, data: ByteArray): Boolean {
+        // ⭐⭐⭐ TULIS BLOK LANGSUNG VIA DECARD — primitive yang sama dengan
+        // driver vendor `dcard_d8_nDriver.m1WriteBlock` (baris 244-246):
+        // ```java
+        // return BasicOper.dc_write_hex(b, utilsLib.ByteArrayToHexString(bArr))
+        //     .startsWith("0000");
+        // ```
+        //
+        // ⚠️ Value block MDD **bukan** value block MIFARE standar ⇒ ditulis
+        //    lewat `dc_write_hex` (bukan `dc_increment`/`dc_decrement`).
+        //    Lihat `Recon-Kartu-MIFARE-Format.md` §2.
+        val hex = bytesToHex(data)
+        val raw = runCatching { BasicOper.dc_write_hex(block, hex) }.getOrElse {
+            Log.e(TAG, "writeBlock ERROR dc_write_hex: ${it.message}")
+            return false
+        }
+        val ok = raw.startsWith(STATUS_OK)
+        if (!ok) {
+            Log.w(TAG, "writeBlock GAGAL block=$block — status ${raw.take(4)}")
+        }
+        return ok
+    }
+
+    /**
+     * ⭐⭐⭐ Lepas kartu dari state *selected* (recovery).
+     *
+     * Efeknya: anti-collision berikutnya (`dc_card_n_hex`) selalu balas `1003`
+     * ⇒ reader tidak bisa membaca kartu lagi sampai kartu dicabut/fisik
+     * di-reset. `dc_halt()` melepas kartu dengan rapi supaya reader kembali
+     * normal (bukti operator 4 Des 2026: "setelah klik registrasi, reader
+     * tidak mau baca kartu lagi").
+     *
+     * ⭐ Persis sama dengan `clDisconnect` driver vendor
+     * (`dcard_d8_nDriver.java:208-210`).
+     */
+    private fun haltCard() {
+        runCatching { BasicOper.dc_halt() }
+            .onFailure { Log.w(TAG, "dc_halt gagal: ${it.message}") }
+    }
+
+    /** Byte array → hex string huruf besar (tanpa pemisah). */
+    private fun bytesToHex(data: ByteArray): String =
+        data.joinToString("") { "%02X".format(it) }
+
+    /** Hex string → byte array (hex char tidak valid diabaikan). */
+    private fun hexToBytes(hex: String): ByteArray {
+        val clean = hex.filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }
+        if (clean.length < 2) return ByteArray(0)
+        val size = clean.length / 2
+        return ByteArray(size) { i ->
+            clean.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+        }
+    }
+
+    /**
+     * ⭐⭐⭐ Lepaskan kartu dari reader: `dc_halt()` + `dc_reset()`.
+     *
+     * `dc_halt()` = vendor `clDisconnect` (melepas kartu dari state
+     * *selected*); `dc_reset()` = vendor `clDetect` (reset kartu).
+     *
+     * Dipanggil setelah operasi kartu gagal — tanpa ini, kartu tertinggal
+     * *selected* ⇒ anti-collision selalu `1003` ⇒ reader tidak pernah pulih
+     * (bukti lapangan 4 Des 2026: "klik daftarkan → reader mati").
+     */
+    override fun releaseCard() = withCardLock {
+        runCatching { BasicOper.dc_halt() }
+            .onFailure { Log.w(TAG, "releaseCard: dc_halt gagal: ${it.message}") }
+        runCatching { BasicOper.dc_reset() }
+            .onFailure { Log.w(TAG, "releaseCard: dc_reset gagal: ${it.message}") }
+        recoveryLevel = RECOVERY_L0
+        consecutiveNoCard = 0
     }
 
     override fun isCardPresent(): Boolean = lastUid != null
@@ -429,17 +803,6 @@ class MddNativeEngine(
         }
     }
 
-    override fun activateCard(): Boolean {
-        val l = lib ?: return false
-        val strings = arrayOfNulls<String>(8)
-        val ints = IntArray(8)
-        return runCatching {
-            l.mddTicketingActivate(strings, ints)
-        }.getOrElse {
-            Log.e(TAG, "activateCard ERROR: ${it.message}")
-            false
-        }
-    }
 
     // ── Helper parsing buffer vendor ─────────────────────────────────
 
@@ -506,8 +869,38 @@ class MddNativeEngine(
     companion object {
         private const val TAG = "MddNativeEngine"
 
-        /** Key type A (ASCII 'A'). */
-        private const val KEY_TYPE_A: Byte = 65
+        /** ⭐ Status sukses balasan primitive DECARD (`"0000"`). */
+        private const val STATUS_OK = "0000"
+
+        /** Level recovery 0 — hanya `dc_reset` + `dc_config_card` (resep vendor). */
+        private const val RECOVERY_L0 = 0
+
+        /** Level recovery 1 — tambah `dc_halt` (vendor `clDisconnect`). */
+        private const val RECOVERY_L1 = 1
+
+        /** Level recovery 2 — tambah `dc_reset_close` + buka reader ulang. */
+        private const val RECOVERY_L2 = 2
+
+        /** Jumlah polling `1003` berturut-turut sebelum naik ke L1. */
+        private const val NO_CARD_ESCALATE_L1 = 3
+
+        /** Jumlah polling `1003` berturut-turut sebelum naik ke L2. */
+        private const val NO_CARD_ESCALATE_L2 = 8
+
+        /** Batas jumlah percobaan dalam satu siklus recovery. */
+        private const val RECOVERY_MAX_ATTEMPT = 3
+
+        /** Jeda minimum antar recovery L2 (ms) — agar reader tidak dibebani. */
+        private const val L2_COOLDOWN_MS = 30_000L
+
+        /**
+         * ⭐⭐⭐ Jendela "kartu macet" (ms).
+         *
+         * Recovery agresif HANYA boleh jalan kalau kartu **baru saja**
+         * berhasil terbaca (≤ jendela ini). Kalau kartu memang dicabut
+         * operator, tidak ada escalation ⇒ reader tidak dibebani.
+         */
+        private const val STUCK_WINDOW_MS = 10_000L
 
         /**
          * ⭐⭐ Driver reader DECARD via USB.

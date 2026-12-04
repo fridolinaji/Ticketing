@@ -22,6 +22,13 @@ class FakeCardReader(
     var writeCount = 0
         private set
 
+    /** ⭐ Blok yang sudah ditulis (urutan penulisan) — untuk asserting "hanya blok 12". */
+    val writtenBlocks = mutableListOf<Int>()
+
+    /** ⭐ true kalau `writeBlock` dipanggil dari dalam scope exclusive. */
+    var writeInsideExclusive: Boolean = false
+        private set
+
     /** Block yang harus gagal ditulis (untuk simulasi error). */
     var failWriteBlocks: Set<Int> = emptySet()
 
@@ -34,8 +41,39 @@ class FakeCardReader(
     /** Kartu tidak ditemukan? */
     var cardAbsent: Boolean = false
 
-    override fun findCard(timeoutMs: Int): CardHandle? =
-        if (cardAbsent) null else CardHandle(uid, tech)
+    /**
+     * Simulasi reader yang sedang "sibuk" — dipakai untuk membuktikan bahwa
+     * rangkaian kartu dijalankan sebagai SATU bagian atomik.
+     */
+    var busyDuringFindCard: Boolean = false
+
+    /** Berapa kali `withExclusiveAccess` dipanggil. */
+    var exclusiveCallCount: Int = 0
+        private set
+
+    /** true kalau `findCard` dipanggil dari dalam scope exclusive. */
+    var findCardInsideExclusive: Boolean = false
+        private set
+
+    override fun findCard(timeoutMs: Int): CardHandle? {
+        if (insideExclusive) findCardInsideExclusive = true
+        return if (cardAbsent) null else CardHandle(uid, tech)
+    }
+
+    /** true selama blok `withExclusiveAccess` sedang berjalan. */
+    var insideExclusive: Boolean = false
+        private set
+
+    override fun <T> withExclusiveAccess(block: () -> T): T {
+        exclusiveCallCount++
+        val previous = insideExclusive
+        insideExclusive = true
+        try {
+            return block()
+        } finally {
+            insideExclusive = previous
+        }
+    }
 
     override fun authenticate(handle: CardHandle, sector: Int, key: ByteArray): Boolean {
         usedKeys += key.copyOf()
@@ -50,13 +88,20 @@ class FakeCardReader(
     }
 
     override fun writeBlock(handle: CardHandle, block: Int, data: ByteArray): Boolean {
+        if (insideExclusive) writeInsideExclusive = true
         writeCount++
+        writtenBlocks += block
         if (block in failWriteBlocks) return false
         blocks[block] = data.copyOf()
         return true
     }
 
     override fun isPresent(handle: CardHandle): Boolean = !cardAbsent
+
+    override fun release(handle: CardHandle) {
+        releaseCount++
+        released = true
+    }
 
     /**
      * Isi blok dengan value block yang sudah bertanda tangan MAC.
@@ -83,7 +128,18 @@ class FakeCardReader(
         blocks[block] = raw.copyOf()
     }
 
+    /** ⭐ Jumlah kartu yang dilepas (`release()` dipanggil). */
+    var releaseCount = 0
+        private set
+
+    /** ⭐ True kalau `release()` dipanggil. */
+    var released: Boolean = false
+        private set
+
     /** Baca state kartu saat ini. */
     fun currentValueBlock(block: Int = MifareLayout.MAIN_VALUE_BLOCK): ValueBlock =
         ValueBlock().parse(blocks.getValue(block))
+
+    /** ⭐ Baca byte mentah sebuah blok (null kalau belum pernah ditulis). */
+    fun rawBlock(block: Int): ByteArray? = blocks[block]?.copyOf()
 }
