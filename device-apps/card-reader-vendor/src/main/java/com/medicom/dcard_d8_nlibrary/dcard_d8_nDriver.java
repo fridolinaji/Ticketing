@@ -242,6 +242,17 @@ public class dcard_d8_nDriver extends OrganicDriver {
                     android.util.Log.w("dcard_d8_nDriver", "m1Auth ditolak: kunci bukan 6 byte");
                     return false;
                 }
+                // ⭐⭐⭐ PENANGGAP KUNCI SEKTOR TURUNAN (Sesi C Tahap 2H, 5 Des 2026).
+                //
+                // Native `libnative-lib.so` mengirim kunci sektor 6 byte ke
+                // sini setiap kali mau auth. Selama ini byte itu langsung
+                // dibuang. Sekarang kita simpan DI MEMORI SAJA supaya probe
+                // bisa memakai kunci yang sama untuk auth sektor la
+                // (tanpa memalsukan key dari statis).
+                //
+                // ⚠️ Nilai kunci TIDAK dicetak, tidak disimpan ke disk.
+                //    Hanya aktif kalau probe mengaktifkan penangkapan.
+                id.mdd.ticketing.cardreadervendor.VendorAuthKeyCapture.INSTANCE.record(b, i, bArr);
                 return BasicOper.dc_load_key_hex(i, i2, utilsLib.ByteArrayToHexString(bArr)).startsWith("0000") && BasicOper.dc_authentication(i, i2).startsWith("0000");
             }
 

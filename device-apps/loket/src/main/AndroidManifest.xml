@@ -143,7 +143,22 @@
         </receiver>
 
 
-        <!-- ⭐⭐ Receiver probe NFC built-in (field work Task T3).
+        <!-- ⭐⭐⭐ Probe BACA BLOK 12 (Sesi C Tahap 2H, 5 Des 2026).
+             Menutup rantai: validasi kunci LOLOS -> auth sektor pakai kunci
+             turunan native (ditangkap di HAL) -> baca blok 12 -> rekonsiliasi
+             kontrak MAC (4 byte CRC-32 vs 3 byte).
+             ⚠️ 100% READ-ONLY terhadap kartu (nol write blok 12/13/14/trailer).
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.BLOCK12_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.VendorBlock12Probe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.BLOCK12_PROBE" />
+            </intent-filter>
+        </receiver>
+
+
+        <!-- ⭐⭐⭐ Receiver probe NFC built-in (field work Task T3).
              `adb shell am broadcast -a id.mdd.ticketing.cardreadernfc.PROBE`
              ⚠️ Butuh app loket TERBUKA di tablet — `enableReaderMode`
              terikat ke activity foreground. -->

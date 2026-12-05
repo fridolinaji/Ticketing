@@ -29,11 +29,12 @@ MAX_WAIT="${1:-180}"
 INTERVAL=6
 
 echo "=== 1. cek koneksi tablet ==="
-if ! timeout 30 "$ADB" devices | grep -q 'device$'; then
+# ⚠️ adb.exe Windows emits CRLF -> strip \r sebelum grep.
+if ! timeout 30 "$ADB" devices | tr -d '\r' | grep -q 'device'; then
   echo "  ERROR: tablet tidak tersambung. Jalankan device-apps/tools/reconnect-adb-tcp.sh dulu." >&2
   exit 1
 fi
-timeout 30 "$ADB" devices | tail -3 | sed 's/^/  /'
+timeout 30 "$ADB" devices | tr -d '\r' | tail -3 | sed 's/^/  /'
 
 echo ""
 echo "=== 2. bersihkan log lama ==="
@@ -46,7 +47,7 @@ WAITED=0
 CARD_FOUND=0
 while [ "$WAITED" -lt "$MAX_WAIT" ]; do
   # Status 0000 = UID terbaca. 1003 = belum ada kartu.
-  "$ADB" logcat -d -v brief 2>/dev/null | grep -q 'readCard: uid=' && { CARD_FOUND=1; break; }
+  "$ADB" logcat -d -v brief 2>/dev/null | tr -d '\r' | grep -q 'readCard: uid=' && { CARD_FOUND=1; break; }
   # Pancing card reader supaya app mem-poll
   "$ADB" shell am broadcast -a id.mdd.ticketing.cardreadervendor.PROBE >/dev/null 2>&1
   sleep "$INTERVAL"
@@ -65,13 +66,13 @@ echo "=== 4. trigger probe self-provisioning ==="
 echo ""
 echo "=== 5. kumpulkan hasil (60s) ==="
 sleep 60
-"$ADB" logcat -d -v brief 2>/dev/null \
+"$ADB" logcat -d -v brief 2>/dev/null | tr -d '\r' \
   | grep -iE 'VendorSelfProvision|VendorCardSession|MddNativeEngine|FATAL|SIGABRT' \
   | tail -60
 
 echo ""
 echo "=== 6. ringkasan ==="
-"$ADB" logcat -d -v brief 2>/dev/null \
+"$ADB" logcat -d -v brief 2>/dev/null | tr -d '\r' \
   | grep -iE 'VendorSelfProvision' \
   | grep -iE 'VALIDASI LOLOS|validasi tetap ditolak|kunci kartu|payload forged|sesi-2|sesi-1' \
   | sed 's/^/  /'
