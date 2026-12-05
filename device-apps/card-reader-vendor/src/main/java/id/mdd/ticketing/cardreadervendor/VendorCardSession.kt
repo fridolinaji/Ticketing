@@ -222,19 +222,35 @@ object VendorCardSession {
                 "WK venue=${fingerprint(wkBytes)} sama=${keyBytes != null && keyBytes.contentEquals(wkBytes)}",
         )
 
+        val key = runCatching { hexToBytes(keyHex) }.getOrNull()
+        if (key == null || key.size != WORKING_KEY_LEN) {
+            return Result(ok = false, error = "kunci kartu tidak bisa diurai")
+        }
+
         val validated = runCatching {
             mdd.mddTicketingValidateKeyJNI(keyHex)
         }.onFailure { Log.e(TAG, "mddTicketingValidateKeyJNI exception: ${it.message}") }
             .getOrDefault(false)
         Log.i(TAG, "mddTicketingValidateKeyJNI -> $validated")
         if (!validated) {
-            return Result(ok = false, error = "validasi kunci kartu ditolak")
+            // ⭐⭐⭐ Kunci kartu **tetap dikembalikan** walau validasi gagal.
+            //
+            // Ini bahan untuk *self-provisioning* (Sesi C Tahap 2F):
+            // `mddTicketingValidateKeyJNI` membandingkan isi blok 4 kartu vs
+            // `MDD_WK` dari payload. Kalau kartu ECOPARK menyimpan WK-nya
+            // sendiri di blok 4, maka **WK venue bisa diambil dari kartu**
+            // (read-only) lalu dipasang sebagai `MDD_WK` di payload buatan
+            // kita sendiri — tanpa fabrikasi key dan tanpa writes ke kartu.
+            //
+            // Tanpa ini, kunci kartu ikut hilang saat validasi ditolak dan
+            // tidak ada bahan untuk forge payload.
+            return Result(
+                ok = false,
+                cardKey = key,
+                error = "validasi kunci kartu ditolak",
+            )
         }
 
-        val key = runCatching { hexToBytes(keyHex) }.getOrNull()
-        if (key == null || key.size != WORKING_KEY_LEN) {
-            return Result(ok = false, error = "kunci kartu tidak bisa diurai")
-        }
         Log.i(TAG, "kunci kartu siap: panjang=${key.size} fingerprint=${fingerprint(key)}")
         return Result(ok = true, cardKey = key)
     }

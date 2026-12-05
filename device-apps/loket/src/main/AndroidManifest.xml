@@ -127,6 +127,21 @@
             </intent-filter>
         </receiver>
 
+        <!-- ⭐⭐⭐ Probe SELF-PROVISIONING (Sesi C Tahap 2F, 5 Des 2026).
+             Menjawab "apakah kita bisa create sendiri?" dengan eksekusi nyata:
+             sesi-1 ambil kunci kartu (blok 4, read-only) -> forge payload
+             sendiri (MDD_WK = kunci kartu) -> sesi-2 pakai payload buatan kita.
+             ⚠️ 100% READ-ONLY terhadap kartu (nol write blok 12/13/14/trailer).
+             ⚠️ Tidak ada fabrikasi key: MDD_WK dibaca dari kartu itu sendiri.
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.SELF_PROVISION_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.VendorSelfProvisionProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.SELF_PROVISION_PROBE" />
+            </intent-filter>
+        </receiver>
+
 
         <!-- ⭐⭐ Receiver probe NFC built-in (field work Task T3).
              `adb shell am broadcast -a id.mdd.ticketing.cardreadernfc.PROBE`
