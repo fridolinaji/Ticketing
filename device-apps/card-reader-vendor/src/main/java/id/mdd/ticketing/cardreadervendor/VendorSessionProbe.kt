@@ -63,6 +63,15 @@ object VendorSessionProbe {
 
     private const val TAG = "VendorSessionProbe"
 
+    /**
+     * Panjang kunci kerja (working key) vendor — **16 byte**.
+     *
+     * Dibuktikan dari bytecode native `libmdd-lib.so`: `mddTicketingValidateKey`
+     * mem-parse key ke buffer `mov w1, #0x10` dan membandingkannya dengan
+     * `getWk()` (MDD_WK). Lihat `VendorCardSession.WORKING_KEY_LEN`.
+     */
+    private const val WORKING_KEY_LEN = 16
+
     /** Nama file payload terenkripsi di storage privat app. */
     private const val PAYLOAD_FILE = "vendor_dr.hex"
 
@@ -132,10 +141,14 @@ object VendorSessionProbe {
             return
         }
         val key = result.cardKey
-        if (key == null || key.size != 6) {
-            Log.e(TAG, "probe: kunci kartu tidak valid")
+        if (key == null || key.size != WORKING_KEY_LEN) {
+            Log.e(TAG, "probe: kunci kartu tidak valid (panjang=${key?.size})")
             return
         }
+        Log.i(
+            TAG,
+            "probe: kunci kerja dari kartu: panjang=${key.size} fingerprint=${fingerprint(key)}",
+        )
 
         // ── 5) Auth sektor + baca blok 12 (read-only) ────────────────
         //
@@ -187,5 +200,15 @@ object VendorSessionProbe {
         } else {
             Log.i(TAG, "probe: blok 12 berisi data — kartu SUDAH punya value block")
         }
+    }
+
+    /**
+     * Sidik jari non-reversible 6 hex (SHA-256).
+     *
+     * Nilai kunci tidak pernah dicetak — hanya sidik jarinya.
+     */
+    private fun fingerprint(data: ByteArray): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(data)
+        return digest.take(3).joinToString("") { "%02X".format(it) }
     }
 }

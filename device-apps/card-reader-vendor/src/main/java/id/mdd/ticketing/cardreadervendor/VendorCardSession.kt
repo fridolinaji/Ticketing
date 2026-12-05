@@ -44,7 +44,7 @@ import com.medicom.dudikov.mybanklibrary.nativeLib
  * 3. `activateDebug(ctx, debugResponse)` — isi `.bss`: MDD_MK/MDD_MC/MDD_WK
  * 4. `mddTicketingLoadKey()`             — muat triple ke reader
  * 5. `findCardJNI(...)`                  — **bangun sesi kartu native**
- * 6. `mddTicketingActivate(out, err)`    — baca kunci kartu (write vendor)
+ * 6. `mddTicketingActivate(out, err)`    — baca kunci kerja kartu (read-only)
  * 7. `mddTicketingValidateKeyJNI(key)`   — pasang working key
  *
  * Langkah 5 dan 6 **tidak boleh dilewati** — tanpa sesi kartu native,
@@ -59,8 +59,10 @@ import com.medicom.dudikov.mybanklibrary.nativeLib
  *   (hanya `readerLib.readerMddTicketingSetKey` yang tidak pernah dipanggil
  *   di corpus). Memanggilnya dengan isi yang salah **merusak** state kunci
  *   native ⇒ kunci kosong ⇒ crash.
- * - Probe ini **tidak menulis** kartu: `activate` di sini dipakai hanya
- *   untuk **membaca** kunci kartu, dan hanya dijalankan saat kartu memang ada.
+ * - Probe ini **tidak menulis** kartu. Bytecode `libmdd-lib.so` (arm64)
+ *   membuktikan `mddTicketingActivate` (0x3398) hanya memanggil `mifareAuth`,
+ *   `mifareReadBlock`, `memcmp`, `ByteArrayToHexString` dan
+ *   `mddTicketingValidateCrc` — **tanpa** `mifareWriteBlock`/`mifareValueOps`.
  * - Nilai kunci **tidak pernah** dicetak — hanya panjang + sidik jari
  *   non-reversible (SHA-256 6 hex).
  */
@@ -71,14 +73,27 @@ object VendorCardSession {
     /** Engine reader DECARD (`USE_Dcard_D8_N`). */
     private const val ENGINE_DCARD_D8_N = 12
 
-    /** Panjang kunci sektor MIFARE (byte). */
-    private const val SECTOR_KEY_LEN = 6
+    /**
+     * Panjang kunci kerja (working key) vendor — **16 byte**, bukan 6.
+     *
+     * ⭐ Dibuktikan dari bytecode native `libmdd-lib.so` (arm64):
+     * - `mddTicketingActivate` (0x3398) memanggil `mifareReadBlock(block 4)`,
+     *   `mifareReadBlock(block 2)`, `memcmp(..., 0x10)` dan
+     *   `mddTicketingValidateCrc` — **tidak ada** `mifareWriteBlock`/
+     *   `mifareValueOps`, jadi operasi ini **read-only**.
+     * - `mddTicketingValidateKey` (0x2ecc) mem-parse key ke buffer
+     *   `mov w1, #0x10` = **16 byte**, dengan label `"Send WK "` / `"Saved WK "`.
+     *
+     * Key yang dikembalikan `mddTicketingActivate` adalah string hex **32 karakter**
+     * (16 byte) — bukan key sektor MIFARE 6 byte.
+     */
+    private const val WORKING_KEY_LEN = 16
 
     /**
      * Hasil percobaan membuka sesi kartu vendor.
      *
      * @property ok true kalau sesi terbuka (kunci kartu terbaca).
-     * @property cardKey Kunci sektor 6 byte — **tidak pernah** dicetak.
+     * @property cardKey Kunci kerja (working key) 16 byte — **tidak pernah** dicetak.
      * @property error Alasan kegagalan (aman untuk log).
      */
     data class Result(
@@ -182,11 +197,31 @@ object VendorCardSession {
         }
 
         val keyHex = keyOut[0].orEmpty()
-        if (keyHex.length != SECTOR_KEY_LEN * 2) {
-            return Result(ok = false, error = "kunci kartu panjang tidak wajar (${keyHex.length})")
+        if (keyHex.length != WORKING_KEY_LEN * 2) {
+            return Result(
+                ok = false,
+                error = "kunci kartu panjang tidak wajar (${keyHex.length}, harapan ${WORKING_KEY_LEN * 2})",
+            )
         }
 
         // ── Langkah 7: pasang working key ────────────────────────────
+        //
+        // ⭐ Kontrak native (`mddTicketingValidateKey` @0x2ecc, arm64):
+        //   getWk() -> ByteArrayToHexString(WK, 0x10, out) ->
+        //   memcmp(keyYangDikirim, out, strlen(out))
+        // Jadi fungsi ini menjawab "apakah key yang kukirim == MDD_WK venue?".
+        // Kalau kartu belum di-provision dengan WK venue, hasilnya false —
+        // itu bukan crash, itu kondisi kartu yang memang belum ter-provision.
+        //
+        // Diagnostik: bandingkan sidik jari (SHA-256, non-reversible).
+        val wkBytes = mKey.copyOfRange(32, 48)
+        val keyBytes = runCatching { hexToBytes(keyHex) }.getOrNull()
+        Log.i(
+            TAG,
+            "probe-key: sidik jari key kartu=${if (keyBytes != null) fingerprint(keyBytes) else "?"} " +
+                "WK venue=${fingerprint(wkBytes)} sama=${keyBytes != null && keyBytes.contentEquals(wkBytes)}",
+        )
+
         val validated = runCatching {
             mdd.mddTicketingValidateKeyJNI(keyHex)
         }.onFailure { Log.e(TAG, "mddTicketingValidateKeyJNI exception: ${it.message}") }
@@ -197,7 +232,7 @@ object VendorCardSession {
         }
 
         val key = runCatching { hexToBytes(keyHex) }.getOrNull()
-        if (key == null || key.size != SECTOR_KEY_LEN) {
+        if (key == null || key.size != WORKING_KEY_LEN) {
             return Result(ok = false, error = "kunci kartu tidak bisa diurai")
         }
         Log.i(TAG, "kunci kartu siap: panjang=${key.size} fingerprint=${fingerprint(key)}")
