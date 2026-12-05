@@ -112,6 +112,22 @@
         </receiver>
 
 
+        <!-- ⭐⭐⭐ Probe SESI KARTU VENDOR (Sesi C Tahap 2C, 4 Des 2026).
+             Menjalankan urutan native PERSIS seperti vendor:
+             setRandom -> activateDebug -> mddTicketingLoadKey -> findCardJNI
+             -> mddTicketingActivate -> mddTicketingValidateKeyJNI.
+             Memakai SATU stack native (engine app), bukan stack kedua.
+             ⚠️ Hanya MEMBACA (tidak menulis format kartu circulating).
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.VENDOR_SESSION_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.VendorSessionProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.VENDOR_SESSION_PROBE" />
+            </intent-filter>
+        </receiver>
+
+
         <!-- ⭐⭐ Receiver probe NFC built-in (field work Task T3).
              `adb shell am broadcast -a id.mdd.ticketing.cardreadernfc.PROBE`
              ⚠️ Butuh app loket TERBUKA di tablet — `enableReaderMode`

@@ -227,6 +227,21 @@ public class dcard_d8_nDriver extends OrganicDriver {
             public boolean m1Auth(byte b, byte b2, byte[] bArr, byte[] bArr2, int[] iArr) throws RemoteException {
                 int i = b2 == 65 ? 0 : 4;
                 int i2 = b >> 2;
+                // ⭐⭐⭐ DEFENSIF (4 Des 2026, Sesi C Tahap 2B).
+                //
+                // Bukti: saat native memanggil m1Auth tanpa kartu / tanpa
+                // kunci yang ter-derive, ia mengirim byte[] dengan `length`
+                // kacau (0x08000008). `utilsLib.ByteArrayToHexString` lalu
+                // melempar ArrayIndexOutOfBoundsException, dan karena
+                // exception itu masih "pending" ketika native memanggil
+                // GetIntArrayElements, ART membatalkan proses (SIGABRT).
+                //
+                // Kunci sektor MIFARE = 6 byte. Kalau bukan 6 byte ⇒ tolak
+                // (return false), JANGAN sampai crash proses.
+                if (bArr == null || bArr.length != 6) {
+                    android.util.Log.w("dcard_d8_nDriver", "m1Auth ditolak: kunci bukan 6 byte");
+                    return false;
+                }
                 return BasicOper.dc_load_key_hex(i, i2, utilsLib.ByteArrayToHexString(bArr)).startsWith("0000") && BasicOper.dc_authentication(i, i2).startsWith("0000");
             }
 
@@ -242,6 +257,11 @@ public class dcard_d8_nDriver extends OrganicDriver {
 
             @Override
             public boolean m1WriteBlock(byte b, byte[] bArr, int[] iArr) throws RemoteException {
+                // ⭐ DEFENSIF — lihat catatan pada m1Auth (bukan 16 byte ⇒ tolak).
+                if (bArr == null || bArr.length != 16) {
+                    android.util.Log.w("dcard_d8_nDriver", "m1WriteBlock ditolak: data bukan 16 byte");
+                    return false;
+                }
                 return BasicOper.dc_write_hex(b, utilsLib.ByteArrayToHexString(bArr)).startsWith("0000");
             }
 

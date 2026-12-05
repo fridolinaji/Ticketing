@@ -3,9 +3,19 @@ package com.medicom.organicdrv;
 import android.os.RemoteException;
 import com.mdd.dolan_tablet.util.FontDefine;
 import java.io.IOException;
-import kotlin.UByte;
 
 public class OrganicDriver {
+    /**
+     * Mask byte jadi unsigned (0..255).
+     *
+     * PENTING: jangan pakai {@code kotlin.UByte.MAX_VALUE} di sini. Konstanta itu
+     * bertipe {@code Byte} = -1, jadi {@code b & UByte.MAX_VALUE} = identitas dan
+     * byte 0xFF tetap -1 (nilai status jadi salah).
+     * Bytecode APK vendor asli memakai {@code and-int/lit16 v, v, #int 255}
+     * (atau {@code const/16 v0, #255} + {@code and-int/2addr}).
+     */
+    private static final int UNSIGNED_BYTE_MASK = 0xFF;
+
     public static int CARDTYPE_DESFIRE = 1;
     public static int CARDTYPE_JAVA = 0;
     public static int CARDTYPE_MIFARE = 2;
@@ -43,11 +53,14 @@ public class OrganicDriver {
     }
 
     private int apduResultCode(byte[] bArr) {
-        return ((bArr[bArr.length - 2] & UByte.MAX_VALUE) << 8) + bArr[bArr.length - 1];
+        // ⭐ Mask byte terakhir SENGAJA tidak di-mask: bytecode vendor asli
+        //   (`and-int/lit16 v0,v0,#255` -> `shl 8` -> `add-int/2addr v0, v3`)
+        //   hanya memask byte SW1. Bytecode vendor = kontrak runtime.
+        return ((bArr[bArr.length - 2] & UNSIGNED_BYTE_MASK) << 8) + bArr[bArr.length - 1];
     }
 
     private int desfireApduResultCode(byte[] bArr) {
-        return bArr[bArr.length - 1] & UByte.MAX_VALUE;
+        return bArr[bArr.length - 1] & UNSIGNED_BYTE_MASK;
     }
 
     public boolean hasExtendedBCAcmd() {
@@ -178,7 +191,7 @@ public class OrganicDriver {
         if (bArrDesfireSendApdu[bArrDesfireSendApdu.length - 2] == -111) {
             int iDesfireApduResultCode = desfireApduResultCode(bArrDesfireSendApdu);
             if (iDesfireApduResultCode == 0) {
-                iArr[0] = (bArrDesfireSendApdu[0] & UByte.MAX_VALUE) + ((bArrDesfireSendApdu[1] & UByte.MAX_VALUE) << 8) + ((bArrDesfireSendApdu[2] & UByte.MAX_VALUE) << 16) + ((bArrDesfireSendApdu[3] & UByte.MAX_VALUE) << 24);
+                iArr[0] = (bArrDesfireSendApdu[0] & UNSIGNED_BYTE_MASK) + ((bArrDesfireSendApdu[1] & UNSIGNED_BYTE_MASK) << 8) + ((bArrDesfireSendApdu[2] & UNSIGNED_BYTE_MASK) << 16) + ((bArrDesfireSendApdu[3] & UNSIGNED_BYTE_MASK) << 24);
             }
             return iDesfireApduResultCode;
         }

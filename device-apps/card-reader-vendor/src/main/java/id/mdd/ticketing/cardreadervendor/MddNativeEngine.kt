@@ -119,6 +119,84 @@ class MddNativeEngine(
             .onFailure { Log.e(TAG, "loadKeys gagal: ${it.message}") }
     }
 
+    // ── API sesi kartu vendor (Sesi C Tahap 2C) ──────────────────────────
+
+    /**
+     * ⭐⭐⭐ Buka sesi kartu **vendor** — urutan native persis seperti vendor.
+     *
+     * ⭐ Ini memakai instance `nativeLib`/`mddMoneyLib` **milik engine ini**
+     * (bukan instance baru) ⇒ hanya ada SATU stack native per proses ⇒
+     * tidak ada lagi dual-open yang membuat state kunci native bendrok.
+     *
+     * Lihat [VendorCardSession] untuk urutan lengkap & alasan.
+     *
+     * @param debugResponse payload `NAME=VALUE` terenkripsi (hex) berisi
+     *   `MDD_MK`/`MDD_MC`/`MDD_WK` venue.
+     * @return hasil sesi; `cardKey` **tidak pernah** dicetak.
+     */
+    fun openVendorSession(debugResponse: String): VendorCardSession.Result {
+        val n = native ?: run {
+            if (!activateLibrary()) {
+                return VendorCardSession.Result(ok = false, error = "engine native belum aktif")
+            }
+            native
+        } ?: return VendorCardSession.Result(ok = false, error = "engine native belum aktif")
+        val m = lib ?: return VendorCardSession.Result(ok = false, error = "mddMoneyLib belum ada")
+
+        // ⭐ Jalankan sebagai SATU rangkaian atomik — poller (±400 ms) tidak
+        // boleh menyela di tengah `findCard` → `activate` → `validate`.
+        return withCardLock {
+            VendorCardSession.open(
+                context = context,
+                native = n,
+                mdd = m,
+                debugResponse = debugResponse,
+                seed = android.os.Build.SERIAL.orEmpty(),
+                cardPresent = lastUid != null,
+            )
+        }
+    }
+
+    /**
+     * ⭐⭐⭐ Autentikasi sektor memakai **kunci kartu dari sesi vendor**.
+     *
+     * Ini menggantikan auth sektor dengan `static_key1`/`static_key2` yang
+     * selalu ditolak kartu venue (kunci sektor diturunkan library native).
+     *
+     * @param sector sektor target (0..15).
+     * @param key kunci sektor 6 byte hasil [openVendorSession].
+     */
+    fun authenticateWithVendorKey(sector: Int, key: ByteArray): Boolean {
+        if (key.size != 6) {
+            Log.w(TAG, "authenticateWithVendorKey: kunci bukan 6 byte")
+            return false
+        }
+        val hex = bytesToHex(key)
+        return withCardLock {
+            val loaded = runCatching {
+                BasicOper.dc_load_key_hex(0, sector, hex)
+            }.getOrElse {
+                Log.e(TAG, "dc_load_key_hex gagal: ${it.message}")
+                return@withCardLock false
+            }
+            if (!loaded.startsWith(STATUS_OK)) {
+                Log.w(TAG, "dc_load_key_hex gagal sektor=$sector status=${loaded.take(4)}")
+                return@withCardLock false
+            }
+            val ok = runCatching {
+                BasicOper.dc_authentication(0, sector).startsWith(STATUS_OK)
+            }.getOrElse {
+                Log.e(TAG, "dc_authentication exception: ${it.message}")
+                false
+            }
+            if (!ok) {
+                // ⭐ Lepas state selected supaya kartu bisa di-scan lagi.
+                runCatching { BasicOper.dc_halt() }
+            }
+            ok
+        }
+    }
+
     /**
      * ⭐⭐⭐ Pasang **runtime key otoritatif** dari server ke engine native.
      *
