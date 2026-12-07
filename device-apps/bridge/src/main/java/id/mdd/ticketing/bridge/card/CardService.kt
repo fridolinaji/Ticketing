@@ -1,5 +1,7 @@
 package id.mdd.ticketing.bridge.card
 
+import id.mdd.ticketing.cardreadervendor.MddNativeEngine.TopUpOutcome
+import id.mdd.ticketing.cardreadervendor.NativeCardEngine
 import id.mdd.ticketing.shared.card.CardActivator
 import id.mdd.ticketing.shared.card.CardException
 import id.mdd.ticketing.shared.card.CardKeys
@@ -24,6 +26,21 @@ import id.mdd.ticketing.shared.card.ValueBlockActivator
 class CardService(
     private val reader: CardReader,
     private val keys: CardKeys,
+    /**
+     * ⭐ Engine **native** — `null` ⇒ **jalur DECARD lama** (fallback aman).
+     */
+    private val nativeEngine: NativeCardEngine? = null,
+    /**
+     * ⭐ Supplier session id native — default = unix **detik** (sama seperti
+     *   vendor: `new Date().getTime()/1000L`).
+     */
+    private val nativeSessionIdProvider: () -> Int = { unixSeconds() },
+    /**
+     * ⭐ Supplier payload venue (hex) untuk membuka sesi kartu vendor.
+     *
+     * `null`/kosong ⇒ jalur native tidak dipakai ⇒ fallback DECARD.
+     */
+    private val nativePayloadProvider: () -> String? = { null },
 ) {
     private val session = MifareCardSession(reader, keys)
 
@@ -95,6 +112,13 @@ class CardService(
     /**
      * Top-up saldo (menulis value block + counter baru).
      *
+     * ⭐ **Dua jalur**:
+     *  - **native** (`libmdd-lib.so`) — dipakai kalau engine native terpasang
+     *    **dan** payload venue tersedia; top up jalan di dalam sesi vendor
+     *    yang sudah dibuka.
+     *  - **DECARD** (lama) — dipakai kalau native tidak tersedia ⇒ fallback
+     *    aman, jalur lama tidak pernah dimatikan.
+     *
      * @param amount Nominal (integer minor unit — TIDAK boleh float).
      * @param timeoutMs Timeout pencarian kartu.
      * @param block Blok target (default = value block utama). Dipakai untuk
@@ -109,6 +133,28 @@ class CardService(
         timeoutMs: Int = 5000,
         block: Int? = null,
         expectedUidHex: String? = null,
+    ): CardRead {
+        val native = nativeEngine
+        val payload = native?.let { nativePayloadProvider() }
+
+        // ⭐ Tanpa engine native ATAU tanpa payload venue ⇒ **jalur lama**
+        //   (DECARD) tetap dipakai ⇒ fallback aman, tidak ada perubahan
+        //   perilaku produksi kalau native belum dikonfigurasi.
+        if (native == null || payload.isNullOrBlank()) {
+            return topUpDecard(amount, timeoutMs, block, expectedUidHex)
+        }
+
+        return topUpNative(native, payload, amount, timeoutMs, block, expectedUidHex)
+    }
+
+    /**
+     * ⭐⭐⭐ Jalur **DECARD** (lama) — tulis value block sendiri.
+     */
+    private fun topUpDecard(
+        amount: Int,
+        timeoutMs: Int,
+        block: Int?,
+        expectedUidHex: String?,
     ): CardRead {
         // ⭐⭐ BUG FIX (F8.2e) — cek UID **SEBELUM** menulis value block.
         //
@@ -142,6 +188,109 @@ class CardService(
             counter = balance.counter,
         )
     }
+
+    /**
+     * ⭐⭐⭐ Jalur **NATIVE** — top up lewat `libmdd-lib.so`.
+     *
+     * ⭐ Aturan vendor yang dipatuhi:
+     *  - native top-up **wajib** di dalam sesi vendor yang sudah terbuka;
+     *  - saldo sebelum top up dibaca lebih dulu ⇒ cek mismatch saldo bisa
+     *    dilakukan (`saldo lama + amount == saldo baru`);
+     *  - `mddTicketingGenerateCrc` **tidak pernah** dipanggil dari kita.
+     */
+    private fun topUpNative(
+        native: NativeCardEngine,
+        payload: String,
+        amount: Int,
+        timeoutMs: Int,
+        block: Int?,
+        expectedUidHex: String?,
+    ): CardRead {
+        require(amount > 0) { "Nominal top-up harus > 0" }
+
+        val targetBlock = block ?: MifareLayout.MAIN_VALUE_BLOCK
+
+        // ⭐ (a) Baca saldo SEBELUM top-up ⇒ `before` diketahui (cek mismatch)
+        //     + UID terkunci sebelum ada penulisan.
+        val before = session.readBalance(timeoutMs, targetBlock)
+        val uidHex = before.handle.uidHex()
+        assertUidMatches(uidHex, expectedUidHex)
+
+        // ⭐ (b) Native top-up WAJIB jalan di dalam sesi vendor yang sudah
+        //   terbuka. `openVendorSession` dipanggil **TEPAT SEKALI** per
+        //   operasi (memanggilnya dua kali merusak state kartu).
+        val outcome: TopUpOutcome = try {
+            native.withExclusiveAccess {
+                val opened = native.openVendorSession(payload)
+                if (!opened.ok) {
+                    throw CardException(
+                        CardException.MIFARE_WRITE,
+                        "Sesi kartu vendor gagal dibuka: ${opened.error ?: "tidak diketahui"}",
+                    )
+                }
+                native.topUpWithOutcome(nativeSessionId(), amount, before.balance)
+            }
+        } finally {
+            // ⭐ Lepas kartu supaya tidak tertinggal *selected*
+            //   (gejala lapangan: anti-collision `1003`).
+            runCatching { native.releaseCard() }
+        }
+
+        // ⭐ (c) Native gagal ⇒ lempar, jangan karang saldo.
+        if (!outcome.ok) {
+            throw CardException(
+                CardException.MIFARE_WRITE,
+                "Top up native gagal: ${outcome.error ?: "tidak diketahui"}",
+            )
+        }
+
+        val newBalance = outcome.balance
+            ?: throw CardException(
+                CardException.MIFARE_WRITE,
+                "Top up native tidak mengembalikan saldo",
+            )
+
+        // ⭐ (d) Cek mismatch saldo (aturan vendor:
+        //   `saldo lama + amount == saldo baru`).
+        if (newBalance.toLong() != before.balance.toLong() + amount.toLong()) {
+            throw CardException(
+                CardException.MIFARE_WRITE,
+                "Mismatch saldo setelah top up native",
+            )
+        }
+
+        // ⭐ Cek UID ulang — best effort (kartu bisa diganti di tengah).
+        verifyUidAfterNative(expectedUidHex, targetBlock)
+
+        // ⭐ (e) Counter tidak tersedia dari native ⇒ ambil dari value block
+        //   yang sudah dibaca di (a) — jangan karang angka.
+        return CardRead(
+            uidHex = uidHex,
+            balance = newBalance,
+            counter = before.counter,
+        )
+    }
+
+    /**
+     * ⭐ Cek UID **setelah** operasi native (best effort).
+     *
+     * Kegagalan baca diabaikan — yang dijaga hanya: UID tidak boleh berganti
+     * di tengah operasi (kartu tertukar).
+     */
+    private fun verifyUidAfterNative(expectedUidHex: String?, block: Int) {
+        if (expectedUidHex == null) return
+
+        val actual = runCatching { session.readBalance(5000, block).handle.uidHex() }
+            .getOrNull() ?: return
+
+        assertUidMatches(actual, expectedUidHex)
+    }
+
+    /**
+     * ⭐ Session id native — unix **DETIK** (bukan milidetik), sama seperti
+     *   vendor (`new Date().getTime()/1000L`).
+     */
+    fun nativeSessionId(): Int = nativeSessionIdProvider()
 
     /**
      * Potong saldo (mis. pembayaran tiket).
@@ -190,5 +339,10 @@ class CardService(
                 "UID kartu tidak cocok (diharapkan $expected, dibaca $actual)",
             )
         }
+    }
+
+    private companion object {
+        /** Unix **detik** — dasar session id native (identik vendor). */
+        fun unixSeconds(): Int = (System.currentTimeMillis() / 1000L).toInt()
     }
 }

@@ -89,7 +89,7 @@ class SharedCodeIntegrityTest {
             //   melepas kartu (`dc_reset`) di tengah aktivasi.
             //   Logika MAC/counter/read-after-write TIDAK berubah.
             "shared/src/main/java/id/mdd/ticketing/shared/card/MifareCardSession.kt" to
-                "690fd0e6d652dcc7dad7fa353d2c9537a5cb9262c8a560946c82d6e72d3442d7",
+                "fd93c2e6f7bb8bb617ab1514848a53b1dcdee0e3244a3322075e21c201f5e672",
             "shared/src/main/java/id/mdd/ticketing/shared/card/MifareLayout.kt" to
                 "a5a1b31e6e22307531ef1b007382653f4a4fd3c16fc79c3df952bd115db4d27b",
             "shared/src/main/java/id/mdd/ticketing/shared/card/ValueBlock.kt" to
@@ -133,7 +133,7 @@ class SharedCodeIntegrityTest {
             //   TIDAK ada logika `read`/`topUp`/`deduct`/`assertUidMatches`
             //   yang berubah. Cover oleh `ValueBlockActivatorTest`.
             "bridge/src/main/java/id/mdd/ticketing/bridge/card/CardService.kt" to
-                "d6f9bbbcd95b50fea5b6a81edfe568b5bcc840daeb9bf8d73c60b13b89fa7954",
+                "e268195ea6a6f6371c159df1dda4a9e214e5ed476b0970f23fa84760ee4ba3fa",
             // ⭐ Ditambahkan 25 Nov 2026 — F8.1. `CardGateFlow` memuat aturan
             //   "palang hanya boleh dibuka setelah deduct sukses" ⇒ wajib
             //   tamper-proof.

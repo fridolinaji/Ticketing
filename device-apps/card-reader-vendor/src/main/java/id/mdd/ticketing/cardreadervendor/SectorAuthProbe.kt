@@ -26,12 +26,20 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * ⭐⭐⭐ YANG DIJALANKAN
  * -------------------
- * 1. `dc_reset` → `dc_config_card(0)` → `dc_card_n_hex(1)` — cari kartu.
+ * 0. Guard double-open: kalau engine ticketing sudah aktif di proses ini,
+ *    probe **dilewati** (membuka reader kedua = berbahaya).
+ * 1. Init jalur **pure DECARD**: `BasicOper.loadLibrary()` →
+ *    `dc_setLanguageEnv(1)` → `dc_open("AUSB", …, "257b:a001:bulk:bulk", 0)`.
+ *    ⚠️ Tanpa `loadLibrary()` pustaka native tidak termuat ⇒
+ *    "No implementation found for … BasicOper.dc_card_n_hex(int)".
+ *    Lalu `dc_reset` → `dc_config_card(0)` → polling `dc_card_n_hex(1)` — cari kartu.
  * 2. Autentikasi sektor 3 (blok value block utama) dengan **dua** kunci:
  *    a. `static_key2` (kunci venue, dari `libloket-lib.so`);
  *    b. factory default MIFARE `FF FF FF FF FF FF`.
  *    → kunci yang BERHASIL menunjukkan sifat kartu.
- * 3. Kalau ada yang berhasil → `dc_read_hex(12)` dan laporkan klasifikasi isi
+ * 3. Sapuan factory key `FF*6` untuk **semua** sektor 0..15 × keyType A/B;
+ *    sektor yang LOLOS langsung dibaca blok 12-nya.
+ * 4. Kalau ada yang berhasil → `dc_read_hex(12)` dan laporkan klasifikasi isi
  *    (jumlah byte `0xFF`, apakah MAC valid).
  *
  * ⭐⭐⭐ KEAMANAN
@@ -67,6 +75,35 @@ object SectorAuthProbe {
     /** Jumlah percobaan baca blok setelah autentikasi. */
     private const val READ_RETRY = 3
 
+    // ── Konstanta inisialisasi reader (jalur pure DECARD, tanpa engine ticketing) ──
+
+    /** Mode `dc_open` untuk reader USB DECARD. */
+    private const val OPEN_MODE = "AUSB"
+
+    /** Path USB reader: "VID:PID:endpointIn:endpointOut" (hex, tanpa 0x). */
+    private const val READER_PATH = "257b:a001:bulk:bulk"
+
+    /** Jumlah percobaan `dc_open`. */
+    private const val OPEN_RETRY = 3
+
+    /** Jeda antar percobaan `dc_open` (ms). */
+    private const val OPEN_RETRY_DELAY_MS = 500L
+
+    /** Batas waktu mencari kartu (ms). */
+    private const val CARD_POLL_TIMEOUT_MS = 8000L
+
+    /** Jeda antar polling kartu (ms). */
+    private const val CARD_POLL_INTERVAL_MS = 200L
+
+    /** Jumlah percobaan re-select kartu sebelum autentikasi. */
+    private const val SELECT_RETRY = 3
+
+    /** Jeda antar percobaan re-select kartu (ms). */
+    private const val SELECT_RETRY_DELAY_MS = 200L
+
+    /** Blok value block utama (milik sektor 3). */
+    private const val BLOCK_12 = 12
+
     fun run(context: Context) {
         if (!running.compareAndSet(false, true)) {
             Log.w(TAG, "probe sudah berjalan — abaikan")
@@ -83,17 +120,43 @@ object SectorAuthProbe {
     }
 
     private fun runInner(context: Context) {
-        // ── 1) Cari kartu ─────────────────────────────────────────
-        runCatching { BasicOper.dc_reset() }
-        runCatching { BasicOper.dc_config_card(0) }
-        val raw = runCatching { BasicOper.dc_card_n_hex(1) }.getOrElse {
-            Log.e(TAG, "probe GAGAL: dc_card_n_hex error ${it.message}")
+        // ── 0) Guard double-open ───────────────────────────────────
+        //
+        // ⛔ Kalau engine ticketing MDD sudah aktif di proses ini, reader sudah
+        // ter-open. Membuka reader kedua = chaos (dan pernah jadi crash native).
+        if (UsbReaderProvider.engineActive) {
+            Log.w(TAG, "PROBE dilewati: engine ticketing sudah aktif di proses ini (double open berbahaya)")
             return
         }
-        val status = raw.substringBefore('|')
-        Log.i(TAG, "probe: dc_card_n_hex status=$status")
-        if (!status.startsWith("0000")) {
-            Log.w(TAG, "probe: TIDAK ADA KARTU (status=$status) — letakkan kartu di reader")
+
+        // ── 1) Init native + buka reader (jalur pure DECARD) ───────
+        //
+        // ⚠️ `BasicOper` TIDAK punya static initializer ⇒ `libdc_mobile_mate.so`
+        // baru termuat kalau `loadLibrary()` dipanggil eksplisit. Tanpa itu:
+        // "No implementation found for ... BasicOper.dc_card_n_hex(int)".
+        //
+        // ⛔ Probe ini TIDAK boleh membuat `MddNativeEngine`/`mddMoneyLib`/
+        // `nativeLib` (memicu SIGABRT kalau method ID native NULL). Hanya
+        // `BasicOper.*` — sama seperti `CardProbe`.
+        val loaded = runCatching { BasicOper.loadLibrary() }.getOrDefault(false)
+        Log.i(TAG, "loadLibrary(dc_mobile_mate) = $loaded")
+        if (!loaded) {
+            Log.e(TAG, "PROBE GAGAL: library native tidak termuat")
+            return
+        }
+        runCatching { BasicOper.dc_setLanguageEnv(1) }
+
+        val openResult = openReader(context)
+        if (openResult <= 0) {
+            Log.e(TAG, "PROBE GAGAL: reader tidak bisa dibuka (dc_open=$openResult) — path=$READER_PATH")
+            return
+        }
+        Log.i(TAG, "READER TERBUKA: mode=$OPEN_MODE path=$READER_PATH")
+
+        // ── 2) Cari kartu ─────────────────────────────────────────
+        val uid = pollForCard()
+        if (uid == null) {
+            Log.w(TAG, "TIDAK ADA KARTU di reader — letakkan kartu di reader lalu ulangi broadcast")
             return
         }
 
@@ -171,7 +234,39 @@ object SectorAuthProbe {
             }
         }
 
+        // ── 2d) SAPUAN FACTORY KEY (FF*6) — SEMUA SEKTOR ───────────
+        //
+        // Hipotesis H1: kartu belum dipersonalisasi ⇒ kunci sektornya masih
+        // factory default MIFARE `FF FF FF FF FF FF`. Sapuan ini menguji
+        // **semua** sektor 0..15 × keyType A(0)/B(4) supaya leader tahu
+        // sektor mana yang masih terbuka.
+        //
+        // ⚠️ Auth gagal ⇒ `dc_halt()` ⇒ kartu tidak lagi *selected*.
+        //    Karena itu tiap percobaan didahului re-select kartu.
+        val ff6Hits = mutableListOf<Pair<Int, Int>>()
+        for (sector in 0 until MifareSectorLayout.SECTOR_COUNT) {
+            for (keyType in intArrayOf(DecardSectorAuth.KEY_TYPE_A, DecardSectorAuth.KEY_TYPE_B)) {
+                ensureCardSelected()
+                val ok = tryAuthWith(keyType, sector, FACTORY_KEY, "ff6 sektor=$sector keyType=$keyType")
+                if (ok) {
+                    ff6Hits += sector to keyType
+                    Log.w(TAG, "SWEEP-FF6: sektor=$sector keyType=$keyType -> LOLOS  ⭐")
+                } else {
+                    Log.i(TAG, "SWEEP-FF6: sektor=$sector keyType=$keyType -> GAGAL")
+                }
+            }
+        }
+        if (ff6Hits.isEmpty()) {
+            Log.i(TAG, "SWEEP-FF6: RINGKASAN — sektor yang LOLOS: (kosong = tidak ada)")
+        } else {
+            val ringkas = ff6Hits.joinToString(", ") { "sektor=${it.first}/keyType=${it.second}" }
+            Log.w(TAG, "SWEEP-FF6: RINGKASAN — sektor yang LOLOS: $ringkas")
+            // Auth LOLOS ⇒ baca blok 12 (value block utama) untuk sektor itu.
+            ff6Hits.forEach { (hitSector, hitKeyType) -> readBlock12(hitSector, hitKeyType) }
+        }
+
         // ── 3) Autentikasi sektor 3 — coba kunci venue dulu ──────
+        ensureCardSelected()
         val sector = 3
         val block = 12
 
@@ -298,5 +393,109 @@ object SectorAuthProbe {
             runCatching { BasicOper.dc_halt() }
         }
         return authed
+    }
+
+    /**
+     * ⭐ Buka reader lewat `BasicOper.dc_open` (jalur pure DECARD).
+     *
+     * Retry sampai [OPEN_RETRY] kali dengan jeda [OPEN_RETRY_DELAY_MS].
+     * ⚠️ `break` (bukan `return@repeat`) supaya `dc_open` tidak dipanggil
+     * berulang pada reader yang sudah terbuka.
+     *
+     * @return hasil `dc_open` — >0 berarti reader terbuka.
+     */
+    private fun openReader(context: Context): Int {
+        var result = 0
+        for (attempt in 1..OPEN_RETRY) {
+            result = runCatching { BasicOper.dc_open(OPEN_MODE, context, READER_PATH, 0) }
+                .getOrElse { 0 }
+            Log.i(TAG, "dc_open($OPEN_MODE, path=$READER_PATH) = $result (percobaan $attempt)")
+            if (result > 0) break
+            if (attempt < OPEN_RETRY) Thread.sleep(OPEN_RETRY_DELAY_MS)
+        }
+        return result
+    }
+
+    /**
+     * ⭐ Cari kartu: `dc_reset` → `dc_config_card(0)` → polling
+     * `dc_card_n_hex(1)` sampai kartu ketemu (maks [CARD_POLL_TIMEOUT_MS]).
+     *
+     * @return UID kartu, atau null kalau tidak ada kartu / error native.
+     */
+    private fun pollForCard(): String? {
+        runCatching { BasicOper.dc_reset() }
+        runCatching { BasicOper.dc_config_card(0) }
+        val deadline = System.currentTimeMillis() + CARD_POLL_TIMEOUT_MS
+        var lastStatus: String? = null
+        while (System.currentTimeMillis() < deadline) {
+            val raw = runCatching { BasicOper.dc_card_n_hex(1) }.getOrElse {
+                Log.e(TAG, "probe GAGAL: dc_card_n_hex error ${it.message}")
+                return null
+            }
+            val status = raw.substringBefore('|')
+            val uid = raw.substringAfter('|', "").trim()
+            // Log hanya saat status berubah — hammered logcat tidak berguna.
+            if (status != lastStatus) {
+                lastStatus = status
+                Log.i(TAG, "probe: dc_card_n_hex status=$status")
+            }
+            if (status.startsWith("0000")) {
+                Log.i(TAG, "probe: KARTU TERDETEKSI uid=${if (uid.isEmpty()) "(kosong)" else uid}")
+                return uid
+            }
+            Thread.sleep(CARD_POLL_INTERVAL_MS)
+        }
+        return null
+    }
+
+    /**
+     * ⭐ Pastikan kartu masih *selected*.
+     *
+     * Auth gagal memanggil `dc_halt()` ⇒ kartu keluar dari state *selected*,
+     * sehingga percobaan auth berikutnya harus re-select dulu.
+     */
+    private fun ensureCardSelected(): Boolean {
+        for (attempt in 1..SELECT_RETRY) {
+            val raw = runCatching { BasicOper.dc_card_n_hex(1) }.getOrElse { return false }
+            if (raw.substringBefore('|').startsWith("0000")) return true
+            if (attempt < SELECT_RETRY) Thread.sleep(SELECT_RETRY_DELAY_MS)
+        }
+        // Kartu belum terdeteksi ⇒ konfigurasi ulang tipe kartu lalu coba lagi.
+        runCatching { BasicOper.dc_config_card(0) }
+        val raw = runCatching { BasicOper.dc_card_n_hex(1) }.getOrElse { return false }
+        return raw.substringBefore('|').startsWith("0000")
+    }
+
+    /**
+     * ⭐ Baca + klasifikasi blok 12 setelah auth factory key LOLOS.
+     *
+     * Isi value block (saldo/ATC/counter/MAC) bukan rahasia ⇒ RAW hex boleh
+     * dicetak. Kunci sektor **tidak pernah** dicetak.
+     */
+    private fun readBlock12(sector: Int, keyType: Int) {
+        ensureCardSelected()
+        val authed = tryAuthWith(keyType, sector, FACTORY_KEY, "ff6-baca sektor=$sector keyType=$keyType")
+        if (!authed) {
+            Log.w(TAG, "SWEEP-FF6: gagal re-auth sektor=$sector keyType=$keyType — blok $BLOCK_12 tidak dibaca")
+            return
+        }
+        val read = runCatching { BasicOper.dc_read_hex(BLOCK_12) }.getOrElse {
+            Log.e(TAG, "SWEEP-FF6: dc_read_hex error ${it.message}")
+            return
+        }
+        val status = read.substringBefore('|').take(4)
+        Log.i(TAG, "SWEEP-FF6: dc_read_hex blok $BLOCK_12 (sektor=$sector) status=$status")
+        val hex = read.filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }
+        if (!read.startsWith("0000") || hex.length < 32) {
+            Log.w(TAG, "SWEEP-FF6: blok $BLOCK_12 tidak terbaca (sektor=$sector)")
+            return
+        }
+        val payload = hex.takeLast(32)
+        val bytes = ByteArray(16) { i -> payload.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+        val ff = bytes.count { it == 0xFF.toByte() }
+        val nol = bytes.count { it == 0.toByte() }
+        val macOk = id.mdd.ticketing.shared.card.ValueBlockCrc.verify(bytes, BLOCK_12)
+        Log.i(TAG, "SWEEP-FF6: isi blok $BLOCK_12 (sektor=$sector) → ff=$ff/16 nol=$nol macValid=$macOk")
+        Log.i(TAG, "SWEEP-FF6: RAW blok $BLOCK_12 (sektor=$sector) = $payload")
     }
 }

@@ -111,6 +111,19 @@
             </intent-filter>
         </receiver>
 
+        <!-- ⭐⭐⭐ Probe ACCESS BITS + uji write dengan key B (Sesi C Tahap 2I).
+             Baca trailer sektor 3 (blok 15) → decode access bits blok 12/13/14/15
+             → kesimpulan apakah write butuh key B → uji write blok 12 (no-op
+             byte-identik). ⛔ Trailer (15/31/47/63) tidak pernah ditulis.
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.ACCESS_BITS_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.AccessBitsProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.ACCESS_BITS_PROBE" />
+            </intent-filter>
+        </receiver>
+
 
         <!-- ⭐⭐⭐ Probe SESI KARTU VENDOR (Sesi C Tahap 2C, 4 Des 2026).
              Menjalankan urutan native PERSIS seperti vendor:

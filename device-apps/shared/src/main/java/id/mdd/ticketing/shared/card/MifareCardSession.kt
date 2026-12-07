@@ -49,8 +49,12 @@ class MifareCardSession(
      *   `readBalance()` pada kartu seperti itu gagal dengan CRC error
      *   (bukti operator 4 Des 2026: "klik tombol registrasi → notif gagal").
      */
-    fun detectCard(timeoutMs: Int = 5000): CardHandle =
-        reader.findCard(timeoutMs) ?: throw CardException.notFound()
+    fun detectCard(timeoutMs: Int = 5000): CardHandle {
+        // ⭐ `findCard` = kartu di-select ulang ⇒ state autentikasi di reader
+        //   bisa ikut ter-reset ⇒ cache auth WAJIB di-invalidasi dulu.
+        invalidateAuth()
+        return reader.findCard(timeoutMs) ?: throw CardException.notFound()
+    }
 
     /**
      * ⭐⭐⭐ Jalankan rangkaian kartu sebagai SATU bagian atomik.
@@ -92,6 +96,11 @@ class MifareCardSession(
         }
 
     private fun readBalanceLocked(timeoutMs: Int, block: Int): Balance {
+        // ⭐⭐⭐ `findCard` me-*select ulang* kartu (anti-collision) ⇒ state
+        //   autentikasi di reader ikut ter-reset (vendor `dc_halt`/`dc_reset`
+        //   saat recovery). Cache auth WAJIB di-invalidasi SEBELUM select ⇒
+        //   `authenticateSector()` di bawah selalu mengulang autentikasi.
+        invalidateAuth()
         val handle = reader.findCard(timeoutMs) ?: throw CardException.notFound()
 
         if (handle.tech != CardTech.MIFARE_CLASSIC) {
@@ -176,6 +185,27 @@ class MifareCardSession(
 
     // ── internal ──────────────────────────────────────────────────────────
 
+    /**
+     * ⭐⭐⭐ **Invalidasi cache autentikasi.**
+     *
+     * WAJIB dipanggil setiap kali kartu **di-select ulang** (setiap
+     * `findCard`) dan setelah setiap penulisan blok.
+     *
+     * ⛔ BUG LAPANGAN (D2 Mini, 7 Des 2026): top-up gagal padahal registrasi
+     *    kartu BERHASIL. `ValueBlockActivator` selesai dengan auth sektor 3
+     *    sukses, lalu `CardService.topUp()` → `readBalance()` → `findCard()`
+     *    (re-select / anti-collision) ⇒ **state autentikasi di reader ikut
+     *    ter-reset** (vendor `dc_halt`/`dc_reset` saat recovery). Tapi cache
+     *    `authenticatedSector` di lapisan ini tidak pernah di-reset ⇒
+     *    `authenticateSector()` cache-hit ⇒ auth DILEWATI ⇒ `dc_read_hex`
+     *    tanpa autentikasi ⇒ status `FFFF` ⇒ top-up gagal.
+     *
+     * ✅ Aturan: **setiap `findCard` = kartu baru ter-select = auth diulang.**
+     */
+    private fun invalidateAuth() {
+        authenticatedSector = null
+    }
+
     private fun authenticateSector(handle: CardHandle, sector: Int) {
         if (authenticatedSector == sector) return
 
@@ -185,6 +215,24 @@ class MifareCardSession(
             throw CardException.authFailed("Autentikasi sector $sector gagal")
         }
         authenticatedSector = sector
+    }
+
+    /**
+     * ⭐ Autentikasi ulang **tanpa melempar error** — dipakai setelah tulis.
+     *
+     * Menulis value block bisa mem-invalidasi state autentikasi di reader.
+     * Bila autentikasi ulang gagal, read-after-write tetap dijalankan: read
+     * hanya bisa sukses kalau state auth reader masih valid — jadi kegagalan
+     * auth tidak perlu jadi error tersendiri (penulisan sudah terjadi).
+     */
+    private fun refreshAuth(handle: CardHandle, sector: Int) {
+        invalidateAuth()
+        val ok = try {
+            reader.authenticate(handle, sector, keys.keyFor(sector))
+        } catch (e: Exception) {
+            false
+        }
+        if (ok) authenticatedSector = sector
     }
 
     private fun readBlock(handle: CardHandle, block: Int): ByteArray {
@@ -216,6 +264,10 @@ class MifareCardSession(
         if (!ok) {
             throw CardException.writeFailed("Penulisan blok $block ditolak reader")
         }
+
+        // ⭐ Tulis bisa mem-invalidasi state autentikasi di reader ⇒ cache
+        //   di-reset + autentikasi diulang SEBELUM read-after-write.
+        refreshAuth(handle, MifareLayout.sectorOf(block))
 
         // ⭐ READ-AFTER-WRITE — pastikan saldo benar-benar tersimpan di kartu.
         val back = readBlock(handle, block)

@@ -7,10 +7,31 @@ import java.io.IOException
 import java.util.zip.ZipFile
 
 /**
- * ⭐ Sumber kunci sektor literal — dibaca dari `libloket-lib.so` saat runtime.
+ * ⭐ Sumber kunci sektor untuk kartu **venue ticketing**.
  *
- * ⭐⭐⭐ KENAPA BACA DARI `.so`, BUKAN FILE KUNCI TERPISAH
+ * ⭐⭐⭐ KUNCI VENUE = KUNCI DEFAULT (FACTORY) MIFARE — `FF` x 6
  * -------------------------------------------------------
+ * Bukti lapangan (7 Des 2026, tablet D2 Mini asli, reader DECARD): sweep
+ * 32 kombinasi (sektor 0..15 x keyType A/B) terhadap kartu venue:
+ *  - kunci `FF` x 6 (keyType A) → **LOLOS di semua 16 sektor** (32/32),
+ *  - kunci `FF` x 6 (keyType B) → GAGAL,
+ *  - kunci legacy LOKET (`static_key2`) → GAGAL.
+ * ⇒ Kartu venue **belum dipersonalisasi** di level kunci sektor ⇒ jalur
+ *   produksi cukup memakai kunci factory: tanpa sesi vendor, tanpa tangkapan
+ *   native, tanpa file kunci terpisah.
+ *
+ * ⇒ **Produksi memakai [venueFactoryKeys].**
+ *
+ * ⚠️ Sisanya (baca `.so` via [loadFromApk], peta sektor via [venueKeys])
+ *    adalah jalur **legacy produk LOKET** (e-money/BCA) — hanya untuk probe &
+ *    investigasi. `Recon-Native-Card-Keys.md` §5: kunci `static_key1`/
+ *    `static_key2` **milik produk LOKET**, terpisah dari ticketing Dolan,
+ *    dan **jangan dipakai untuk kartu taman bermain**.
+ *
+ * ⚠️ `FF` x 6 = kunci bawaan pabrik MIFARE Classic — bukan rahasia.
+ *
+ * ⭐⭐⭐ JALUR LEGACY LOKET — KENAPA BACA DARI `.so`, BUKAN FILE KUNCI TERPISAH
+ * ----------------------------------------------------------------------------
  * `libloket-lib.so` **sudah** ikut ter-install di APK (lewat modul
  * `:card-reader-vendor`) dan isinya **sudah** memuat kedua kunci sebagai
  * literal di `.data`. Bila kita membuat file kunci terpisah, kita berarti
@@ -22,7 +43,8 @@ import java.util.zip.ZipFile
  *  - **tidak ada materi kunci baru** di repo (`.so` sudah tracked),
  *  - **nilai kunci tidak pernah** masuk ke log, dokumen, atau resource JSON.
  *
- * 🗺️ PETA SEKTOR (dari `Recon-Kartu-MIFARE-Format.md` + disasm `loketIsMyCard`)
+ * 🗺️ PETA SEKTOR PRODUK LOKET (dari `Recon-Kartu-MIFARE-Format.md` + disasm
+ * `loketIsMyCard`) — **BUKAN** peta kartu venue:
  * ```
  * sektor 0  → blok 1,2            identitas kartu   → static_key1
  * sektor 1  → blok 4,5,6          produk/kuota      → static_key2
@@ -33,12 +55,37 @@ import java.util.zip.ZipFile
  * sektor 7  → blok 28,29,30       produk/kuota C    → static_key2
  * sektor 8  → blok 32,33,34       produk/kuota D    → static_key2
  * ```
- * ⚠️ Sektor 4 **tidak dipakai** venue ⇒ tidak ada di peta; fallback memakai key2.
+ * ⚠️ Sektor 4 **tidak dipakai** produk LOKET ⇒ tidak ada di peta; fallback
+ * memakai key2.
  */
 object SectorKeyProvider {
 
     /** Panjang kunci MIFARE Classic. */
     const val KEY_LENGTH = 6
+
+    /**
+     * ⭐ Kunci **default (factory)** MIFARE Classic — 6 byte `0xFF`.
+     *
+     * ⚠️ Ini **satu-satunya** tempat nilai `0xFF` ditulis di file ini.
+     * `FF` x 6 adalah kunci bawaan pabrik MIFARE Classic, bukan rahasia.
+     */
+    private val FACTORY_KEY: ByteArray = ByteArray(KEY_LENGTH) { 0xFF.toByte() }
+
+    /**
+     * ⭐⭐⭐ Kunci sektor **venue ticketing** — jalur produksi.
+     *
+     * `sectorKeys` sengaja **kosong**: [CardKeys.keyFor] jatuh ke `defaultKey`
+     * untuk sektor mana pun ⇒ satu kunci cukup untuk 16 sektor.
+     *
+     * Bukti lapangan 7 Des 2026 (sweep 32 kombinasi sektor 0..15 x keyType
+     * A/B pada kartu venue): kunci factory **LOLOS di semua sektor**,
+     * sedangkan kunci legacy LOKET gagal ⇒ kartu venue belum
+     * dipersonalisasi di level kunci sektor.
+     */
+    fun venueFactoryKeys(): CardKeys = CardKeys(
+        sectorKeys = emptyMap(),
+        defaultKey = FACTORY_KEY.copyOf(),
+    )
 
     /** vaddr simbol `static_key1` di `libloket-lib.so` (sektor 0). */
     private const val STATIC_KEY1_VADDR = 0x6000
@@ -81,7 +128,15 @@ object SectorKeyProvider {
     }
 
     /**
-     * Bangun [CardKeys] untuk kartu venue dari kunci yang sudah diekstrak.
+     * ⚠️ Bangun [CardKeys] dari kunci **legacy produk LOKET** yang sudah
+     * diekstrak.
+     *
+     * ⚠️ **JANGAN dipakai untuk kartu venue (taman bermain)** — kunci ini
+     * milik produk LOKET (e-money/BCA) dan **gagal** autentikasi pada kartu
+     * venue (`Recon-Native-Card-Keys.md` §5). Produksi memakai
+     * [venueFactoryKeys].
+     *
+     * Hanya dipakai probe (`NfcProbe`) & test.
      *
      * Mengembalikan peta sektor + fallback `key2`.
      */
@@ -93,7 +148,14 @@ object SectorKeyProvider {
     }
 
     /**
-     * ⭐⭐ Baca kunci dari `libloket-lib.so` milik APK ini.
+     * ⭐⭐ Baca kunci dari `libloket-lib.so` milik APK ini — **kunci LEGACY produk LOKET**.
+     *
+     * ⚠️⚠️ **JANGAN dipakai untuk kartu venue (taman bermain)**: `static_key1`/
+     * `static_key2` milik produk LOKET (e-money/BCA) dan **gagal**
+     * autentikasi pada kartu venue (`Recon-Native-Card-Keys.md` §5).
+     * Produksi memakai [venueFactoryKeys].
+     *
+     * Fungsi ini **tetap ada** untuk probe/investigasi (dan test).
      *
      * ⚠️⚠️ **Dua sumber, urutannya penting** (bukti tablet T2mini, 30 Nov 2026):
      *

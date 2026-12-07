@@ -231,16 +231,101 @@ class MifareCardSessionTest {
         assertEquals(CardException.MIFARE_WRITE, (ex as CardException).ticketingCode)
     }
 
+    // ── ⭐⭐⭐ REGRESI: auth WAJIB diulang setiap kartu di-select ulang ──
+    //
+    // ⛔ BUG LAPANGAN (D2 Mini, 7 Des 2026): top-up gagal padahal registrasi
+    //    kartu BERHASIL. `findCard()` (re-select / anti-collision) me-reset
+    //    state autentikasi di reader (vendor `dc_halt`/`dc_reset` saat
+    //    recovery), TAPI cache `authenticatedSector` di lapisan Kotlin tidak
+    //    pernah di-reset ⇒ `authenticateSector()` cache-hit ⇒ auth DILEWATI
+    //    ⇒ `dc_read_hex` tanpa auth ⇒ status `FFFF` ⇒ top-up gagal.
+    //
+    // ✅ Perbaikan: **setiap `findCard` = kartu baru ter-select = auth diulang.**
+
     @Test
-    fun `authentication happens only once per sector`() {
+    fun `authentication happens again after the card is selected again`() {
         val reader = FakeCardReader()
         reader.seedValueBlock(MifareLayout.MAIN_VALUE_BLOCK, balance = 1000, counter = 0)
 
-        val s = session(reader)
+        val calls = mutableListOf<String>()
+        val recording = recordingReader(reader, calls)
+
+        val s = MifareCardSession(recording, CardKeys())
         s.readBalance()
         s.readBalance()
 
-        assertEquals("sector sama tidak perlu auth ulang", 1, reader.authenticatedSectors.size)
+        assertEquals(
+            "⭐⭐⭐ setiap findCard = kartu ter-select ulang ⇒ auth WAJIB diulang",
+            listOf("find", "auth3", "find", "auth3"),
+            calls,
+        )
+    }
+
+    @Test
+    fun `detect card invalidates the cached authentication`() {
+        val reader = FakeCardReader()
+        reader.seedValueBlock(MifareLayout.MAIN_VALUE_BLOCK, balance = 1000, counter = 0)
+
+        val calls = mutableListOf<String>()
+        val recording = recordingReader(reader, calls)
+
+        val s = MifareCardSession(recording, CardKeys())
+        s.readBalance()
+        s.detectCard()
+        s.readBalance()
+
+        assertEquals(
+            "⭐⭐⭐ detectCard = select ulang ⇒ cache auth WAJIB di-invalidasi",
+            listOf("find", "auth3", "find", "find", "auth3"),
+            calls,
+        )
+    }
+
+    @Test
+    fun `top up authenticates again after another flow already authenticated the card`() {
+        // ⭐ REGRESI BUG D2 MINI (7 Des 2026): registrasi/aktivasi kartu
+        //   (auth sektor 3 sukses) → top-up. `findCard` me-reset state auth
+        //   di reader ⇒ auth WAJIB diulang, tidak boleh rely on cache.
+        val reader = FakeCardReader()
+        reader.seedValueBlock(MifareLayout.MAIN_VALUE_BLOCK, balance = 10000, counter = 0)
+
+        val calls = mutableListOf<String>()
+        val recording = recordingReader(reader, calls)
+
+        val s = MifareCardSession(recording, CardKeys())
+        s.readBalance()               // "aktivasi" → find + auth
+        val result = s.topUp(5000)    // top-up → find + auth (ULANG) + tulis + auth
+
+        assertEquals(15000, result.balance)
+        assertEquals(
+            "⭐⭐⭐ top-up WAJIB mengulang auth setelah kartu di-select ulang",
+            listOf("find", "auth3", "find", "auth3", "write", "auth3"),
+            calls,
+        )
+    }
+
+    /**
+     * ⭐ Reader perekam urutan panggilan (`find` / `auth<sector>` / `write`)
+     * — dipakai untuk membuktikan auth tidak pernah dilewati.
+     */
+    private fun recordingReader(
+        reader: FakeCardReader,
+        calls: MutableList<String>,
+    ): CardReader = object : CardReader by reader {
+        override fun findCard(timeoutMs: Int): CardHandle? {
+            calls += "find"
+            return reader.findCard(timeoutMs)
+        }
+
+        override fun authenticate(handle: CardHandle, sector: Int, key: ByteArray): Boolean {
+            calls += "auth$sector"
+            return reader.authenticate(handle, sector, key)
+        }
+
+        override fun writeBlock(handle: CardHandle, block: Int, data: ByteArray): Boolean {
+            calls += "write"
+            return reader.writeBlock(handle, block, data)
+        }
     }
 
     @Test

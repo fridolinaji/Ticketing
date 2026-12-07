@@ -5,6 +5,7 @@ import id.mdd.ticketing.cardreadervendor.SectorKeyProvider
 import id.mdd.ticketing.cardreadervendor.MddCardReader
 import id.mdd.ticketing.cardreadervendor.MddEngine
 import id.mdd.ticketing.cardreadervendor.MddNativeEngine
+import id.mdd.ticketing.cardreadervendor.NativeCardEngine
 import id.mdd.ticketing.shared.card.CardKeys
 import id.mdd.ticketing.shared.card.MifareLayout
 
@@ -28,57 +29,69 @@ import id.mdd.ticketing.shared.card.MifareLayout
  * CardService       → orchestrasi + cek UID (KITA)
  * ```
  *
- * ⭐ Kunci sektor diambil dari `libloket-lib.so` (`SectorKeyProvider`) —
- * **bukan** hardcode, dan **bukan** master key produksi. Nilai tidak pernah
- * dicetak ke log.
+ * ⭐ Kunci sektor venue = **kunci default (factory) MIFARE** (`FF` x 6) dari
+ * [SectorKeyProvider.venueFactoryKeys] — **bukan** hardcode di file ini, dan
+ * **bukan** master key produksi. Nilai tidak pernah dicetak ke log.
+ *
+ * ⭐ Bukti lapangan 7 Des 2026 (sweep sektor 0..15 x keyType A/B pada kartu
+ * venue): kunci factory **LOLOS di semua sektor** ⇒ kartu venue belum
+ * dipersonalisasi di level kunci sektor ⇒ satu kunci (default) cukup.
  *
  * ⭐ `SectorKeyProvider` tinggal di `card-reader-vendor` — di situlah
- * `libloket-lib.so` berada, jadi tidak perlu dependensi silang ke modul NFC.
+ * `libloket-lib.so` berada (dipakai jalur **legacy LOKET** / probe).
  */
 object CardServiceFactory {
 
     /**
      * ⭐ Bangun [CardService] dengan reader MDD (USB DECARD).
      *
+     * ⭐ **Jalur native**: kalau [engine] adalah [MddNativeEngine], engine itu
+     * diteruskan ke [CardService] sebagai jalur tulis **native** — top up
+     * jalan di dalam sesi kartu vendor (`libmdd-lib.so`).
+     *
+     * ⚠️ Payload venue **tidak** boleh di-hardcode di sini. Ia disuntik dari
+     *    luar lewat [nativePayloadProvider] (sumber: key ceremony / file
+     *    payload di perangkat) ⇒ file `loket/` & `gate/` tidak perlu diubah.
+     *    Kalau provider `null` (atau payload kosong) ⇒ [CardService] tetap
+     *    jalan **jalur DECARD** (fallback aman).
+     *
      * @param context konteks aplikasi.
      * @param engine engine ticketing vendor; default = [MddNativeEngine].
+     * @param nativePayloadProvider supplier payload venue (hex).
      * @return service siap pakai.
-     * @throws IllegalStateException kalau kunci sektor tidak bisa dimuat.
      */
     fun createWithMdd(
         context: Context,
         engine: MddEngine = MddNativeEngine(context.applicationContext),
+        nativePayloadProvider: (() -> String?)? = null,
     ): CardService {
-        val keys = loadSectorKeys(context)
-        return CardService(reader = MddCardReader(engine), keys = keys)
+        val keys = loadSectorKeys()
+        return CardService(
+            reader = MddCardReader(engine),
+            keys = keys,
+            // ⭐ `MddEngine` (interface) tidak punya `openVendorSession` /
+            //   `topUpWithOutcome` ⇒ cast ke kontrak native-nya.
+            nativeEngine = engine as? NativeCardEngine,
+            nativePayloadProvider = nativePayloadProvider ?: { null },
+        )
     }
 
     /**
-     * ⭐ Muat kunci sektor dari `libloket-lib.so` milik APK.
+     * ⭐ Kunci sektor **venue ticketing** (jalur produksi).
      *
-     * ⭐ Mapping (hasil reverse engineering `loketIsMyCard` @ `0xda4`):
-     * - `static_key1` → sektor **0**
-     * - `static_key2` → sektor **1, 2, 3, 5, 6, 7, 8**
+     * ⭐ Sumber = kunci default (factory) MIFARE `FF` x 6, dibuktikan empiris
+     * di lapangan 7 Des 2026: sweep 32 kombinasi (sektor 0..15 x keyType
+     * A/B) pada kartu venue → kunci factory **LOLOS di semua 16 sektor**.
+     * Kartu venue belum dipersonalisasi di level kunci sektor ⇒ satu kunci
+     * (default) cukup, tanpa peta per sektor.
      *
-     * (Sektor 4 & 15 tidak dipakai — tipikal kartu ticketing 1K/4K.)
+     * ⚠️ Kunci legacy produk LOKET (`static_key1`/`static_key2` dari
+     * `libloket-lib.so`) **tidak dipakai** di produksi — gagal auth pada
+     * kartu venue.
      *
-     * ⚠️ Nilai kunci **tidak pernah** dicetak. Kegagalan = exception
-     * (fail-fast), bukan diam-diam pakai default 0xFF.
+     * ⚠️ Nilai kunci **tidak pernah** dicetak ke log.
      */
-    fun loadSectorKeys(context: Context): CardKeys {
-        val extracted = SectorKeyProvider.loadFromApk(context)
-
-        val map = HashMap<Int, ByteArray>()
-        map[0] = extracted.key1
-        for (sector in intArrayOf(1, 2, 3, 5, 6, 7, 8)) {
-            map[sector] = extracted.key2
-        }
-
-        return CardKeys(
-            sectorKeys = map,
-            defaultKey = extracted.key1,
-        )
-    }
+    fun loadSectorKeys(): CardKeys = SectorKeyProvider.venueFactoryKeys()
 
     /**
      * ⭐ Sector tempat value block utama berada.

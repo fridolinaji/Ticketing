@@ -35,6 +35,7 @@ import id.mdd.ticketing.shared.gate.GateApi
 import id.mdd.ticketing.shared.gate.KeyCeremonyClient
 import id.mdd.ticketing.shared.network.ApiClientFactory
 import id.mdd.ticketing.cardreadervendor.MddNativeEngine
+import id.mdd.ticketing.cardreadervendor.VenuePayloadProvider
 import kotlinx.coroutines.launch
 
 /**
@@ -171,7 +172,25 @@ private class GateViewModelFactory(
 
         val coordinator = runCatching {
             val ctx = requireNotNull(context) { "context aplikasi tidak tersedia" }
-            val cardService = CardServiceFactory.createWithMdd(ctx, engine = engine!!)
+            // PAYLOAD VENUE - disuplai LAZY.
+            //
+            // Pola sama dengan LOKET: file payload venue di storage privat app
+            // (`vendor_dr_forged.hex` -> `vendor_dr.hex`), dengan forge
+            // on-demand kalau `MDD_WK` venue tidak cocok dengan kartu.
+            //
+            // Gate butuh payload yang sama karena `mddTicketingDeductJNI`
+            // juga butuh sesi kartu native.
+            //
+            // CATATAN: `CardService.deduct()` saat ini masih jalur DECARD -
+            // sengaja tidak diubah di task ini. Provider ini menyalakan jalur
+            // native top-up dan menyiapkan Gate untuk task berikutnya.
+            //
+            // Kalau payload tidak tersedia => fallback DECARD (aman).
+            val cardService = CardServiceFactory.createWithMdd(
+                ctx,
+                engine = engine!!,
+                nativePayloadProvider = VenuePayloadProvider.lazyProvider(ctx, engine),
+            )
 
             GateCardCoordinator(
                 cardService = cardService,

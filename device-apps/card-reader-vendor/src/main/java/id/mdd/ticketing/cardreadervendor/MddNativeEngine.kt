@@ -10,6 +10,207 @@ import id.mdd.ticketing.shared.card.ValueBlockCrc
 import id.mdd.ticketing.shared.gate.RuntimeKeyPolicy
 
 /**
+ * ⭐⭐⭐ Port native untuk operasi saldo (top up / deduct).
+ *
+ * ⭐ **Bentuk buffer PERSIS seperti vendor**
+ * (`MifareTicketingV2.java:1137-1187`):
+ * - `blocks`  → `int[1]`     = saldo baru (keluaran)
+ * - `strings` → `String[1]` = report (keluaran)
+ * - `status`  → `int[1]`    = kode error (keluaran)
+ *
+ * ⛔ Interface ini **tidak punya** method generate CRC — native
+ * meng-generate CRC/MAC value block sendiri. Di seluruh korpus JADX vendor,
+ * `mddTicketingGenerateCrc` dipanggil **0 kali** ⇒ pemanggilan terpisah dari
+ * kita itu bug.
+ *
+ * ⭐ Adapter production: [MddNativeEngine] membinding `mddMoneyLib` ke
+ * interface ini; unit test menyuntik fake ⇒ native asli tidak pernah
+ * dipanggil di JVM test.
+ */
+interface NativeTopUpPort {
+
+    /** Top up saldo (native). Isi `blocks[0]`/`strings[0]`/`status[0]`. */
+    fun topUp(
+        sessionId: Int,
+        amount: Int,
+        blocks: IntArray,
+        strings: Array<String?>,
+        status: IntArray,
+    ): Boolean
+
+    /** Potong saldo (native). Isi `blocks[0]`/`strings[0]`/`status[0]`. */
+    fun deduct(
+        sessionId: Int,
+        amount: Int,
+        blocks: IntArray,
+        strings: Array<String?>,
+        status: IntArray,
+    ): Boolean
+}
+
+/**
+ * ⭐⭐⭐ Adapter [NativeTopUpPort] di atas `mddMoneyLib` (binding production).
+ *
+ * ⛔ **TIDAK** memanggil `mddTicketingGenerateCrc` — native meng-generate
+ * CRC/MAC value block sendiri (di korpus JADX vendor fungsi itu dipanggil
+ * 0 kali).
+ */
+class MddMoneyLibTopUpPort(private val lib: mddMoneyLib) : NativeTopUpPort {
+
+    override fun topUp(
+        sessionId: Int,
+        amount: Int,
+        blocks: IntArray,
+        strings: Array<String?>,
+        status: IntArray,
+    ): Boolean = lib.mddTicketingBalanceTopupJNI(sessionId, amount, blocks, strings, status)
+
+    override fun deduct(
+        sessionId: Int,
+        amount: Int,
+        blocks: IntArray,
+        strings: Array<String?>,
+        status: IntArray,
+    ): Boolean = lib.mddTicketingDeductJNI(sessionId, amount, blocks, strings, status)
+}
+
+/**
+ * ⭐⭐⭐ Logika top up / deduct — **tanpa native**, bisa diuji di JVM.
+ *
+ * ⭐ Bentuk buffer PERSIS vendor (`MifareTicketingV2.java:1137-1187`):
+ * `int[1]` (saldo keluar), `String[1]` (report keluar), `int[1]` (error).
+ *
+ * ⭐ Cek mismatch saldo meniru vendor: `saldo lama + amount == saldo baru`.
+ */
+class NativeTopUpOperations(private val port: NativeTopUpPort) {
+
+    /**
+     * Top up + verifikasi mismatch saldo.
+     *
+     * @param before saldo kartu sebelum top up; `null` ⇒ cek mismatch dilewati.
+     */
+    fun topUp(sessionId: Int, amount: Int, before: Int?): MddNativeEngine.TopUpOutcome =
+        execute(before, amount, verifyBalance = true) { blocks, strings, status ->
+            port.topUp(sessionId, amount, blocks, strings, status)
+        }
+
+    /** Potong saldo (tanpa cek mismatch — saldo bertambah untuk deduct). */
+    fun deduct(sessionId: Int, amount: Int): MddNativeEngine.TopUpOutcome =
+        execute(before = null, amount = amount, verifyBalance = false) { blocks, strings, status ->
+            port.deduct(sessionId, amount, blocks, strings, status)
+        }
+
+    private fun execute(
+        before: Int?,
+        amount: Int,
+        verifyBalance: Boolean,
+        call: (IntArray, Array<String?>, IntArray) -> Boolean,
+    ): MddNativeEngine.TopUpOutcome {
+        val blocks = IntArray(1)
+        val strings = arrayOfNulls<String>(1)
+        val status = IntArray(1)
+
+        val nativeOk = try {
+            call(blocks, strings, status)
+        } catch (t: Throwable) {
+            Log.w(TAG, "native top up/deduct exception: ${t.javaClass.simpleName}")
+            false
+        }
+
+        val balance = blocks.getOrNull(0)
+        val report = strings.getOrNull(0)
+        val errorCode = status.getOrNull(0) ?: 0
+
+        if (!nativeOk) {
+            return MddNativeEngine.TopUpOutcome(
+                ok = false,
+                balance = balance,
+                report = report,
+                errorCode = errorCode,
+                error = hexError(errorCode),
+            )
+        }
+
+        if (verifyBalance && before != null && balance != null &&
+            !verifyBalance(before, balance, amount)
+        ) {
+            return MddNativeEngine.TopUpOutcome(
+                ok = false,
+                balance = balance,
+                report = report,
+                errorCode = errorCode,
+                error = "mismatch saldo",
+            )
+        }
+
+        return MddNativeEngine.TopUpOutcome(
+            ok = true,
+            balance = balance,
+            report = report,
+            errorCode = errorCode,
+            error = null,
+        )
+    }
+
+    /** ⭐ Aturan vendor: saldo lama + amount harus sama dengan saldo baru. */
+    private fun verifyBalance(before: Int, after: Int, amount: Int): Boolean =
+        before + amount == after
+
+    private fun hexError(code: Int): String = "0x%04x".format(code)
+
+    private companion object {
+        private const val TAG = "NativeTopUp"
+    }
+}
+
+/**
+ * ⭐⭐⭐ Kontrak **jalur tulis NATIVE** (top up) — dipakai bridge (`CardService`).
+ *
+ * ⭐ Dipisah dari [MddEngine] dengan sengaja:
+ *  - [MddEngine] **tidak berubah** ⇒ semua implementasi lama (adapter,
+ *    fake di test) tetap compile tanpa sentuhan;
+ *  - bridge bisa menguji jalur native **tanpa perangkat** (fake), karena
+ *    kontrak ini tidak menyentuh `android.content.Context`.
+ *
+ * ⭐ Implementasi produksi: [MddNativeEngine].
+ */
+interface NativeCardEngine {
+
+    /**
+     * ⭐ Jalankan [block] sebagai **satu rangkaian kartu atomik**.
+     *
+     * ⭐ Di [MddNativeEngine] mutex-nya `ReentrantLock` ⇒ aman dipanggil
+     * dari dalam operasi kartu lain (tidak deadlock).
+     */
+    fun <T> withExclusiveAccess(block: () -> T): T
+
+    /**
+     * ⭐ Buka sesi kartu **vendor** (urutan native vendor persis).
+     *
+     * @param payload payload venue terenkripsi (hex, berisi
+     *   `MDD_MK`/`MDD_MC`/`MDD_WK`). **Tidak pernah** dicetak ke log.
+     */
+    fun openVendorSession(payload: String): VendorCardSession.Result
+
+    /**
+     * ⭐ Top up native + hasil kaya (saldo baru, report, kode error).
+     *
+     * @param before saldo kartu sebelum top up (`null` ⇒ cek mismatch dilewati).
+     */
+    fun topUpWithOutcome(
+        sessionId: Int,
+        amount: Int,
+        before: Int?,
+    ): MddNativeEngine.TopUpOutcome
+
+    /**
+     * ⭐ Lepaskan kartu dari reader (`dc_halt` + `dc_reset`) supaya kartu
+     * tidak tertinggal *selected* (anti-collision `1003`).
+     */
+    fun releaseCard()
+}
+
+/**
  * ⭐⭐⭐ Implementasi native [MddEngine] di atas `libmdd-lib.so` +
  * `libnative-lib.so`.
  *
@@ -48,9 +249,10 @@ import id.mdd.ticketing.shared.gate.RuntimeKeyPolicy
  *
  * ⚠️ **Tidak ada nilai kunci, UID, atau saldo yang dicetak ke log.**
  */
+
 class MddNativeEngine(
     private val context: Context,
-) : MddEngine {
+) : MddEngine, NativeCardEngine {
 
     private var lib: mddMoneyLib? = null
     private var native: nativeLib? = null
@@ -81,8 +283,35 @@ class MddNativeEngine(
     /** Balans terakhir dari `mddTicketingIsMyCardJNI`. */
     private var lastBalance: Int = 0
 
+    /**
+     * ⭐ Saldo kartu terakhir yang **terkonfirmasi** (diketahui).
+     *
+     * Dipakai untuk cek mismatch setelah top up (aturan vendor:
+     * `saldo lama + amount == saldo baru`). `null` ⇒ saldo sebelum
+     * top up tidak diketahui ⇒ cek mismatch dilewati.
+     */
+    @Volatile
+    private var knownBalance: Int? = null
+
     /** Tipe kartu terakhir. */
     private var lastCardType: Int = 0
+
+    /**
+     * ⭐⭐⭐ Hasil kaya operasi top up / deduct.
+     *
+     * @param ok        native sukses DAN (kalau applicable) cek mismatch saldo lolos.
+     * @param balance   saldo baru dari kartu (`blocks[0]`), `null` kalau tidak ada.
+     * @param report    report native (`strings[0]`).
+     * @param errorCode kode error native (`status[0]`), 0 kalau sukses.
+     * @param error     pesan ringkas (mis. `"0x9001"` / `"mismatch saldo"`).
+     */
+    data class TopUpOutcome(
+        val ok: Boolean,
+        val balance: Int?,
+        val report: String?,
+        val errorCode: Int,
+        val error: String?,
+    )
 
     override fun activateLibrary(): Boolean {
         if (lib != null) return true
@@ -130,11 +359,11 @@ class MddNativeEngine(
      *
      * Lihat [VendorCardSession] untuk urutan lengkap & alasan.
      *
-     * @param debugResponse payload `NAME=VALUE` terenkripsi (hex) berisi
+     * @param payload payload `NAME=VALUE` terenkripsi (hex) berisi
      *   `MDD_MK`/`MDD_MC`/`MDD_WK` venue.
      * @return hasil sesi; `cardKey` **tidak pernah** dicetak.
      */
-    fun openVendorSession(debugResponse: String): VendorCardSession.Result {
+    override fun openVendorSession(payload: String): VendorCardSession.Result {
         val n = native ?: run {
             if (!activateLibrary()) {
                 return VendorCardSession.Result(ok = false, error = "engine native belum aktif")
@@ -150,7 +379,7 @@ class MddNativeEngine(
                 context = context,
                 native = n,
                 mdd = m,
-                debugResponse = debugResponse,
+                debugResponse = payload,
                 seed = android.os.Build.SERIAL.orEmpty(),
                 cardPresent = lastUid != null,
             )
@@ -539,6 +768,8 @@ class MddNativeEngine(
         }
 
         val uid = parseDecardUid(raw) ?: return null
+        // ⭐ Kartu berganti ⇒ saldo yang diketahui bukan lagi milik kartu ini.
+        if (!lastUid.contentEquals(uid)) knownBalance = null
         lastUid = uid
         // ⭐ Saldo kartu dibaca dari value block (butuh auth sektor) — belum
         //   diaktifkan di jalur ini; saldo authoritative = server.
@@ -852,34 +1083,66 @@ class MddNativeEngine(
 
     override fun isCardPresent(): Boolean = lastUid != null
 
-    override fun topUp(sessionId: Int, amount: Int): Boolean {
-        val l = lib ?: return false
-        val blocks = IntArray(16)
-        val strings = arrayOfNulls<String>(8)
-        val status = IntArray(8)
-        // ⚠️ Generate CRC dulu — MAC value block wajib ada sebelum tulis.
-        runCatching { l.mddTicketingGenerateCrc(blocks) }
-        return runCatching {
-            l.mddTicketingBalanceTopupJNI(sessionId, amount, blocks, strings, status)
-        }.getOrElse {
-            Log.e(TAG, "topUp ERROR: ${it.message}")
-            false
+    override fun topUp(sessionId: Int, amount: Int): Boolean =
+        topUpWithOutcome(sessionId, amount).ok
+
+    override fun deduct(sessionId: Int, amount: Int): Boolean =
+        deductWithOutcome(sessionId, amount).ok
+
+    /**
+     * ⭐⭐⭐ Top up saldo + hasil kaya.
+     *
+     * ⭐ `before` = saldo kartu **sebelum** top up (boleh `null` kalau tidak
+     * diketahui ⇒ cek mismatch dilewati, tidak menggagalkan transaksi).
+     */
+    fun topUpWithOutcome(sessionId: Int, amount: Int): TopUpOutcome =
+        topUpWithOutcome(sessionId, amount, knownBalance)
+
+    /** Top up saldo + hasil kaya, dengan saldo sebelum top up diketahui. */
+    override fun topUpWithOutcome(sessionId: Int, amount: Int, before: Int?): TopUpOutcome {
+        val port = nativeTopUpPort()
+            ?: return TopUpOutcome(
+                ok = false,
+                balance = null,
+                report = null,
+                errorCode = 0,
+                error = "library ticketing belum aktif",
+            )
+        val outcome = withCardLock {
+            NativeTopUpOperations(port).topUp(sessionId, amount, before)
         }
+        if (outcome.ok) {
+            outcome.balance?.let { knownBalance = it }
+        } else {
+            Log.w(TAG, "topUp gagal: ${outcome.error}")
+        }
+        return outcome
     }
 
-    override fun deduct(sessionId: Int, amount: Int): Boolean {
-        val l = lib ?: return false
-        val blocks = IntArray(16)
-        val strings = arrayOfNulls<String>(8)
-        val status = IntArray(8)
-        runCatching { l.mddTicketingGenerateCrc(blocks) }
-        return runCatching {
-            l.mddTicketingDeductJNI(sessionId, amount, blocks, strings, status)
-        }.getOrElse {
-            Log.e(TAG, "deduct ERROR: ${it.message}")
-            false
+    /** Potong saldo + hasil kaya (saldo baru, report, kode error). */
+    fun deductWithOutcome(sessionId: Int, amount: Int): TopUpOutcome {
+        val port = nativeTopUpPort()
+            ?: return TopUpOutcome(
+                ok = false,
+                balance = null,
+                report = null,
+                errorCode = 0,
+                error = "library ticketing belum aktif",
+            )
+        val outcome = withCardLock {
+            NativeTopUpOperations(port).deduct(sessionId, amount)
         }
+        if (outcome.ok) {
+            outcome.balance?.let { knownBalance = it }
+        } else {
+            Log.w(TAG, "deduct gagal: ${outcome.error}")
+        }
+        return outcome
     }
+
+    /** ⭐ Adapter `mddMoneyLib` → [NativeTopUpPort]. */
+    private fun nativeTopUpPort(): NativeTopUpPort? =
+        lib?.let { MddMoneyLibTopUpPort(it) }
 
 
     // ── Helper parsing buffer vendor ─────────────────────────────────

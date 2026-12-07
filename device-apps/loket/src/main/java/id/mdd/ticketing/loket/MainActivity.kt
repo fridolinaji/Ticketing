@@ -25,6 +25,7 @@ import id.mdd.ticketing.bridge.card.CardServiceFactory
 import id.mdd.ticketing.cardreadervendor.MddCardReader
 import id.mdd.ticketing.cardreadervendor.MddNativeEngine
 import id.mdd.ticketing.cardreadervendor.UsbReaderProvider
+import id.mdd.ticketing.cardreadervendor.VenuePayloadProvider
 import id.mdd.ticketing.shared.device.DeviceConfig
 import id.mdd.ticketing.shared.device.DeviceSettings
 import id.mdd.ticketing.shared.device.DeviceSetupScreen
@@ -229,7 +230,23 @@ private class LoketViewModelFactory(
 
         val coordinator = runCatching {
             val ctx = requireNotNull(context) { "context aplikasi tidak tersedia" }
-            val cardService = CardServiceFactory.createWithMdd(ctx, engine = engine!!)
+            // PAYLOAD VENUE - disuplai LAZY.
+            //
+            // `nativePayloadProvider` TIDAK dipanggil saat activity dibuat,
+            // hanya saat `CardService.topUp()` benar-benar jalan. Jadi tidak
+            // ada stack native yang dibuka saat app start.
+            //
+            // Isinya: file payload venue di storage privat app
+            // (`vendor_dr_forged.hex` -> `vendor_dr.hex`), dengan forge
+            // on-demand kalau `MDD_WK` venue tidak cocok dengan kartu.
+            //
+            // Kalau payload tidak tersedia => CardService otomatis fallback
+            // ke jalur DECARD (perilaku aman, app tidak crash).
+            val cardService = CardServiceFactory.createWithMdd(
+                ctx,
+                engine = engine!!,
+                nativePayloadProvider = VenuePayloadProvider.lazyProvider(ctx, engine),
+            )
             LoketCardCoordinator(
                 cardService = cardService,
                 // ⭐⭐⭐ Aktivasi kartu lewat JALUR INTERNAL
