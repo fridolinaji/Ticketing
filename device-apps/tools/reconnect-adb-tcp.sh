@@ -60,8 +60,24 @@ sleep 3
 
 # Sesi TCP pertama biasanya ditolak; daemon perlu restart sekali lagi agar
 # kunci ter-load => sesi kedua authorized.
+#
+# ⭐⭐⭐ 7 Des 2026 — TEMUAN PENTING (lihat Laporan-Status-2026-12-07-Sesi-C-2H.md
+# §5.3): `tcpip` ke-2 **HARUS lewat USB** (sesi yang authorized). Dulu script
+# ini menjalankannya lewat sesi TCP yang justru sedang unauthorized, sehingga
+# perintah ditolak ("check for a confirmation dialog") dan TCP tidak pernah
+# authorized. Urutan yang terbukti berhasil:
+#     adb -s <USB> tcpip 5555   # restart daemon => kunci ter-load
+#     adb connect <IP>:5555     # sekarang authorized
+# Fallback ke TCP hanya dipakai bila sesi USB sudah tidak authorized.
+if timeout 20 "$ADB" devices 2>/dev/null | tr -d '\r' | grep -qE "^$S[[:space:]]+device$"; then
+    SECOND_TARGET="$S"
+    echo "  (lewat USB — sesi authorized)"
+else
+    SECOND_TARGET="$IP:$PORT"
+    echo "  (lewat TCP — USB tidak authorized)"
+fi
 echo "=== 4. tcpip $PORT (KEDUA => daemon restart => kunci ter-load) ==="
-timeout 40 "$ADB" -s "$IP:$PORT" tcpip "$PORT" 2>&1 | tail -1 | sed 's/^/  /'
+timeout 40 "$ADB" -s "$SECOND_TARGET" tcpip "$PORT" 2>&1 | tail -1 | sed 's/^/  /'
 sleep 5
 
 echo "=== 5. connect percobaan 2 ==="
