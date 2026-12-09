@@ -156,6 +156,37 @@
         </receiver>
 
 
+        <!-- ⭐⭐⭐ Probe INFO KARTU (read-only, Sesi C Tahap 6B, 9 Des 2026).
+             Baca persona kartu lewat `mddTicketingCardInfoJNI`: cardExpirity,
+             ticketExpirity, regDb, saldo. Inilah nilai yang native bandingkan
+             dengan `cSessionId` saat top-up (penolakan 0x100f = CARD_EXPIRED).
+             ⚠️ 100% READ-ONLY: nol write blok, nol SetPerso.
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.CARD_INFO_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.VendorCardInfoProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.CARD_INFO_PROBE" />
+            </intent-filter>
+        </receiver>
+
+
+        <!-- ⭐⭐⭐ Probe RE-PERSO (WRITE ke kartu — butuh izin eksplisit).
+             Menulis expiry persona yang valid lewat `mddTicketingSetPerso`
+             (alur vendor `postPersoCardPOSTask`), lalu MEMBACA BALIK expiry
+             hasilnya (`mddTicketingCardInfoJNI`) sebagai verifikasi.
+             Default: hostCardExpirity = cSessionId + 31536000 (365 hari).
+             Override lewat extra intent: "delta" (detik) atau "expiry" (epoch).
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.POST_PERSONO_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.VendorPostPersoProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.POST_PERSONO_PROBE" />
+            </intent-filter>
+        </receiver>
+
+
         <!-- ⭐⭐⭐ Probe BACA BLOK 12 (Sesi C Tahap 2H, 5 Des 2026).
              Menutup rantai: validasi kunci LOLOS -> auth sektor pakai kunci
              turunan native (ditangkap di HAL) -> baca blok 12 -> rekonsiliasi

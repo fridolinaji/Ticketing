@@ -1144,6 +1144,23 @@ class MddNativeEngine(
     private fun nativeTopUpPort(): NativeTopUpPort? =
         lib?.let { MddMoneyLibTopUpPort(it) }
 
+    /**
+     * ⭐⭐⭐ Jalankan blok dengan instance `mddMoneyLib` **milik engine ini**.
+     *
+     * Dipakai probe yang butuh JNI ticketing lebih spesifik
+     * (`mddTicketingCardInfoJNI`, `mddTicketingSetPerso`, …) tanpa membuat
+     * stack native kedua.
+     *
+     * ⚠️ Aturan mutlak: **satu stack native per proses**. Jangan pernah
+     * membuat `mddMoneyLib` baru di luar engine.
+     *
+     * @return hasil blok, atau `null` kalau `mddMoneyLib` belum aktif.
+     */
+    fun <T> withMddLib(block: (mddMoneyLib) -> T): T? = withCardLock {
+        val m = lib ?: return@withCardLock null
+        block(m)
+    }
+
 
     // ── Helper parsing buffer vendor ─────────────────────────────────
 

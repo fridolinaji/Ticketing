@@ -36,8 +36,8 @@ class ReferenceDataSeeder extends Seeder
     public function run(): void
     {
         $merchant = Merchant::updateOrCreate(
-            ['code' => 'ECOPARK'],
-            ['name' => 'Taman Wahana Ecopark', 'legal_name' => 'Ec opark', 'active' => true]
+            ['code' => 'taman-kyai-langgeng'],
+            ['name' => 'Taman Wahana Ecopark', 'legal_name' => 'Taman Kyai Langgeng', 'active' => true]
         );
 
         $outletType = OutletType::updateOrCreate(
@@ -46,9 +46,9 @@ class ReferenceDataSeeder extends Seeder
         );
 
         $outlet = Outlet::updateOrCreate(
-            ['merchant_id' => $merchant->id, 'code' => 'TKL-ECOPARK'],
-            ['outlet_type_id' => $outletType->id, 'name' => 'TKL Ecopark',
-             'address' => 'Ecopark, Magelang, Jawa Tengah', 'active' => true]
+            ['merchant_id' => $merchant->id, 'code' => 'taman-kyai-langgeng-1-0051'],
+            ['outlet_type_id' => $outletType->id, 'name' => 'POS Taman Kyai Langgeng 1-0051',
+             'address' => 'Taman Kyai Langgeng, Magelang, Jawa Tengah', 'active' => true]
         );
 
         // Tipe terminal — kode angka kompatibel dengan sistem existing.
@@ -189,14 +189,14 @@ class ReferenceDataSeeder extends Seeder
             throw new \RuntimeException('Terminal type Gate (code 2) belum ada di seed referensi.');
         }
         $terminal = Terminal::updateOrCreate(
-            ['merchant_id' => $merchant->id, 'terminal_code' => 'GATE01'],
+            ['merchant_id' => $merchant->id, 'terminal_code' => 'pos-taman-kyai-langgeng-1-0051'],
             [
                 'outlet_id'        => $outlet->id,
                 'terminal_type_id' => $gateType->id,
                 'name'             => 'Gerbang Utama',
                 'bank_code'        => 'BCA',
-                'bank_mid'         => 'ID_TEST_MID',
-                'bank_tid'         => 'ID_TEST_TID',
+                'bank_mid'         => 'taman-kyai-langgeng',
+                'bank_tid'         => 'pos-taman-kyai-langgeng-1-0051',
                 'online'           => false,
                 'active'           => true,
             ]
@@ -216,13 +216,13 @@ class ReferenceDataSeeder extends Seeder
         }
 
         DB::table('device_credentials')->updateOrInsert(
-            ['merchant_id' => $merchant->id, 'terminal_code' => 'GATE01'],
+            ['merchant_id' => $merchant->id, 'terminal_code' => 'pos-taman-kyai-langgeng-1-0051'],
             [
                 'terminal_id'      => $terminal->id,
                 'token_hash'       => Hash::make($deviceToken),
                 'debug_token_hash' => Hash::make($deviceToken),
                 'debug_token'      => null,
-                'sn'               => 'SN-GATE01-0001',
+                'sn'               => 'TN03201E40006',
                 'imei'             => '000000000000000',
                 'enable_mdd_card'  => true,
                 'created_at'       => now(),

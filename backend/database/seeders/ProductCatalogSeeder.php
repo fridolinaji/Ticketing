@@ -85,10 +85,10 @@ class ProductCatalogSeeder extends Seeder
 
     public function run(): void
     {
-        $merchant = Merchant::query()->where('code', 'ECOPARK')->first();
+        $merchant = Merchant::query()->where('code', 'taman-kyai-langgeng')->first();
 
         if ($merchant === null) {
-            $this->command?->warn('Merchant ECOPARK belum ada — jalankan ReferenceDataSeeder dulu.');
+            $this->command?->warn('Merchant taman-kyai-langgeng belum ada — jalankan ReferenceDataSeeder dulu.');
 
             return;
         }

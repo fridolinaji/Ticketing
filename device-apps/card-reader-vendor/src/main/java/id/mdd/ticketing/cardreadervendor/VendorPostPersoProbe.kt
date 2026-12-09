@@ -1,0 +1,289 @@
+package id.mdd.ticketing.cardreadervendor
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import com.medicom.organicdrv.utilsLib
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * ⭐⭐⭐ PROBE RE-PERSO KARTU (WRITE) — Sesi C Tahap 6B, 9 Des 2026
+ *
+ * ⭐ TUJUAN
+ * ---------
+ * Menulis **expiry persona yang valid** ke kartu venue, supaya top-up tidak
+ * ditolak native dengan `0x100f` (4111 `ERROR_CARD_EXPIRED`).
+ *
+ * Alur **persis vendor** (`MifareTicketingV2.postPersoCardPOSTask`):
+ *
+ * ```
+ * cSessionId = epoch detik SEKARANG
+ * findCard → getCardType → getCardInfoNative → getRegDB
+ * → hostCardExpirity  (dari host / dihitung di sini)
+ * → mddTicketingSetPerso(name, regDb, cSessionId, hostCardExpirity,
+ *                        version, deposit, minBalance, iArr)
+ * → mddTicketingSetCardType(3)
+ * → getCardInfoNative  (VERIFIKASI: expiry baru harus terbaca)
+ * ```
+ *
+ * ⭐⭐⭐ MENGAPA NILAI EXPIRY DIBAWAHKAN (BUKAN DIHITUNG DI SERVER)
+ * --------------------------------------------------------------
+ * Vendor: `hostCardExpirity = cSessionId + Integer.parseInt(split[2])` di
+ * mana `split[2] = card_expirity_epoch` dari host. Host MDD asli membalas
+ * **epoch absolut** (`now + 364 hari`) ⇒ penjumlahan itu **overflow int32**.
+ * Karena itu probe ini **menghitung sendiri** `hostCardExpirity` dan
+ * **membaca balik** hasilnya (`mddTicketingCardInfoJNI`) — jadi formulanya
+ * terbukti empiris, bukan asumsi.
+ *
+ * Default: `hostCardExpirity = cSessionId + 31536000` (now + 365 hari).
+ * Bisa dioverride lewat intent extra `expiry` (epoch absolut) atau
+ * `delta` (detik relatif).
+ *
+ * ⭐⭐⭐ ATURAN MUTLAK
+ * -------------------
+ * - **WRITE ke kartu fisik** — hanya dijalankan atas izin eksplisit.
+ * - Satu stack native per proses (engine app).
+ * - `activateDebug` hanya sekali per sesi.
+ * - Setelah SetPerso, kartu **wajib** dibaca ulang untuk verifikasi.
+ * - Tidak menyentuh server (delta ditentukan lokal).
+ *
+ * PEMAKAIAN:
+ * ```
+ * adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.POST_PERSONO_PROBE
+ * # opsional: --es delta 31536000   (atau --ei expiry <epoch>)
+ * ```
+ */
+object VendorPostPersoProbe {
+
+    private const val TAG = "VendorPostPerso"
+
+    /** Payload venue (hex terenkripsi) di storage privat app. */
+    private const val PAYLOAD_VENUE = "vendor_dr.hex"
+
+    /** Default masa berlaku kartu: 365 hari. */
+    private const val DEFAULT_DELTA_SEC = 31_536_000L
+
+    /** Anti-probe-ganda. */
+    private val running = AtomicBoolean(false)
+
+    /** Broadcast receiver pemicu on-demand dari ADB. */
+    class ProbeReceiver : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            Thread { run(context, intent) }.start()
+        }
+    }
+
+    fun run(context: Context, intent: Intent? = null) {
+        if (!running.compareAndSet(false, true)) {
+            Log.w(TAG, "probe: sedang berjalan — abaikan pemicu tambahan")
+            return
+        }
+        try {
+            runInner(context.applicationContext, intent)
+        } catch (t: Throwable) {
+            Log.e(TAG, "probe: gagal total: ${t.javaClass.simpleName}: ${t.message}")
+        } finally {
+            running.set(false)
+        }
+    }
+
+    private fun runInner(app: Context, intent: Intent?) {
+        // ── 1) Payload venue ───────────────────────────────────────────
+        val venueFile = File(app.filesDir, PAYLOAD_VENUE)
+        if (!venueFile.exists()) {
+            Log.e(TAG, "probe: payload venue tidak ada: ${venueFile.absolutePath}")
+            return
+        }
+        val venuePayload = venueFile.readText().trim()
+        Log.i(TAG, "probe: payload venue terbaca, panjang hex=${venuePayload.length}")
+
+        // ── 2) Engine (SATU stack native per proses) ───────────────────
+        val engine = MddNativeEngine(app)
+        if (!engine.activateLibrary()) {
+            Log.e(TAG, "probe: engine native gagal aktif")
+            return
+        }
+        Log.i(TAG, "probe: engine aktif")
+
+        // ── 3) Deteksi kartu ───────────────────────────────────────────
+        val snapshot = engine.readCard(timeoutMs = 5000)
+        if (snapshot == null) {
+            Log.w(TAG, "probe: tidak ada kartu di reader — probe dihentikan")
+            return
+        }
+        Log.i(TAG, "probe: kartu terdeteksi tipe=${snapshot.cardType}")
+
+        // ── 4) Sesi vendor ─────────────────────────────────────────────
+        val session = engine.openVendorSession(venuePayload)
+        Log.i(TAG, "probe: sesi ok=${session.ok} error=${session.error}")
+        if (!session.ok) {
+            Log.w(TAG, "probe: sesi vendor gagal — persona tidak dilanjutkan")
+            return
+        }
+
+        // ── 5) Baca info kartu SEBELUM persona ────────────────────────
+        val before = readCardInfo(engine)
+        if (before == null) {
+            Log.e(TAG, "probe: gagal baca info kartu")
+            return
+        }
+        Log.i(TAG, "probe: SEBELUM persona: expiry=${before.expiryText} tipe=${before.cardType} saldo=${before.balance}")
+        Log.i(TAG, "probe: SEBELUM persona: regDb=${before.regDb}")
+
+        // ── 6) Hitung nilai persona ────────────────────────────────────
+        val cSessionId = (System.currentTimeMillis() / 1000L).toInt()
+        val delta = intent?.getLongExtra("delta", DEFAULT_DELTA_SEC) ?: DEFAULT_DELTA_SEC
+        val absoluteOverride = intent?.getLongExtra("expiry", 0L) ?: 0L
+        val hostCardExpirity = if (absoluteOverride > 0L) {
+            absoluteOverride.toInt()
+        } else {
+            (cSessionId.toLong() + delta).toInt()
+        }
+        Log.i(TAG, "probe: cSessionId=$cSessionId delta=$delta hostCardExpirity=$hostCardExpirity (${iso(hostCardExpirity.toLong() and 0xFFFFFFFFL)})")
+
+        // regDB: pakai yang terbaca dari kartu; kalau kosong, susun dari
+        // epoch issued (10 digit) + 6 nol (format vendor).
+        var regDb = before.regDb
+        if (regDb.isBlank()) {
+            regDb = cSessionId.toString() + "000000"
+            Log.w(TAG, "probe: regDb kartu kosong — disusun dari cSessionId: $regDb")
+        }
+        val regDbBytes = runCatching {
+            utilsLib.HexStringToByteArray(regDb)
+        }.getOrNull()
+        if (regDbBytes == null) {
+            Log.e(TAG, "probe: regDb tidak bisa jadi hex byte: $regDb")
+            return
+        }
+
+        val cardName = before.name.ifBlank { "TKL-GUEST" }
+        val version = 0
+        val deposit = before.deposit
+        val minBalance = before.minBalance
+
+        // ── 7) TULIS persona (WRITE ke kartu) ─────────────────────────
+        val setOk = engine.withMddLib { mdd ->
+            val out = IntArray(1)
+            val ok = runCatching {
+                mdd.mddTicketingSetPerso(
+                    cardName,
+                    regDbBytes,
+                    cSessionId,
+                    hostCardExpirity,
+                    version,
+                    deposit,
+                    minBalance,
+                    out,
+                )
+            }.getOrDefault(false)
+            SetResult(ok, out[0])
+        }
+        if (setOk == null) {
+            Log.e(TAG, "probe: mddMoneyLib tidak aktif")
+            return
+        }
+        if (!setOk.ok) {
+            Log.e(TAG, "probe: ⛔ mddTicketingSetPerso GAGAL err=0x%04x".format(setOk.errorCode))
+            engine.releaseCard()
+            return
+        }
+        Log.i(TAG, "probe: ⭐ mddTicketingSetPerso OK")
+
+        // ── 8) Set card type (vendor: 3) ──────────────────────────────
+        val typeOk = engine.withMddLib { mdd ->
+            val out = IntArray(1)
+            val ok = runCatching { mdd.mddTicketingSetCardType(3, out) }.getOrDefault(false)
+            SetResult(ok, out[0])
+        }
+        Log.i(TAG, "probe: mddTicketingSetCardType(3) ok=${typeOk?.ok} err=0x%04x".format(typeOk?.errorCode ?: -1))
+
+        // ── 9) VERIFIKASI: baca ulang info kartu ──────────────────────
+        val after = readCardInfo(engine)
+        if (after == null) {
+            Log.e(TAG, "probe: gagal baca info kartu setelah persona")
+            engine.releaseCard()
+            return
+        }
+        Log.i(TAG, "probe: SESUDAH persona: expiry=${after.expiryText} tipe=${after.cardType} saldo=${after.balance}")
+        Log.i(TAG, "probe: SESUDAH persona: regDb=${after.regDb}")
+
+        val expected = hostCardExpirity.toLong() and 0xFFFFFFFFL
+        val actual = after.expiryEpoch
+        Log.i(
+            TAG,
+            "probe: ⭐ verifikasi expiry: diharapkan=$expected aktual=$actual → " +
+                if (actual == expected) "SAMA ✅" else "BEDA ❌",
+        )
+
+        engine.releaseCard()
+    }
+
+    /** Baca info persona kartu (read-only). */
+    private fun readCardInfo(engine: MddNativeEngine): CardInfo? = engine.withMddLib { mdd ->
+        val strArr = arrayOfNulls<String>(1)
+        val strArr2 = arrayOfNulls<String>(1)
+        val balance = IntArray(1)
+        val point = IntArray(1)
+        val ignored = IntArray(1)
+        val cardExpiry = IntArray(1)
+        val ticketExpiry = IntArray(1)
+        val deposit = IntArray(1)
+        val minBalance = IntArray(1)
+        val err = IntArray(1)
+        val ok = runCatching {
+            mdd.mddTicketingCardInfoJNI(
+                strArr, balance, point, ignored,
+                cardExpiry, ticketExpiry, strArr2,
+                deposit, minBalance, err,
+            )
+        }.getOrDefault(false)
+        if (!ok) return@withMddLib null
+
+        val regDbOut = arrayOfNulls<String>(1)
+        val regDbInts = IntArray(1)
+        runCatching { mdd.mddTicketingGetRegDbJNI(regDbOut, regDbInts) }
+
+        val cardTypeOut = IntArray(1)
+        val cardTypeInts = IntArray(1)
+        runCatching { mdd.mddTicketingGetCardType(cardTypeOut, cardTypeInts) }
+
+        val expiryEpoch = cardExpiry[0].toLong() and 0xFFFFFFFFL
+        CardInfo(
+            cardNumber = strArr[0].orEmpty(),
+            name = strArr2[0].orEmpty(),
+            expiryEpoch = expiryEpoch,
+            expiryText = iso(expiryEpoch),
+            balance = balance[0],
+            deposit = deposit[0],
+            minBalance = minBalance[0],
+            regDb = regDbOut[0].orEmpty(),
+            cardType = cardTypeOut.getOrNull(0) ?: -1,
+        )
+    }
+
+    /** Epoch detik → teks `yyyy-MM-dd HH:mm:ss` WIB. */
+    private fun iso(epochSec: Long): String {
+        if (epochSec <= 0L) return "tidak valid"
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
+        fmt.timeZone = java.util.TimeZone.getTimeZone("Asia/Jakarta")
+        return fmt.format(java.util.Date(epochSec * 1000L))
+    }
+
+    /** Hasil pemanggilan native yang mengembalikan out-array. */
+    private data class SetResult(val ok: Boolean, val errorCode: Int)
+
+    /** Hasil baca info kartu. */
+    private data class CardInfo(
+        val cardNumber: String,
+        val name: String,
+        val expiryEpoch: Long,
+        val expiryText: String,
+        val balance: Int,
+        val deposit: Int,
+        val minBalance: Int,
+        val regDb: String,
+        val cardType: Int,
+    )
+}

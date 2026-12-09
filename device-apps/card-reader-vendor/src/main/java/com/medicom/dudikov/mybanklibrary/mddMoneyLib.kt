@@ -98,6 +98,75 @@ class mddMoneyLib {
         intsOut: IntArray,
     ): Boolean
 
+    /**
+     * ⭐⭐⭐ Baca informasi kartu lengkap (read-only).
+     *
+     * Kontrak **persis vendor** (`MifareTicketingV2.getCardInfoNative`):
+     *
+     * ```
+     * mddTicketingCardInfoJNI(
+     *     strArr,    // [0] = cardNumber
+     *     iArr,      // [0] = balance
+     *     iArr2,     // [0] = point
+     *     iArr3,     // [0] = ignored (vendor pakai new int[1])
+     *     iArr4,     // [0] = cardExpirity  (uint epoch detik)
+     *     iArr5,     // [0] = ticketExpirity (uint epoch detik)
+     *     strArr2,   // [0] = name (kartu)
+     *     iArr6,     // [0] = deposit
+     *     iArr7,     // [0] = minBalance
+     *     iArr8,     // [0] = errorCode
+     * )
+     * ```
+     *
+     * ⚠️ `cardExpirity` dibaca dari **blok persona kartu** — inilah nilai
+     * yang dibandingkan native terhadap `cSessionId` saat top-up
+     * (penolakan `0x100f` = 4111 `ERROR_CARD_EXPIRED`).
+     */
+    external fun mddTicketingCardInfoJNI(
+        strArr: Array<String?>,
+        iArr: IntArray,
+        iArr2: IntArray,
+        iArr3: IntArray,
+        iArr4: IntArray,
+        iArr5: IntArray,
+        strArr2: Array<String?>,
+        iArr6: IntArray,
+        iArr7: IntArray,
+        iArr8: IntArray,
+    ): Boolean
+
+    /**
+     * ⭐⭐⭐ Tulis persona kartu (RE-PERSO) — **WRITE ke kartu fisik**.
+     *
+     * Kontrak vendor (`MifareTicketingV2.postPersoCardPOSTask`):
+     *
+     * ```java
+     * mddTicketingSetPerso(
+     *     name,                       // nama kartu
+     *     HexStringToByteArray(regDb),// regDB (16 digit: epoch issued + 6 nol)
+     *     cSessionId,                 // epoch detik SEKARANG
+     *     hostCardExpirity,           // cSessionId + delta (dari host)
+     *     version,
+     *     deposit,
+     *     minBalance,
+     *     iArr                        // out
+     * )
+     * ```
+     *
+     * ⚠️ `hostCardExpirity` HARUS = `cSessionId + delta` dengan delta **relatif**
+     * (detik). Nilai mutlak akan menulis expiry yang sudah lewat.
+     */
+    external fun mddTicketingSetPerso(
+        str: String,
+        bArr: ByteArray,
+        i: Int,
+        i2: Int,
+        i3: Int,
+        i4: Int,
+        i5: Int,
+        iArr: IntArray,
+    ): Boolean
+
     /** Reset saldo kartu. */
     external fun mddTicketingCardResetBalance(intsOut: IntArray): Boolean
 
