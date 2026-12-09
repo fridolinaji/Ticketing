@@ -39,7 +39,7 @@ class PrepaidCardRegisterTest extends TestCase
     {
         $response = $this->postJson('/api/v1/card/register', [
             'debugToken' => $this->token(),
-            'tid'        => 'GATE01',
+            'tid'        => 'pos-taman-kyai-langgeng-1-0051',
             'card_uid'   => 'AABBCCDDEEFF',
             'card_number'=> 'TEST-CARD-001',
         ]);
@@ -69,12 +69,12 @@ class PrepaidCardRegisterTest extends TestCase
         ]);
 
         $terminalMerchantId = (int) DB::table('terminals')
-            ->where('terminal_code', 'GATE01')
+            ->where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')
             ->value('merchant_id');
 
         $this->postJson('/api/v1/card/register', [
             'debugToken' => $this->token(),
-            'tid'        => 'GATE01',
+            'tid'        => 'pos-taman-kyai-langgeng-1-0051',
             'mid'        => 'LAIN001',
             'card_uid'   => 'BBCCDDEEFF00',
         ])->assertOk();
@@ -97,7 +97,7 @@ class PrepaidCardRegisterTest extends TestCase
     public function test_tanpa_token_ditolak(): void
     {
         $this->postJson('/api/v1/card/register', [
-            'tid'      => 'GATE01',
+            'tid'      => 'pos-taman-kyai-langgeng-1-0051',
             'card_uid' => 'CCDDEEFF0011',
         ])->assertUnauthorized();
 
@@ -111,7 +111,7 @@ class PrepaidCardRegisterTest extends TestCase
     {
         $response = $this->postJson('/api/v1/card/register', [
             'debugToken' => $this->token(),
-            'tid'        => 'GATE01',
+            'tid'        => 'pos-taman-kyai-langgeng-1-0051',
             'card_uid'   => '',
         ]);
 

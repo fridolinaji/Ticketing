@@ -50,7 +50,7 @@ class OfflineSyncTest extends TestCase
             'merchant_id'  => $merchantId,
             'product_id'   => $product?->id,
             'outlet_id'    => $this->admin->outlet_id,
-            'terminal_id'  => Terminal::where('terminal_code', 'GATE01')->value('id'),
+            'terminal_id'  => Terminal::where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')->value('id'),
             'ticket_no'    => 'TKL-OFF-'.str_pad((string) random_int(1, 999999), 6, '0', STR_PAD_LEFT),
             'qr_payload'   => 'TKL-OFF-000123',
             'amount'       => 40000,
@@ -65,7 +65,7 @@ class OfflineSyncTest extends TestCase
     {
         return array_merge([
             'batch_ref' => $batchRef,
-            'terminal'  => 'GATE01',
+            'terminal'  => 'pos-taman-kyai-langgeng-1-0051',
             'items'     => [
                 [
                     'type'       => 'ticket_redeem',
@@ -206,7 +206,7 @@ class OfflineSyncTest extends TestCase
         // ⭐ Regresi: kontrak F3 untuk kartu harus tetap jalan.
         $response = $this->postBatch([
             'batch_ref' => 'batch-kartu-f3',
-            'terminal'  => 'GATE01',
+            'terminal'  => 'pos-taman-kyai-langgeng-1-0051',
             'items'     => [
                 [
                     'type'         => 'close_cashier',

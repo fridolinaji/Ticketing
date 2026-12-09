@@ -166,8 +166,8 @@ class DashboardApiTest extends TestCase
         $byOutlet = collect($data)->keyBy('outlet_code');
 
         $this->assertCount(2, $data);
-        $this->assertSame(10000, $byOutlet['TKL-ECOPARK']['revenue']);
-        $this->assertSame(1, $byOutlet['TKL-ECOPARK']['sales_count']);
+        $this->assertSame(10000, $byOutlet['taman-kyai-langgeng-1-0051']['revenue']);
+        $this->assertSame(1, $byOutlet['taman-kyai-langgeng-1-0051']['sales_count']);
         $this->assertSame(60000, $byOutlet['OUTLET-2']['revenue']);
         $this->assertSame(2, $byOutlet['OUTLET-2']['sales_count']);
     }

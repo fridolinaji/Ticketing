@@ -40,8 +40,8 @@ class CardSessionWriterTest extends TestCase
 
         $this->seed(\Database\Seeders\ReferenceDataSeeder::class);
 
-        $this->merchant = Merchant::where('code', 'ECOPARK')->firstOrFail();
-        $this->terminal = Terminal::where('terminal_code', 'GATE01')->firstOrFail();
+        $this->merchant = Merchant::where('code', 'taman-kyai-langgeng')->firstOrFail();
+        $this->terminal = Terminal::where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')->firstOrFail();
 
         $this->card = Card::create([
             'merchant_id'     => $this->merchant->id,

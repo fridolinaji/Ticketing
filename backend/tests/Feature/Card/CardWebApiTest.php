@@ -41,8 +41,8 @@ class CardWebApiTest extends TestCase
         $this->seed(\Database\Seeders\ReferenceDataSeeder::class);
 
         $this->admin = User::where('username', 'admin')->firstOrFail();
-        $this->merchant = Merchant::where('code', 'ECOPARK')->firstOrFail();
-        $this->terminal = Terminal::where('terminal_code', 'GATE01')->firstOrFail();
+        $this->merchant = Merchant::where('code', 'taman-kyai-langgeng')->firstOrFail();
+        $this->terminal = Terminal::where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')->firstOrFail();
     }
 
     private function makeCard(array $overrides = []): Card
@@ -73,7 +73,7 @@ class CardWebApiTest extends TestCase
     public function test_gate_card_endpoints_require_login(): void
     {
         $this->postJson('/api/web/gate/card/inquiry', [
-            'card_uid' => 'UID-X', 'terminal' => 'GATE01',
+            'card_uid' => 'UID-X', 'terminal' => 'pos-taman-kyai-langgeng-1-0051',
         ])->assertStatus(401);
     }
 
@@ -92,7 +92,7 @@ class CardWebApiTest extends TestCase
 
         $this->actingAs($user)
             ->postJson('/api/web/gate/card/deduct', [
-                'card_uid' => 'UID-X', 'terminal' => 'GATE01', 'reff_no' => 'R1',
+                'card_uid' => 'UID-X', 'terminal' => 'pos-taman-kyai-langgeng-1-0051', 'reff_no' => 'R1',
             ])
             ->assertStatus(403);
     }
@@ -223,7 +223,7 @@ class CardWebApiTest extends TestCase
 
         $response = $this->actingAs($this->admin)->postJson('/api/web/gate/card/inquiry', [
             'card_uid' => $card->card_uid,
-            'terminal' => 'GATE01',
+            'terminal' => 'pos-taman-kyai-langgeng-1-0051',
         ]);
 
         $response->assertStatus(200);
@@ -238,7 +238,7 @@ class CardWebApiTest extends TestCase
 
         $response = $this->actingAs($this->admin)->postJson('/api/web/gate/card/deduct', [
             'card_uid' => $card->card_uid,
-            'terminal' => 'GATE01',
+            'terminal' => 'pos-taman-kyai-langgeng-1-0051',
             'reff_no'  => 'REFF-GATE-0001',
         ]);
 
@@ -255,7 +255,7 @@ class CardWebApiTest extends TestCase
 
         $response = $this->actingAs($this->admin)->postJson('/api/web/gate/card/deduct', [
             'card_uid' => $card->card_uid,
-            'terminal' => 'GATE01',
+            'terminal' => 'pos-taman-kyai-langgeng-1-0051',
             'reff_no'  => 'REFF-GATE-0002',
         ]);
 
@@ -273,13 +273,13 @@ class CardWebApiTest extends TestCase
 
         $this->actingAs($this->admin)->postJson('/api/web/gate/card/deduct', [
             'card_uid' => $card->card_uid,
-            'terminal' => 'GATE01',
+            'terminal' => 'pos-taman-kyai-langgeng-1-0051',
             'reff_no'  => 'REFF-GATE-RB-0001',
         ]);
 
         $response = $this->actingAs($this->admin)->postJson('/api/web/gate/card/rollback', [
             'card_uid' => $card->card_uid,
-            'terminal' => 'GATE01',
+            'terminal' => 'pos-taman-kyai-langgeng-1-0051',
             'reff_no'  => 'REFF-GATE-RB-0001',
         ]);
 
@@ -307,7 +307,7 @@ class CardWebApiTest extends TestCase
 
         $response = $this->actingAs($this->admin)->postJson('/api/web/gate/card/inquiry', [
             'card_uid' => 'UID-OTHER-0001',
-            'terminal' => 'GATE01',
+            'terminal' => 'pos-taman-kyai-langgeng-1-0051',
         ]);
 
         $response->assertStatus(200);

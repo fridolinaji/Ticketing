@@ -31,9 +31,9 @@ class ReferenceDataSeederTest extends TestCase
     {
         $m = Merchant::first();
         $this->assertNotNull($m);
-        $this->assertSame('ECOPARK', $m->code);
+        $this->assertSame('taman-kyai-langgeng', $m->code);
         $this->assertSame(1, Outlet::count());
-        $this->assertSame('TKL Ecopark', Outlet::first()->name);
+        $this->assertSame('POS Taman Kyai Langgeng 1-0051', Outlet::first()->name);
     }
 
     public function test_terminal_types_keep_existing_wire_codes(): void

@@ -43,8 +43,8 @@ class LibraryInternalApiTest extends TestCase
         $this->seed(\Database\Seeders\ReferenceDataSeeder::class);
         Config::set('services.internal.token', 'token-internal-test');
 
-        $this->merchant = Merchant::where('code', 'ECOPARK')->firstOrFail();
-        $this->terminal = Terminal::where('terminal_code', 'GATE01')->firstOrFail();
+        $this->merchant = Merchant::where('code', 'taman-kyai-langgeng')->firstOrFail();
+        $this->terminal = Terminal::where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')->firstOrFail();
 
         $this->card = Card::create([
             'merchant_id'    => $this->merchant->id,
@@ -137,7 +137,7 @@ class LibraryInternalApiTest extends TestCase
         $response = $this->callInternal('/topup-balance', [
             'card_number' => '6281000000000001',
             'amount'      => '50000',
-            'mid'         => 'ECOPARK',
+            'mid'         => 'taman-kyai-langgeng',
             'tid'         => $this->terminal->id,
             'reff_no'     => 'TOPUP-1',
         ])->assertOk();

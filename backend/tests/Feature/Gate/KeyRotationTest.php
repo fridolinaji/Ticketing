@@ -84,7 +84,7 @@ class KeyRotationTest extends TestCase
 
     private function makeCredential(string $code): DeviceCredential
     {
-        $merchant = Merchant::where('code', 'ECOPARK')->firstOrFail();
+        $merchant = Merchant::where('code', 'taman-kyai-langgeng')->firstOrFail();
 
         return DeviceCredential::updateOrCreate(
             ['merchant_id' => $merchant->id, 'terminal_code' => $code],

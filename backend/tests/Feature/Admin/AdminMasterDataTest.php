@@ -39,7 +39,7 @@ class AdminMasterDataTest extends TestCase
         $this->seed(\Database\Seeders\ReferenceDataSeeder::class);
 
         $this->admin = User::where('username', 'admin')->firstOrFail();
-        $this->merchant = Merchant::where('code', 'ECOPARK')->firstOrFail();
+        $this->merchant = Merchant::where('code', 'taman-kyai-langgeng')->firstOrFail();
     }
 
     // ═══════════════════════════════════════════════════════════════════
@@ -109,7 +109,7 @@ class AdminMasterDataTest extends TestCase
 
         $response->assertStatus(200);
         $response->assertDontSee('GATE-LAIN');
-        $response->assertSee('GATE01');
+        $response->assertSee('pos-taman-kyai-langgeng-1-0051');
     }
 
     public function test_device_page_does_not_leak_other_tenant_devices(): void
@@ -182,7 +182,7 @@ class AdminMasterDataTest extends TestCase
         $response = $this->actingAs($this->admin)->get('/admin/terminal?type=gate');
 
         $response->assertStatus(200);
-        $response->assertSee('GATE01');
+        $response->assertSee('pos-taman-kyai-langgeng-1-0051');
         $response->assertDontSee('POS01');
     }
 

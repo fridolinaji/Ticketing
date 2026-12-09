@@ -41,7 +41,7 @@ class GateApiTest extends TestCase
     // ────────────────────────────── gate/sync ──────────────────────────────
     public function test_sync_returns_terminal_data_with_exact_field_names(): void
     {
-        $body = $this->devicePost('/dolan/v1/gate/sync', ['terminal' => 'GATE01'])
+        $body = $this->devicePost('/dolan/v1/gate/sync', ['terminal' => 'pos-taman-kyai-langgeng-1-0051'])
             ->assertOk()->json();
 
         $this->assertSame(200, $body['response']['code']);
@@ -58,7 +58,7 @@ class GateApiTest extends TestCase
 
     public function test_sync_product_and_product_code_are_lists(): void
     {
-        $body = $this->devicePost('/dolan/v1/gate/sync', ['terminal' => 'GATE01'])
+        $body = $this->devicePost('/dolan/v1/gate/sync', ['terminal' => 'pos-taman-kyai-langgeng-1-0051'])
             ->assertOk()->json();
 
         // ⭐ Di APK: `product` & `product_code` bertipe List.
@@ -69,7 +69,7 @@ class GateApiTest extends TestCase
 
     public function test_sync_product_price_and_enable_mdd_card_are_integers(): void
     {
-        $body = $this->devicePost('/dolan/v1/gate/sync', ['terminal' => 'GATE01'])
+        $body = $this->devicePost('/dolan/v1/gate/sync', ['terminal' => 'pos-taman-kyai-langgeng-1-0051'])
             ->assertOk()->json();
 
         $this->assertIsInt($body['data']['product_price']);
@@ -79,7 +79,7 @@ class GateApiTest extends TestCase
 
     public function test_sync_terminal_type_code_is_numeric_like_the_existing_system(): void
     {
-        $body = $this->devicePost('/dolan/v1/gate/sync', ['terminal' => 'GATE01'])
+        $body = $this->devicePost('/dolan/v1/gate/sync', ['terminal' => 'pos-taman-kyai-langgeng-1-0051'])
             ->assertOk()->json();
 
         // ⭐ Kode terminal type di sistem existing = angka ('2' = Gate).
@@ -88,9 +88,9 @@ class GateApiTest extends TestCase
 
     public function test_sync_marks_terminal_online(): void
     {
-        $this->devicePost('/dolan/v1/gate/sync', ['terminal' => 'GATE01'])->assertOk();
+        $this->devicePost('/dolan/v1/gate/sync', ['terminal' => 'pos-taman-kyai-langgeng-1-0051'])->assertOk();
 
-        $this->assertTrue(Terminal::where('terminal_code', 'GATE01')->firstOrFail()->online);
+        $this->assertTrue(Terminal::where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')->firstOrFail()->online);
     }
 
     // ────────────────────────────── key-ceremony ──────────────────────────────
@@ -98,7 +98,7 @@ class GateApiTest extends TestCase
     {
         $body = $this->postJson('/dolan/v1/key-ceremony', [
             'debug_token'     => env('SEED_DEVICE_TOKEN'),
-            'sn'              => 'SN-GATE01-0001',
+            'sn'              => 'TN03201E40006',
             'enable_mdd_card' => 1,
         ])->assertOk()->json();
 
@@ -115,7 +115,7 @@ class GateApiTest extends TestCase
     {
         $body = $this->postJson('/dolan/v1/key-ceremony', [
             'debug_token' => env('SEED_DEVICE_TOKEN'),
-            'sn'          => 'SN-GATE01-0001',
+            'sn'          => 'TN03201E40006',
         ])->assertOk()->json();
 
         foreach (['created_at', 'expired_at'] as $field) {
@@ -132,14 +132,14 @@ class GateApiTest extends TestCase
         ])->assertOk();
 
         $this->assertSame('SN-BARU-9999', DB::table('device_credentials')
-            ->where('terminal_code', 'GATE01')->value('sn'));
+            ->where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')->value('sn'));
     }
 
     // ────────────────────────────── gate/transaction ──────────────────────────────
     public function test_gate_transaction_is_recorded(): void
     {
         $res = $this->devicePost('/gate/transaction', [
-            'gate_id'         => 'GATE01',
+            'gate_id'         => 'pos-taman-kyai-langgeng-1-0051',
             'card_number'     => 'CARD-001',
             'amount'          => 50000,
             'prev_balance'    => 100000,
@@ -155,7 +155,7 @@ class GateApiTest extends TestCase
     public function test_gate_transaction_is_idempotent_on_reff_no(): void
     {
         $payload = [
-            'gate_id'      => 'GATE01',
+            'gate_id'      => 'pos-taman-kyai-langgeng-1-0051',
             'card_number'  => 'CARD-001',
             'amount'       => 50000,
             'transaction_type' => 'card',
@@ -172,7 +172,7 @@ class GateApiTest extends TestCase
     public function test_gate_transaction_with_unknown_card_returns_business_error_not_500(): void
     {
         $res = $this->devicePost('/gate/transaction', [
-            'gate_id' => 'GATE01', 'card_number' => 'CARD-TIDAK-ADA',
+            'gate_id' => 'pos-taman-kyai-langgeng-1-0051', 'card_number' => 'CARD-TIDAK-ADA',
             'amount' => 1000, 'transaction_type' => 'card',
         ])->assertOk();
 
@@ -183,7 +183,7 @@ class GateApiTest extends TestCase
     public function test_gate_transaction_rejects_unknown_transaction_type(): void
     {
         $res = $this->devicePost('/gate/transaction', [
-            'gate_id' => 'GATE01', 'transaction_type' => 'ngawur', 'amount' => 1,
+            'gate_id' => 'pos-taman-kyai-langgeng-1-0051', 'transaction_type' => 'ngawur', 'amount' => 1,
         ])->assertOk();
 
         $this->assertSame(600, $res->json('response.code'));
@@ -192,7 +192,7 @@ class GateApiTest extends TestCase
     public function test_amount_is_stored_as_integer_minor_unit(): void
     {
         $this->devicePost('/gate/transaction', [
-            'gate_id' => 'GATE01', 'card_number' => 'CARD-001',
+            'gate_id' => 'pos-taman-kyai-langgeng-1-0051', 'card_number' => 'CARD-001',
             'amount' => 12345, 'transaction_type' => 'topup',
         ])->assertOk();
 

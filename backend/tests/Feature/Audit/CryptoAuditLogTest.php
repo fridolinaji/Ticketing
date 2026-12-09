@@ -41,7 +41,7 @@ class CryptoAuditLogTest extends TestCase
     {
         $ok = (new CryptoAuditLogger())->log(
             CryptoAuditLogger::ACTION_KEY_CEREMONY_ISSUED,
-            ['state' => 'SUCCESS', 'sn' => 'SN-GATE01-0001', 'key_version' => 1],
+            ['state' => 'SUCCESS', 'sn' => 'TN03201E40006', 'key_version' => 1],
             merchantId: $this->merchantId(),
             actorType: 'device',
         );
@@ -113,7 +113,7 @@ class CryptoAuditLogTest extends TestCase
 
         $this->postJson('/dolan/v1/key-ceremony', [
             'debug_token'     => $token,
-            'sn'              => 'SN-GATE01-0001',
+            'sn'              => 'TN03201E40006',
             'enable_mdd_card' => 1,
         ])->assertOk();
 
@@ -131,7 +131,7 @@ class CryptoAuditLogTest extends TestCase
         $encoded = json_encode($decoded);
         $response = $this->postJson('/dolan/v1/key-ceremony', [
             'debug_token'     => $token,
-            'sn'              => 'SN-GATE01-0001',
+            'sn'              => 'TN03201E40006',
         ])->json();
 
         $debugResponse = (string) ($response['data']['debug_response'] ?? '');
@@ -146,7 +146,7 @@ class CryptoAuditLogTest extends TestCase
     {
         $this->postJson('/dolan/v1/key-ceremony', [
             'debug_token' => 'token-salah-total',
-            'sn'          => 'SN-GATE01-0001',
+            'sn'          => 'TN03201E40006',
         ])->assertUnauthorized();
 
         $row = DB::table('audit_logs')
@@ -171,7 +171,7 @@ class CryptoAuditLogTest extends TestCase
     {
         Config::set('services.internal.token', 'token-internal-test');
 
-        $merchant = Merchant::where('code', 'ECOPARK')->firstOrFail();
+        $merchant = Merchant::where('code', 'taman-kyai-langgeng')->firstOrFail();
         Card::create([
             'merchant_id'    => $merchant->id,
             'card_uid'       => 'AUDIT-CARD-0001',

@@ -118,11 +118,11 @@ class ReceiptPrintTest extends TestCase
         ]);
 
         $this->actingAs($admin)->postJson('/api/web/loket/session/open', [
-            'terminal' => 'GATE01', 'opening_cash' => 0,
+            'terminal' => 'pos-taman-kyai-langgeng-1-0051', 'opening_cash' => 0,
         ])->assertOk();
 
         $response = $this->actingAs($admin)->postJson('/api/web/loket/sale', [
-            'terminal' => 'GATE01',
+            'terminal' => 'pos-taman-kyai-langgeng-1-0051',
             'payment_method' => 'cash',
             'items' => [['product_id' => $product->id, 'quantity' => 2]],
         ]);

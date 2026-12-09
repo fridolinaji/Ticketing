@@ -35,7 +35,7 @@ class KeyCeremonyE2ETest extends TestCase
     {
         $body = $this->postJson('/dolan/v1/key-ceremony', [
             'debug_token'     => env('SEED_DEVICE_TOKEN'),
-            'sn'              => 'SN-GATE01-0001',
+            'sn'              => 'TN03201E40006',
             'enable_mdd_card' => 1,
         ])->assertOk()->json();
 
@@ -52,12 +52,12 @@ class KeyCeremonyE2ETest extends TestCase
     {
         $body = $this->postJson('/dolan/v1/key-ceremony', [
             'debug_token'     => env('SEED_DEVICE_TOKEN'),
-            'sn'              => 'SN-GATE01-0001',
+            'sn'              => 'TN03201E40006',
             'enable_mdd_card' => 1,
         ])->assertOk()->json();
 
         // ── sisi device ────────────────────────────────────────────────
-        $credential = DeviceCredential::where('terminal_code', 'GATE01')->firstOrFail();
+        $credential = DeviceCredential::where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')->firstOrFail();
         $deviceKey = app(DeviceKeyService::class)->existingKeyFor($credential);
 
         $this->assertNotNull($deviceKey, 'Device harus punya shared key');
@@ -93,7 +93,7 @@ class KeyCeremonyE2ETest extends TestCase
         ])->assertOk()->json('data.debug_response');
 
         // device kedua: credential berbeda -> shared key berbeda -> ciphertext berbeda
-        $credential = DeviceCredential::where('terminal_code', 'GATE01')->firstOrFail();
+        $credential = DeviceCredential::where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')->firstOrFail();
         $other = DeviceCredential::updateOrCreate(
             ['merchant_id' => $credential->merchant_id, 'terminal_code' => 'GATE02'],
             ['token_hash' => hash('sha256', 'GATE02')],

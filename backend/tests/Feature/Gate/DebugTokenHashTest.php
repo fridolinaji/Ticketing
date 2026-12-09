@@ -34,7 +34,7 @@ class DebugTokenHashTest extends TestCase
 
     private function credential(): DeviceCredential
     {
-        return DeviceCredential::where('terminal_code', 'GATE01')->firstOrFail();
+        return DeviceCredential::where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')->firstOrFail();
     }
 
     /**
@@ -76,7 +76,7 @@ class DebugTokenHashTest extends TestCase
 
         $this->postJson('/dolan/v1/key-ceremony', [
             'debug_token'     => $token,
-            'sn'              => 'SN-GATE01-0001',
+            'sn'              => 'TN03201E40006',
             'enable_mdd_card' => 1,
         ])->assertOk();
     }
@@ -90,7 +90,7 @@ class DebugTokenHashTest extends TestCase
 
         $this->postJson('/dolan/v1/key-ceremony', [
             'debug_token'     => $token,
-            'sn'              => 'SN-GATE01-0001',
+            'sn'              => 'TN03201E40006',
             'enable_mdd_card' => 1,
         ])->assertOk();
     }
@@ -102,7 +102,7 @@ class DebugTokenHashTest extends TestCase
 
         $this->postJson('/dolan/v1/key-ceremony', [
             'debug_token' => $token,
-            'sn'          => 'SN-GATE01-0001',
+            'sn'          => 'TN03201E40006',
         ])->assertOk();
 
         $fresh = $credential->fresh();
@@ -124,7 +124,7 @@ class DebugTokenHashTest extends TestCase
 
         $this->postJson('/dolan/v1/key-ceremony', [
             'debug_token' => 'token-yang-salah',
-            'sn'          => 'SN-GATE01-0001',
+            'sn'          => 'TN03201E40006',
         ])->assertUnauthorized();
     }
 

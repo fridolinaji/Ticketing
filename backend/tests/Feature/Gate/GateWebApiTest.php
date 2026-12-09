@@ -48,7 +48,7 @@ class GateWebApiTest extends TestCase
             'merchant_id'  => $merchantId,
             'product_id'   => $product?->id,
             'outlet_id'    => $this->admin->outlet_id,
-            'terminal_id'  => Terminal::where('terminal_code', 'GATE01')->value('id'),
+            'terminal_id'  => Terminal::where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')->value('id'),
             'ticket_no'    => 'TKL-2026-'.str_pad((string) random_int(1, 999999), 6, '0', STR_PAD_LEFT),
             'qr_payload'   => 'TKL-2026-000123',
             'amount'       => 40000,
@@ -58,7 +58,7 @@ class GateWebApiTest extends TestCase
         ], $overrides));
     }
 
-    private function callGate(string $action, Ticket $ticket, ?string $terminal = 'GATE01', ?User $as = null)
+    private function callGate(string $action, Ticket $ticket, ?string $terminal = 'pos-taman-kyai-langgeng-1-0051', ?User $as = null)
     {
         $user = $as ?? $this->admin;
 
@@ -142,20 +142,20 @@ class GateWebApiTest extends TestCase
 
         $this->postJson('/api/web/gate/ticket/inquiry', [
             'ticket_no' => $ticket->ticket_no,
-            'terminal'  => 'GATE01',
+            'terminal'  => 'pos-taman-kyai-langgeng-1-0051',
         ])->assertUnauthorized();
     }
 
     public function test_terminal_tenant_lain_ditolak(): void
     {
         // Terminal milik merchant lain tidak boleh dipakai.
-        $merchantLain = (int) \App\Models\Merchant::where('code', 'ECOPARK')->value('id');
+        $merchantLain = (int) \App\Models\Merchant::where('code', 'taman-kyai-langgeng')->value('id');
         $tenantLain = \App\Models\Merchant::create([
             'code' => 'TENANTLAIN',
             'name' => 'Tenant Lain',
         ]);
 
-        $terminalTypeId = Terminal::where('terminal_code', 'GATE01')->value('terminal_type_id');
+        $terminalTypeId = Terminal::where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')->value('terminal_type_id');
 
         Terminal::create([
             'merchant_id'      => $tenantLain->id,

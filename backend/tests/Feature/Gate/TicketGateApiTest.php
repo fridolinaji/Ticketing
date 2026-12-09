@@ -34,7 +34,7 @@ class TicketGateApiTest extends TestCase
     {
         parent::setUp();
         $this->seed(\Database\Seeders\ReferenceDataSeeder::class);
-        $this->terminal = Terminal::where('terminal_code', 'GATE01')->firstOrFail();
+        $this->terminal = Terminal::where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')->firstOrFail();
     }
 
     private function ticket(string $no = 'TKT-ACTIVE-001'): Ticket
@@ -47,7 +47,7 @@ class TicketGateApiTest extends TestCase
     {
         $res = $this->devicePost('/dolan/v1/ticket/inquiry', [
             'ticket_no' => 'TKT-ACTIVE-001',
-            'terminal'  => 'GATE01',
+            'terminal'  => 'pos-taman-kyai-langgeng-1-0051',
         ]);
 
         $res->assertOk();
@@ -67,7 +67,7 @@ class TicketGateApiTest extends TestCase
     public function test_payload_field_names_match_the_apk_exactly(): void
     {
         $body = $this->devicePost('/dolan/v1/ticket/inquiry', [
-            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
+            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'pos-taman-kyai-langgeng-1-0051',
         ])->assertOk()->json();
 
         $this->assertSame(
@@ -80,7 +80,7 @@ class TicketGateApiTest extends TestCase
     public function test_datetime_format_matches_simple_date_format_of_the_apk(): void
     {
         $body = $this->devicePost('/dolan/v1/ticket/inquiry', [
-            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
+            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'pos-taman-kyai-langgeng-1-0051',
         ])->assertOk()->json();
 
         // new SimpleDateFormat("yyyy-MM-dd HH:mm:ss") -> parse harus berhasil.
@@ -93,7 +93,7 @@ class TicketGateApiTest extends TestCase
     public function test_empty_datetime_fields_are_empty_strings_not_null(): void
     {
         $body = $this->devicePost('/dolan/v1/ticket/inquiry', [
-            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
+            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'pos-taman-kyai-langgeng-1-0051',
         ])->assertOk()->json();
 
         // Client memeriksa `redeemed_at == null || redeemed_at.isEmpty()`.
@@ -105,7 +105,7 @@ class TicketGateApiTest extends TestCase
     public function test_inquiry_valid_ticket_returns_200(): void
     {
         $body = $this->devicePost('/dolan/v1/ticket/inquiry', [
-            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
+            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'pos-taman-kyai-langgeng-1-0051',
         ])->assertOk()->json();
 
         $this->assertSame(200, $body['response']['code']);
@@ -115,7 +115,7 @@ class TicketGateApiTest extends TestCase
     public function test_inquiry_expired_ticket_returns_601_with_http_200(): void
     {
         $res = $this->devicePost('/dolan/v1/ticket/inquiry', [
-            'ticket_no' => 'TKT-EXPIRED-001', 'terminal' => 'GATE01',
+            'ticket_no' => 'TKT-EXPIRED-001', 'terminal' => 'pos-taman-kyai-langgeng-1-0051',
         ]);
 
         $res->assertOk();  // ⭐ client hanya parse body saat HTTP 200
@@ -126,7 +126,7 @@ class TicketGateApiTest extends TestCase
     public function test_inquiry_unknown_ticket_returns_404_with_http_200(): void
     {
         $res = $this->devicePost('/dolan/v1/ticket/inquiry', [
-            'ticket_no' => 'TKT-TIDAK-ADA', 'terminal' => 'GATE01',
+            'ticket_no' => 'TKT-TIDAK-ADA', 'terminal' => 'pos-taman-kyai-langgeng-1-0051',
         ]);
 
         $res->assertOk();
@@ -136,7 +136,7 @@ class TicketGateApiTest extends TestCase
     public function test_inquiry_writes_audit_usage(): void
     {
         $this->devicePost('/dolan/v1/ticket/inquiry', [
-            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
+            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'pos-taman-kyai-langgeng-1-0051',
         ])->assertOk();
 
         $this->assertSame(1, TicketUsage::where('action', 'inquiry')->count());
@@ -146,7 +146,7 @@ class TicketGateApiTest extends TestCase
     public function test_redeem_marks_ticket_as_redeemed(): void
     {
         $body = $this->devicePost('/dolan/v1/ticket/redeem', [
-            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
+            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'pos-taman-kyai-langgeng-1-0051',
         ])->assertOk()->json();
 
         $this->assertSame(200, $body['response']['code']);
@@ -158,11 +158,11 @@ class TicketGateApiTest extends TestCase
     public function test_double_scan_is_rejected_with_602(): void
     {
         $this->devicePost('/dolan/v1/ticket/redeem', [
-            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
+            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'pos-taman-kyai-langgeng-1-0051',
         ])->assertOk();
 
         $second = $this->devicePost('/dolan/v1/ticket/redeem', [
-            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
+            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'pos-taman-kyai-langgeng-1-0051',
         ])->assertOk();
 
         $this->assertSame(602, $second->json('response.code'));
@@ -186,7 +186,7 @@ class TicketGateApiTest extends TestCase
     public function test_redeem_expired_ticket_returns_601(): void
     {
         $res = $this->devicePost('/dolan/v1/ticket/redeem', [
-            'ticket_no' => 'TKT-EXPIRED-001', 'terminal' => 'GATE01',
+            'ticket_no' => 'TKT-EXPIRED-001', 'terminal' => 'pos-taman-kyai-langgeng-1-0051',
         ])->assertOk();
 
         $this->assertSame(601, $res->json('response.code'));
@@ -202,7 +202,7 @@ class TicketGateApiTest extends TestCase
         DB::table('tickets')->where('ticket_no', 'TKT-ACTIVE-001')->update(['merchant_id' => $other]);
 
         $res = $this->devicePost('/dolan/v1/ticket/inquiry', [
-            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
+            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'pos-taman-kyai-langgeng-1-0051',
         ])->assertOk();
 
         $this->assertSame(404, $res->json('response.code'));
@@ -212,11 +212,11 @@ class TicketGateApiTest extends TestCase
     public function test_exit_records_exit_time(): void
     {
         $this->devicePost('/dolan/v1/ticket/redeem', [
-            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
+            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'pos-taman-kyai-langgeng-1-0051',
         ])->assertOk();
 
         $body = $this->devicePost('/dolan/v1/ticket/exit', [
-            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
+            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'pos-taman-kyai-langgeng-1-0051',
         ])->assertOk()->json();
 
         $this->assertSame(200, $body['response']['code']);
@@ -226,13 +226,13 @@ class TicketGateApiTest extends TestCase
     public function test_exit_is_idempotent(): void
     {
         $this->devicePost('/dolan/v1/ticket/exit', [
-            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
+            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'pos-taman-kyai-langgeng-1-0051',
         ])->assertOk();
 
         $first = $this->ticket()->exited_at;
 
         $this->devicePost('/dolan/v1/ticket/exit', [
-            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
+            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'pos-taman-kyai-langgeng-1-0051',
         ])->assertOk();
 
         $this->assertEquals($first, $this->ticket()->exited_at, 'exit kedua tidak boleh menimpa waktu keluar');
@@ -260,7 +260,7 @@ class TicketGateApiTest extends TestCase
         config(['gate.require_device_token' => true]);
 
         $this->postJson('/dolan/v1/ticket/inquiry', [
-            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
+            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'pos-taman-kyai-langgeng-1-0051',
             'debug_token' => 'token-salah',
         ])->assertStatus(401);
     }
@@ -269,14 +269,14 @@ class TicketGateApiTest extends TestCase
     {
         config(['gate.require_device_token' => true]);
 
-        $credential = DeviceCredential::where('terminal_code', 'GATE01')->firstOrFail();
+        $credential = DeviceCredential::where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')->firstOrFail();
         $token = env('SEED_DEVICE_TOKEN');
 
         $this->assertNotNull($token, 'SEED_DEVICE_TOKEN harus diset di .env');
         $this->assertTrue($credential->verifyToken($token), 'hash token seed harus cocok');
 
         $this->postJson('/dolan/v1/ticket/inquiry', [
-            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
+            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'pos-taman-kyai-langgeng-1-0051',
             'debug_token' => $token,
         ])->assertOk();
     }
@@ -286,13 +286,13 @@ class TicketGateApiTest extends TestCase
         config(['gate.require_device_token' => true]);
 
         $this->devicePost('/dolan/v1/ticket/inquiry', [
-            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'GATE01',
+            'ticket_no' => 'TKT-ACTIVE-001', 'terminal' => 'pos-taman-kyai-langgeng-1-0051',
         ], ['X-Device-Token' => env('SEED_DEVICE_TOKEN')])->assertOk();
     }
 
     public function test_device_token_is_never_stored_in_plaintext(): void
     {
-        $credential = DeviceCredential::where('terminal_code', 'GATE01')->firstOrFail();
+        $credential = DeviceCredential::where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')->firstOrFail();
         $this->assertNotSame(env('SEED_DEVICE_TOKEN'), $credential->token_hash);
         $this->assertStringStartsWith('$2y$', $credential->token_hash, 'harus bcrypt hash');
     }

@@ -47,8 +47,8 @@ class PrepaidApiTest extends TestCase
         parent::setUp();
         $this->seed(\Database\Seeders\ReferenceDataSeeder::class);
 
-        $this->merchant = Merchant::where('code', 'ECOPARK')->firstOrFail();
-        $this->terminal = Terminal::where('terminal_code', 'GATE01')->firstOrFail();
+        $this->merchant = Merchant::where('code', 'taman-kyai-langgeng')->firstOrFail();
+        $this->terminal = Terminal::where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')->firstOrFail();
 
         $this->card = Card::create([
             'merchant_id'    => $this->merchant->id,
@@ -72,8 +72,8 @@ class PrepaidApiTest extends TestCase
     {
         // ⭐ Nama field request wire = snake_case (@SerializedName model Kotlin).
         return array_merge([
-            'mid'        => 'ECOPARK',
-            'tid'        => 'GATE01',
+            'mid'        => 'taman-kyai-langgeng',
+            'tid'        => 'pos-taman-kyai-langgeng-1-0051',
             'card_number'=> '6281000000000001',
             'reff_no'    => 'REFF-'.uniqid(),
         ], $extra);
@@ -82,7 +82,7 @@ class PrepaidApiTest extends TestCase
     // ─────────────────────────── envelope ───────────────────────────
     public function test_envelope_has_expected_shape(): void
     {
-        $body = $this->postJson('/api/v1/topup-amount-list', ['mid' => 'ECOPARK'])
+        $body = $this->postJson('/api/v1/topup-amount-list', ['mid' => 'taman-kyai-langgeng'])
             ->assertOk()
             ->json();
 
@@ -99,7 +99,7 @@ class PrepaidApiTest extends TestCase
 
     public function test_amount_list_returns_integer_amounts(): void
     {
-        $body = $this->postJson('/api/v1/topup-amount-list', ['mid' => 'ECOPARK'])
+        $body = $this->postJson('/api/v1/topup-amount-list', ['mid' => 'taman-kyai-langgeng'])
             ->assertOk()
             ->json();
 
@@ -122,7 +122,7 @@ class PrepaidApiTest extends TestCase
             'updated_at'  => now(),
         ]);
 
-        $body = $this->postJson('/api/v1/topup-amount-list', ['mid' => 'ECOPARK'])
+        $body = $this->postJson('/api/v1/topup-amount-list', ['mid' => 'taman-kyai-langgeng'])
             ->assertOk()
             ->json();
 
@@ -164,7 +164,7 @@ class PrepaidApiTest extends TestCase
             'approval_code' => $inquiry['approval_code'],
             'card_number'   => '6281000000000001',
             'reff_no'       => 'REFF-CONFIRM-1',
-            'tid'           => 'GATE01',
+            'tid'           => 'pos-taman-kyai-langgeng-1-0051',
             'paymentMethod' => 'cash',
         ])->assertOk()->json();
 
@@ -198,7 +198,7 @@ class PrepaidApiTest extends TestCase
         $payload = [
             'approval_code' => $inquiry['approval_code'],
             'card_number'   => '6281000000000001',
-            'tid'           => 'GATE01',
+            'tid'           => 'pos-taman-kyai-langgeng-1-0051',
         ];
 
         $first  = $this->postJson('/api/v1/topup-confirm', $payload)->assertOk()->json('data');
@@ -343,8 +343,8 @@ class PrepaidApiTest extends TestCase
 
         // deduct: reff_no harus TERBACA dan dikembalikan
         $res = $this->postJson('/api/v1/deduct', [
-            'mid'         => 'ECOPARK',
-            'tid'         => 'GATE01',
+            'mid'         => 'taman-kyai-langgeng',
+            'tid'         => 'pos-taman-kyai-langgeng-1-0051',
             'card_number' => '6281000000000001',
             'amount'      => '20000',
             'reff_no'     => 'WIRE-SNAKE-1',
@@ -356,8 +356,8 @@ class PrepaidApiTest extends TestCase
 
         // idempotensi harus bekerja lewat reff_no snake_case
         $this->postJson('/api/v1/deduct', [
-            'mid'         => 'ECOPARK',
-            'tid'         => 'GATE01',
+            'mid'         => 'taman-kyai-langgeng',
+            'tid'         => 'pos-taman-kyai-langgeng-1-0051',
             'card_number' => '6281000000000001',
             'amount'      => '20000',
             'reff_no'     => 'WIRE-SNAKE-1',
@@ -368,8 +368,8 @@ class PrepaidApiTest extends TestCase
 
         // top-up 2 fase juga harus snake_case
         $inq = $this->postJson('/api/v1/topup-inquiry', [
-            'mid'         => 'ECOPARK',
-            'tid'         => 'GATE01',
+            'mid'         => 'taman-kyai-langgeng',
+            'tid'         => 'pos-taman-kyai-langgeng-1-0051',
             'card_number' => '6281000000000001',
             'amount'      => '15000',
             'reff_no'     => 'WIRE-INQ-1',
@@ -381,7 +381,7 @@ class PrepaidApiTest extends TestCase
         $cnf = $this->postJson('/api/v1/topup-confirm', [
             'approval_code' => $inq['approval_code'],
             'card_number'   => '6281000000000001',
-            'tid'           => 'GATE01',
+            'tid'           => 'pos-taman-kyai-langgeng-1-0051',
             'reff_no'       => 'WIRE-CNF-1',
             'payment_method'=> 'cash',
         ])->assertOk()->json('data');
@@ -463,7 +463,7 @@ class PrepaidApiTest extends TestCase
             'blocked_at'  => now(),
         ]);
 
-        $body = $this->postJson('/api/v1/get-block-list', ['mid' => 'ECOPARK'])
+        $body = $this->postJson('/api/v1/get-block-list', ['mid' => 'taman-kyai-langgeng'])
             ->assertOk()->json();
 
         $this->assertArrayHasKey('block_list', $body['data']);
@@ -483,7 +483,7 @@ class PrepaidApiTest extends TestCase
             'unblocked_at' => now(),
         ]);
 
-        $body = $this->postJson('/api/v1/get-block-list', ['mid' => 'ECOPARK'])
+        $body = $this->postJson('/api/v1/get-block-list', ['mid' => 'taman-kyai-langgeng'])
             ->assertOk()->json();
 
         $this->assertCount(0, $body['data']['block_list']);
@@ -492,11 +492,11 @@ class PrepaidApiTest extends TestCase
     // ─────────────────────── diagnostik ───────────────────────
     public function test_diagnostic_reports_database_status(): void
     {
-        $body = $this->postJson('/api/v1/dolan/v1/diagnostic', ['mid' => 'ECOPARK', 'tid' => 'GATE01'])
+        $body = $this->postJson('/api/v1/dolan/v1/diagnostic', ['mid' => 'taman-kyai-langgeng', 'tid' => 'pos-taman-kyai-langgeng-1-0051'])
             ->assertOk()->json();
 
-        $this->assertSame('ECOPARK', $body['data']['mid']);
-        $this->assertSame('GATE01', $body['data']['tid']);
+        $this->assertSame('taman-kyai-langgeng', $body['data']['mid']);
+        $this->assertSame('pos-taman-kyai-langgeng-1-0051', $body['data']['tid']);
         foreach (['active_session','battery','brand','cpu','disk','memory','sn','type',
                   'unsynced_close_cashier','unsynced_refund','unsynced_sale','unsynced_topup',
                   'user_role','unreleased_kit'] as $k) {
@@ -507,7 +507,7 @@ class PrepaidApiTest extends TestCase
 
     public function test_terminal_product_code_lists_terminals_and_products(): void
     {
-        $body = $this->postJson('/api/v1/dolan/v1/terminal/product-code', ['mid' => 'ECOPARK'])
+        $body = $this->postJson('/api/v1/dolan/v1/terminal/product-code', ['mid' => 'taman-kyai-langgeng'])
             ->assertOk()->json();
 
         $this->assertNotEmpty($body['data']['terminals']);
@@ -548,7 +548,7 @@ class PrepaidApiTest extends TestCase
     {
         $response = $this->postJson('/api/v1/topup-inquiry', [
             'amount'      => '50000',
-            'bid'         => 'ECOPARK',
+            'bid'         => 'taman-kyai-langgeng',
             'card_number' => '6281000000000001',
             'tid'         => 'TERM-01',
             'username'    => 'kasir01',

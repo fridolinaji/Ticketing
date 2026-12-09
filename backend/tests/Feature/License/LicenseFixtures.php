@@ -65,7 +65,7 @@ trait LicenseFixtures
 
         $this->seed(ReferenceDataSeeder::class);
 
-        $this->merchant = \App\Models\Merchant::where('code', 'ECOPARK')->firstOrFail();
+        $this->merchant = \App\Models\Merchant::where('code', 'taman-kyai-langgeng')->firstOrFail();
 
         if (self::$issuerPrivatePem === '') {
             $key = openssl_pkey_new([

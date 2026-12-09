@@ -101,8 +101,8 @@ class RevenueReportTest extends TestCase
 
         $this->assertSame('INV-A', $row['invoice_no']);
         $this->assertSame('2026-11-17 10:00:00', $row['sale_at']);
-        $this->assertSame('TKL-ECOPARK', $row['outlet_code']);
-        $this->assertSame('GATE01', $row['terminal_code']);
+        $this->assertSame('taman-kyai-langgeng-1-0051', $row['outlet_code']);
+        $this->assertSame('pos-taman-kyai-langgeng-1-0051', $row['terminal_code']);
         $this->assertSame('qris', $row['payment_method']);
 
         // ⭐ Akuntansi dipisah — tiap komponen tampil sendiri
@@ -208,8 +208,8 @@ class RevenueReportTest extends TestCase
 
         $byCode = collect($data)->keyBy('outlet_code');
 
-        $this->assertSame(1, $byCode['TKL-ECOPARK']['transaction_count']);
-        $this->assertSame(10000, $byCode['TKL-ECOPARK']['grand_total_transaction']);
+        $this->assertSame(1, $byCode['taman-kyai-langgeng-1-0051']['transaction_count']);
+        $this->assertSame(10000, $byCode['taman-kyai-langgeng-1-0051']['grand_total_transaction']);
 
         $this->assertSame(2, $byCode['OUTLET-2']['transaction_count']);
         $this->assertSame(60000, $byCode['OUTLET-2']['grand_total_transaction']);
@@ -227,7 +227,7 @@ class RevenueReportTest extends TestCase
             ->getJson(self::OUTLET_REVENUE.'?from=2026-11-17&to=2026-11-17')
             ->json('data');
 
-        $row = collect($data)->firstWhere('outlet_code', 'TKL-ECOPARK');
+        $row = collect($data)->firstWhere('outlet_code', 'taman-kyai-langgeng-1-0051');
 
         $this->assertSame(10.0, $row['revenue_share_percentage']);
         $this->assertSame(10000, $row['revenue_share_amount']);
@@ -301,9 +301,9 @@ class RevenueReportTest extends TestCase
 
         $byCode = collect($data)->keyBy('terminal_code');
 
-        $this->assertSame(1, $byCode['GATE01']['transaction_count']);
-        $this->assertSame(10000, $byCode['GATE01']['grand_total_transaction']);
-        $this->assertSame('TKL-ECOPARK', $byCode['GATE01']['outlet_code']);
+        $this->assertSame(1, $byCode['pos-taman-kyai-langgeng-1-0051']['transaction_count']);
+        $this->assertSame(10000, $byCode['pos-taman-kyai-langgeng-1-0051']['grand_total_transaction']);
+        $this->assertSame('taman-kyai-langgeng-1-0051', $byCode['pos-taman-kyai-langgeng-1-0051']['outlet_code']);
 
         $this->assertSame(2, $byCode['GATE02']['transaction_count']);
         $this->assertSame(50000, $byCode['GATE02']['grand_total_transaction']);

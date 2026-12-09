@@ -19,7 +19,7 @@ use Tests\TestCase;
  *  2. 🔴 `(bool) env('APP_DEBUG', false)` ⇒ di produksi `APP_DEBUG=false`
  *     terbaca **TRUE** ⇒ app jalan dalam mode debug (stack trace bocor).
  *  3. 🟠 Device token tidak diwajibkan ⇒ cukup tahu kode terminal
- *     (mis. GATE01, mudah ditebak) untuk memanggil API device.
+ *     (mis. pos-taman-kyai-langgeng-1-0051, mudah ditebak) untuk memanggil API device.
  *  4. 🟠 Route login tanpa rate limit ⇒ brute force password.
  *  5. 🟠 Header keamanan kurang: tanpa `Permissions-Policy` kamera
  *     diblokir browser (PWA gate mati), tanpa CSP.
@@ -33,7 +33,7 @@ class P0SecurityAuditTest extends TestCase
     {
         parent::setUp();
 
-        // ⭐ Seed data referensi ⇒ kredensial device (GATE01) benar-benar ada.
+        // ⭐ Seed data referensi ⇒ kredensial device (pos-taman-kyai-langgeng-1-0051) benar-benar ada.
         //   Tanpa ini, test "tanpa token harus 401" akan hijau karena
         //   kredensialnya tidak ada — bukan karena tokennya ditolak ✓.
         $this->seed(\Database\Seeders\ReferenceDataSeeder::class);
@@ -45,8 +45,8 @@ class P0SecurityAuditTest extends TestCase
     {
         foreach (['master', 'batch', 'status'] as $endpoint) {
             $response = $this->postJson("/api/v1/sync/{$endpoint}", [
-                'mid' => 'ECOPARK',
-                'tid' => 'GATE01',
+                'mid' => 'taman-kyai-langgeng',
+                'tid' => 'pos-taman-kyai-langgeng-1-0051',
             ]);
 
             $this->assertSame(
@@ -70,8 +70,8 @@ class P0SecurityAuditTest extends TestCase
     {
         $response = $this->withHeader('X-Device-Token', (string) env('SEED_DEVICE_TOKEN'))
             ->postJson('/api/v1/sync/status', [
-                'mid'       => 'ECOPARK',
-                'device_id' => 'GATE01',
+                'mid'       => 'taman-kyai-langgeng',
+                'device_id' => 'pos-taman-kyai-langgeng-1-0051',
             ]);
 
         $this->assertSame(
@@ -85,8 +85,8 @@ class P0SecurityAuditTest extends TestCase
     {
         $response = $this->withHeader('X-Device-Token', 'token-yang-salah')
             ->postJson('/api/v1/sync/status', [
-                'mid'       => 'ECOPARK',
-                'device_id' => 'GATE01',
+                'mid'       => 'taman-kyai-langgeng',
+                'device_id' => 'pos-taman-kyai-langgeng-1-0051',
             ]);
 
         $this->assertSame(401, $response->status(), 'Device token salah wajib ditolak.');

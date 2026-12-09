@@ -56,8 +56,8 @@ class CardGateServiceTest extends TestCase
 
         $this->seed(\Database\Seeders\ReferenceDataSeeder::class);
 
-        $this->merchant = Merchant::where('code', 'ECOPARK')->firstOrFail();
-        $this->terminal = Terminal::where('terminal_code', 'GATE01')->firstOrFail();
+        $this->merchant = Merchant::where('code', 'taman-kyai-langgeng')->firstOrFail();
+        $this->terminal = Terminal::where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')->firstOrFail();
         $this->ctx = new PrepaidContext($this->merchant, null, $this->terminal);
 
         $this->service = app(CardGateService::class);
@@ -76,7 +76,7 @@ class CardGateServiceTest extends TestCase
     }
 
     /**
-     * Fee gate GATE01 = harga produk WHA-001 = 50000 (dari seeder referensi).
+     * Fee gate pos-taman-kyai-langgeng-1-0051 = harga produk WHA-001 = 50000 (dari seeder referensi).
      */
     private function expectedFee(): int
     {
@@ -323,7 +323,7 @@ class CardGateServiceTest extends TestCase
 
     public function test_terminal_without_gate_sector_has_no_fee(): void
     {
-        // ⭐ `terminal_type_id` NOT NULL → pakai tipe Gate yang sama dgn GATE01.
+        // ⭐ `terminal_type_id` NOT NULL → pakai tipe Gate yang sama dgn pos-taman-kyai-langgeng-1-0051.
         $other = Terminal::create([
             'merchant_id' => $this->merchant->id,
             'terminal_type_id' => (int) $this->terminal->terminal_type_id,

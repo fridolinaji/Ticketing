@@ -37,7 +37,7 @@ class CardRegistrationServiceTest extends TestCase
 
         $this->seed(\Database\Seeders\ReferenceDataSeeder::class);
 
-        $this->merchant = Merchant::where('code', 'ECOPARK')->firstOrFail();
+        $this->merchant = Merchant::where('code', 'taman-kyai-langgeng')->firstOrFail();
         $this->ctx = new PrepaidContext($this->merchant);
         // ⭐ Resolve lewat container supaya dependency (CardLedger) ikut ter-wire.
         $this->service = app(CardRegistrationService::class);

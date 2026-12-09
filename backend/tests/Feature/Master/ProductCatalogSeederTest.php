@@ -32,7 +32,7 @@ class ProductCatalogSeederTest extends TestCase
         parent::setUp();
 
         $this->seed(ReferenceDataSeeder::class);
-        $this->merchant = Merchant::where('code', 'ECOPARK')->firstOrFail();
+        $this->merchant = Merchant::where('code', 'taman-kyai-langgeng')->firstOrFail();
     }
 
     public function test_seeds_six_existing_categories(): void

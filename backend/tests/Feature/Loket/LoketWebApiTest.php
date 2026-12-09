@@ -100,7 +100,7 @@ class LoketWebApiTest extends TestCase
     public function test_buka_shift_membuat_cashier_session(): void
     {
         $response = $this->actingAs($this->admin)->postJson('/api/web/loket/session/open', [
-            'terminal' => 'GATE01',
+            'terminal' => 'pos-taman-kyai-langgeng-1-0051',
             'opening_cash' => 100000,
         ]);
 
@@ -115,7 +115,7 @@ class LoketWebApiTest extends TestCase
 
     public function test_buka_shift_kedua_kali_idempoten(): void
     {
-        $payload = ['terminal' => 'GATE01', 'opening_cash' => 0];
+        $payload = ['terminal' => 'pos-taman-kyai-langgeng-1-0051', 'opening_cash' => 0];
 
         $first = $this->actingAs($this->admin)->postJson('/api/web/loket/session/open', $payload);
         $second = $this->actingAs($this->admin)->postJson('/api/web/loket/session/open', $payload);
@@ -137,11 +137,11 @@ class LoketWebApiTest extends TestCase
         $product = $this->makeProduct(['price' => 50000, 'duration_minutes' => 120]);
 
         $this->actingAs($this->admin)->postJson('/api/web/loket/session/open', [
-            'terminal' => 'GATE01', 'opening_cash' => 0,
+            'terminal' => 'pos-taman-kyai-langgeng-1-0051', 'opening_cash' => 0,
         ])->assertOk();
 
         $response = $this->asAdmin([
-            'terminal' => 'GATE01',
+            'terminal' => 'pos-taman-kyai-langgeng-1-0051',
             'payment_method' => 'cash',
             'items' => [['product_id' => $product->id, 'quantity' => 2]],
             'idempotency_key' => 'idem-loket-001',
@@ -163,7 +163,7 @@ class LoketWebApiTest extends TestCase
         $product = $this->makeProduct();
 
         $response = $this->asAdmin([
-            'terminal' => 'GATE01',
+            'terminal' => 'pos-taman-kyai-langgeng-1-0051',
             'payment_method' => 'cash',
             'items' => [['product_id' => $product->id, 'quantity' => 1]],
         ]);
@@ -176,11 +176,11 @@ class LoketWebApiTest extends TestCase
         $product = $this->makeProduct(['price' => 50000]);
 
         $this->actingAs($this->admin)->postJson('/api/web/loket/session/open', [
-            'terminal' => 'GATE01', 'opening_cash' => 0,
+            'terminal' => 'pos-taman-kyai-langgeng-1-0051', 'opening_cash' => 0,
         ])->assertOk();
 
         $payload = [
-            'terminal' => 'GATE01',
+            'terminal' => 'pos-taman-kyai-langgeng-1-0051',
             'payment_method' => 'cash',
             'items' => [['product_id' => $product->id, 'quantity' => 1]],
             'idempotency_key' => 'idem-loket-002',
@@ -206,11 +206,11 @@ class LoketWebApiTest extends TestCase
         $foreign = $this->makeProduct(['merchant_id' => $other->id, 'code' => 'WHA-FOREIGN']);
 
         $this->actingAs($this->admin)->postJson('/api/web/loket/session/open', [
-            'terminal' => 'GATE01', 'opening_cash' => 0,
+            'terminal' => 'pos-taman-kyai-langgeng-1-0051', 'opening_cash' => 0,
         ])->assertOk();
 
         $response = $this->asAdmin([
-            'terminal' => 'GATE01',
+            'terminal' => 'pos-taman-kyai-langgeng-1-0051',
             'payment_method' => 'cash',
             'items' => [['product_id' => $foreign->id, 'quantity' => 1]],
         ]);
@@ -228,11 +228,11 @@ class LoketWebApiTest extends TestCase
     public function test_tutup_shift_menutup_session(): void
     {
         $this->actingAs($this->admin)->postJson('/api/web/loket/session/open', [
-            'terminal' => 'GATE01', 'opening_cash' => 0,
+            'terminal' => 'pos-taman-kyai-langgeng-1-0051', 'opening_cash' => 0,
         ])->assertOk();
 
         $response = $this->actingAs($this->admin)->postJson('/api/web/loket/session/close', [
-            'terminal' => 'GATE01',
+            'terminal' => 'pos-taman-kyai-langgeng-1-0051',
             'closing_cash' => 50000,
         ]);
 

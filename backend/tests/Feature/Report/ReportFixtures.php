@@ -33,13 +33,13 @@ trait ReportFixtures
 
     protected function seedReportFixtures(): void
     {
-        $this->merchant = Merchant::where('code', 'ECOPARK')->firstOrFail();
+        $this->merchant = Merchant::where('code', 'taman-kyai-langgeng')->firstOrFail();
 
         // ⭐ Fixture butuh produk dari katalog F4.1 (WHA-DRAGON-ROLLER /
         //   WHA-HUTAN-JATI). ReferenceDataSeeder hanya membuat WHA-001.
         $this->seed(ProductCatalogSeeder::class);
 
-        $this->outletA = Outlet::where('code', 'TKL-ECOPARK')->firstOrFail();
+        $this->outletA = Outlet::where('code', 'taman-kyai-langgeng-1-0051')->firstOrFail();
         $this->outletB = Outlet::create([
             'merchant_id' => $this->merchant->id,
             'code'       => 'OUTLET-2',
@@ -47,7 +47,7 @@ trait ReportFixtures
             'active'     => true,
         ]);
 
-        $this->terminalA = Terminal::where('terminal_code', 'GATE01')->firstOrFail();
+        $this->terminalA = Terminal::where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')->firstOrFail();
 
         $gateType = TerminalType::where('code', '2')->firstOrFail();
         $this->terminalB = Terminal::create([

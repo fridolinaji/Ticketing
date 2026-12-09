@@ -109,7 +109,7 @@ class GatePageTest extends TestCase
             'name' => 'Tenant Lain',
         ]);
 
-        $terminalTypeId = Terminal::where('terminal_code', 'GATE01')->value('terminal_type_id');
+        $terminalTypeId = Terminal::where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')->value('terminal_type_id');
 
         Terminal::create([
             'merchant_id'     => $tenantLain->id,
@@ -123,7 +123,7 @@ class GatePageTest extends TestCase
 
         $response->assertOk();
         $response->assertDontSee('GATE-X', false);
-        $response->assertSee('GATE01', false);
+        $response->assertSee('pos-taman-kyai-langgeng-1-0051', false);
     }
 
     public function test_manifest_pwa_valid(): void

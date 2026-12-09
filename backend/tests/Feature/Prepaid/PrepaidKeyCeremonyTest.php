@@ -75,7 +75,7 @@ class PrepaidKeyCeremonyTest extends TestCase
         $body = json_encode($response->json());
 
         // Shared key device (24 byte) tidak boleh muncul di plaintext di respons.
-        $credential = DB::table('device_credentials')->where('terminal_code', 'GATE01')->first();
+        $credential = DB::table('device_credentials')->where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')->first();
         $this->assertNotNull($credential);
         $this->assertNotNull($credential->device_key_ciphertext);
         $this->assertStringNotContainsString((string) $credential->device_key_ciphertext, $body);

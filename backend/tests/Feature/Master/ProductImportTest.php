@@ -40,7 +40,7 @@ class ProductImportTest extends TestCase
         parent::setUp();
 
         $this->seed(ReferenceDataSeeder::class);
-        $this->merchant = Merchant::where('code', 'ECOPARK')->firstOrFail();
+        $this->merchant = Merchant::where('code', 'taman-kyai-langgeng')->firstOrFail();
         $this->service = new ProductImportService;
     }
 

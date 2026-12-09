@@ -191,7 +191,7 @@ class ExportAndRemainingReportTest extends TestCase
         $this->assertSame(25000, $data[0]['amount']);
         $this->assertSame(-25000, $data[0]['diff']);
         $this->assertSame('VOID-1', $data[0]['reff_no']);
-        $this->assertSame('GATE01', $data[0]['terminal_code']);
+        $this->assertSame('pos-taman-kyai-langgeng-1-0051', $data[0]['terminal_code']);
     }
 
     // ── export CSV ──────────────────────────────────────────

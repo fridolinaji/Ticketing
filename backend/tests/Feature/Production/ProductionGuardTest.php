@@ -32,7 +32,7 @@ class ProductionGuardTest extends TestCase
                 'default' => 'stack',
             ],
             // ⭐ P0-6 — device token WAJIB di produksi: tanpa ini API device
-            //   hanya dijaga kode terminal yang bisa ditebak (mis. GATE01).
+            //   hanya dijaga kode terminal yang bisa ditebak (mis. pos-taman-kyai-langgeng-1-0051).
             'gate' => [
                 'require_device_token' => true,
             ],

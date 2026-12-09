@@ -298,7 +298,7 @@ class CashierReportTest extends TestCase
         $this->assertCount(1, $data);
         $row = $data[0];
 
-        $this->assertSame('TKL-ECOPARK', $row['outlet_code']);
+        $this->assertSame('taman-kyai-langgeng-1-0051', $row['outlet_code']);
         $this->assertSame(50000, $row['topup_total']);
         $this->assertSame(12000, $row['deduct_total']);
         // ⭐ saldo mengambang = uang masuk − saldo terpakai

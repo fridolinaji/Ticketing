@@ -186,7 +186,7 @@ class CardReportTest extends TestCase
         $byId = collect($data)->keyBy('session_id');
 
         $this->assertSame('CARD-001', $byId['SES-001']['card_uid']);
-        $this->assertSame('GATE01', $byId['SES-001']['terminal_code']);
+        $this->assertSame('pos-taman-kyai-langgeng-1-0051', $byId['SES-001']['terminal_code']);
         $this->assertSame(50000, $byId['SES-001']['initial_balance']);
         $this->assertSame(35000, $byId['SES-001']['last_balance']);
         $this->assertSame(-15000, $byId['SES-001']['diff']);
@@ -252,7 +252,7 @@ class CardReportTest extends TestCase
         $this->assertSame(50000, $row['diff']);
         $this->assertSame('TRX-A', $row['reff_no']);
         $this->assertSame(3, $row['kode_gate']);
-        $this->assertSame('GATE01', $row['terminal_code']);
+        $this->assertSame('pos-taman-kyai-langgeng-1-0051', $row['terminal_code']);
         $this->assertSame('2026-11-17 10:00:00', $row['created_at']);
     }
 

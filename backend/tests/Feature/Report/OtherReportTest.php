@@ -151,7 +151,7 @@ class OtherReportTest extends TestCase
         $this->assertCount(3, $data);
 
         $in = collect($data)->firstWhere('direction', 'in');
-        $this->assertSame('TKL-ECOPARK', $in['outlet_code']);
+        $this->assertSame('taman-kyai-langgeng-1-0051', $in['outlet_code']);
         $this->assertSame(500000, $in['total_amount']);
         $this->assertSame(1, $in['transaction_count']);
 
@@ -252,7 +252,7 @@ class OtherReportTest extends TestCase
         $this->assertCount(2, $data);
 
         $outletLevel = collect($data)->firstWhere('product_code', null);
-        $this->assertSame('TKL-ECOPARK', $outletLevel['outlet_code']);
+        $this->assertSame('taman-kyai-langgeng-1-0051', $outletLevel['outlet_code']);
         $this->assertSame(10.0, $outletLevel['percentage']);
         $this->assertSame(10000, $outletLevel['amount_earned']);
 
@@ -295,8 +295,8 @@ class OtherReportTest extends TestCase
 
         $this->assertCount(2, $data);
 
-        $gate1 = collect($data)->firstWhere('terminal_code', 'GATE01');
-        $this->assertSame('TKL-ECOPARK', $gate1['outlet_code']);
+        $gate1 = collect($data)->firstWhere('terminal_code', 'pos-taman-kyai-langgeng-1-0051');
+        $this->assertSame('taman-kyai-langgeng-1-0051', $gate1['outlet_code']);
         $this->assertSame(1, $gate1['card_count']);
         $this->assertSame(2, $gate1['transaction_count']);
         $this->assertSame(30000, $gate1['topup_total']);
