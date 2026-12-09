@@ -100,7 +100,7 @@ object VendorPostPersoProbe {
         Log.i(TAG, "probe: payload venue terbaca, panjang hex=${venuePayload.length}")
 
         // ── 2) Engine (SATU stack native per proses) ───────────────────
-        val engine = MddNativeEngine(app)
+        val engine = MddNativeEngine.shared(app)
         if (!engine.activateLibrary()) {
             Log.e(TAG, "probe: engine native gagal aktif")
             return
@@ -115,8 +115,25 @@ object VendorPostPersoProbe {
         }
         Log.i(TAG, "probe: kartu terdeteksi tipe=${snapshot.cardType}")
 
-        // ── 4) Sesi vendor ─────────────────────────────────────────────
-        val session = engine.openVendorSession(venuePayload)
+        // ── 4) Payload + sesi vendor ───────────────────────────────────
+        val seed = runCatching { android.os.Build.SERIAL.orEmpty() }.getOrDefault("")
+        // ⭐ Overrides untuk eksperimen (intent extra):
+        //   "mk"   = hex 32 → ganti MDD_MK di payload (mis. FF×6 = factory key)
+        //   "mode" = "delta" (default, kontrak vendor) | "abs" (epoch absolut)
+        //   "delta"= detik masa berlaku (default 31536000 = 365 hari)
+        val masterKeyHex = intent?.getStringExtra("mk")?.trim()?.takeIf { it.isNotEmpty() }
+        val mode = intent?.getStringExtra("mode")?.trim()?.lowercase() ?: "delta"
+        val delta = intent?.getLongExtra("delta", DEFAULT_DELTA_SEC) ?: DEFAULT_DELTA_SEC
+        if (masterKeyHex != null) {
+            Log.i(TAG, "probe: master key override aktif (len=${masterKeyHex.length})")
+        }
+        Log.i(TAG, "probe: mode=$mode delta=$delta")
+        val resolvedPayload = VendorPayloadResolver.resolve(app.filesDir, seed, engine, masterKeyHex)
+        if (resolvedPayload == null) {
+            Log.e(TAG, "probe: payload venue tidak tersedia")
+            return
+        }
+        val session = engine.openVendorSession(resolvedPayload)
         Log.i(TAG, "probe: sesi ok=${session.ok} error=${session.error}")
         if (!session.ok) {
             Log.w(TAG, "probe: sesi vendor gagal — persona tidak dilanjutkan")
@@ -129,27 +146,36 @@ object VendorPostPersoProbe {
             Log.e(TAG, "probe: gagal baca info kartu")
             return
         }
-        Log.i(TAG, "probe: SEBELUM persona: expiry=${before.expiryText} tipe=${before.cardType} saldo=${before.balance}")
+        Log.i(TAG, "probe: SEBELUM persona: expiry=${before.expiryText} tipe=${before.cardType} saldo=${before.balance} name=${before.name}")
         Log.i(TAG, "probe: SEBELUM persona: regDb=${before.regDb}")
 
         // ── 6) Hitung nilai persona ────────────────────────────────────
         val cSessionId = (System.currentTimeMillis() / 1000L).toInt()
-        val delta = intent?.getLongExtra("delta", DEFAULT_DELTA_SEC) ?: DEFAULT_DELTA_SEC
         val absoluteOverride = intent?.getLongExtra("expiry", 0L) ?: 0L
-        val hostCardExpirity = if (absoluteOverride > 0L) {
-            absoluteOverride.toInt()
-        } else {
-            (cSessionId.toLong() + delta).toInt()
+        // Kontrak vendor (`MifareTicketing.postPersoCard`):
+        //   mddTicketingSetPerso(name, regDb, cSessionId, cardExpDelta, ...)
+        //   log vendor: "cardExp(" + (cSessionId + cardExpDelta) + ')'
+        // ⇒ param ke-4 adalah DELTA relatif, bukan epoch absolut.
+        val cardExpDelta = when {
+            absoluteOverride > 0L -> absoluteOverride.toInt()
+            mode == "abs" -> (cSessionId.toLong() + delta).toInt()
+            else -> delta.toInt()
         }
-        Log.i(TAG, "probe: cSessionId=$cSessionId delta=$delta hostCardExpirity=$hostCardExpirity (${iso(hostCardExpirity.toLong() and 0xFFFFFFFFL)})")
+        val expectedCardExp = (cSessionId.toLong() + cardExpDelta.toLong() and 0xFFFFFFFFL)
+        Log.i(TAG, "probe: cSessionId=$cSessionId cardExpDelta=$cardExpDelta → cardExp=$expectedCardExp (${iso(expectedCardExp)})")
 
-        // regDB: pakai yang terbaca dari kartu; kalau kosong, susun dari
-        // epoch issued (10 digit) + 6 nol (format vendor).
-        var regDb = before.regDb
-        if (regDb.isBlank()) {
-            regDb = cSessionId.toString() + "000000"
-            Log.w(TAG, "probe: regDb kartu kosong — disusun dari cSessionId: $regDb")
-        }
+        // ── regDB (issued) ─────────────────────────────────────────────
+        // ⭐ PENTING: kartu yang expired harus di-"issued" ulang.
+        // Bukti vendor: cardExpirity = regDb(issued) + 31.536.000 dtk (365 hari).
+        // Kalau regDB lama dipertahankan, expiry hasil re-persona tetap =
+        // issued_lama + 365 hari → masih expired. Jadi issued baru = cSessionId.
+        //
+        // Dua kemungkinan formula native:
+        //   H1: expiry = param hostCardExpirity (absolut)   → now + 365 hari ✅
+        //   H2: expiry = regDb(issued) + 365 hari            → now + 365 hari ✅
+        // Dengan regDb baru + hostCardExpirity konsisten, KEDUA-duanya sama.
+        val regDb = cSessionId.toString() + "000000"
+        Log.i(TAG, "probe: regDb kartu lama=${before.regDb} → issued baru=$regDb")
         val regDbBytes = runCatching {
             utilsLib.HexStringToByteArray(regDb)
         }.getOrNull()
@@ -171,7 +197,7 @@ object VendorPostPersoProbe {
                     cardName,
                     regDbBytes,
                     cSessionId,
-                    hostCardExpirity,
+                    cardExpDelta,
                     version,
                     deposit,
                     minBalance,
@@ -209,7 +235,7 @@ object VendorPostPersoProbe {
         Log.i(TAG, "probe: SESUDAH persona: expiry=${after.expiryText} tipe=${after.cardType} saldo=${after.balance}")
         Log.i(TAG, "probe: SESUDAH persona: regDb=${after.regDb}")
 
-        val expected = hostCardExpirity.toLong() and 0xFFFFFFFFL
+        val expected = expectedCardExp
         val actual = after.expiryEpoch
         Log.i(
             TAG,

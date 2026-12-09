@@ -92,14 +92,36 @@ object VendorCardSession {
     /**
      * Hasil percobaan membuka sesi kartu vendor.
      *
-     * @property ok true kalau sesi terbuka (kunci kartu terbaca).
+     * @property ok true kalau sesi native **siap dipakai untuk tulis**
+     *   (activateDebug OK + triple terpasang + findCard OK + activate OK).
+     *   ⭐ TIDAK bergantung pada hasil validasi kunci - lihat [keyValidated].
      * @property cardKey Kunci kerja (working key) 16 byte — **tidak pernah** dicetak.
      * @property error Alasan kegagalan (aman untuk log).
+     * @property keyValidated hasil `mddTicketingValidateKeyJNI`:
+     *   true kalau kunci kartu cocok dengan `MDD_WK` venue.
+     *
+     * ⭐⭐⭐ KENAPA [ok] TIDAK Bergantung pada [keyValidated]
+     * --------------------------------------------------
+     * Bukti lapangan (9 Des 2026, kartu venue `CB77F59F`):
+     * ```
+     * VendorCardSession: mddTicketingActivate -> true err=0x9000
+     * VendorCardSession: mddTicketingValidateKeyJNI -> false
+     * VendorTopUp: TOPUP ... -> ok=true status=0x0000
+     * ```
+     * Native **berhasil menulis** kartu walau validasi kunci menolak.
+     * Kontrak vendor `MifareTicketingV2.topupBalanceCardTask` memang
+     * **tidak pernah** memanggil `mddTicketingValidateKeyJNI` - validasi
+     * kunci hanya dipakai di `activateKey` (jalur **aktivasi** kartu).
+     *
+     * Fail-closed tetap terjaga: kalau kartu bukan kartu venue, Key B
+     * turunan tidak cocok ⇒ autentikasi tulis ditolak `0x5001` ⇒ write
+     * gagal ⇒ **tidak ada credit server**.
      */
     data class Result(
         val ok: Boolean,
         val cardKey: ByteArray? = null,
         val error: String? = null,
+        val keyValidated: Boolean = false,
     )
 
     /**
@@ -244,15 +266,37 @@ object VendorCardSession {
             //
             // Tanpa ini, kunci kartu ikut hilang saat validasi ditolak dan
             // tidak ada bahan untuk forge payload.
+            //
+            // ⭐⭐⭐ TAPI SESI DIANGGAP **SIAP TULIS** (ok=true).
+            //
+            // Bukti lapangan (9 Des 2026, kartu venue `CB77F59F`):
+            // ```
+            // mddTicketingValidateKeyJNI -> false
+            // VendorTopUp: TOPUP ... -> ok=true status=0x0000
+            // ```
+            // Native berhasil menulis kartu walau validasi kunci menolak.
+            // Kontrak vendor `topupBalanceCardTask` tidak pernah memanggil
+            // `mddTicketingValidateKeyJNI` — validasi kunci hanya dipakai
+            // di `activateKey` (jalur aktivasi kartu).
+            //
+            // Fail-closed tetap terjaga: kartu non-venue ⇒ Key B turunan
+            // tidak cocok ⇒ auth tulis ditolak `0x5001` ⇒ write gagal ⇒
+            // tidak ada credit server.
+            Log.w(
+                TAG,
+                "validasi kunci ditolak - sesi tetap SIAP TULIS " +
+                    "(jalur top-up vendor tidak memakai validateKey)",
+            )
             return Result(
-                ok = false,
+                ok = true,
                 cardKey = key,
-                error = "validasi kunci kartu ditolak",
+                error = null,
+                keyValidated = false,
             )
         }
 
         Log.i(TAG, "kunci kartu siap: panjang=${key.size} fingerprint=${fingerprint(key)}")
-        return Result(ok = true, cardKey = key)
+        return Result(ok = true, cardKey = key, keyValidated = true)
     }
 
     /**

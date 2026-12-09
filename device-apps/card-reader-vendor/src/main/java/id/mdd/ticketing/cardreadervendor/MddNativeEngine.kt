@@ -1119,6 +1119,40 @@ class MddNativeEngine(
         return outcome
     }
 
+    /**
+     * ⭐⭐⭐ Reset saldo kartu ke 0 (cash-out) via JNI vendor.
+     *
+     * Kontrak vendor `MifareTicketingV2.refundCardTask`:
+     * ```java
+     * findCard(...); getCardType(...);
+     * if (cardType != 3 && cardType != 4) → ERROR_WRONG_CARD_TYPE
+     * mddLib.mddTicketingCardResetBalance(iArr)   // ← cash-out
+     * ```
+     *
+     * Dipakai untuk **membersihkan saldo uji** yang tertinggal dari probe —
+     * supaya data kartu asli tidak menyisakan nilai yang tidak tercatat
+     * di ledger server.
+     *
+     * ⚠️ `cashOutOnly = true` ⇒ **hanya saldo** yang di-nol-kan; persona,
+     * expiry, dan regDb kartu **tidak** disentuh. (Kalau `cashOutOnly=false`
+     * vendor juga memanggil `mddTicketingGetClear` ⇒ clear ticket — itu
+     * TIDAK kita lakukan di sini.)
+     *
+     * @return true kalau JNI melaporkan sukses.
+     */
+    fun resetCardBalance(): Boolean = withMddLib { m ->
+        val out = IntArray(1)
+        val ok = runCatching { m.mddTicketingCardResetBalance(out) }
+            .onFailure { Log.e(TAG, "mddTicketingCardResetBalance exception: ${it.message}") }
+            .getOrDefault(false)
+        if (!ok) {
+            Log.w(TAG, "mddTicketingCardResetBalance gagal, err=0x${Integer.toHexString(out[0])}")
+        } else {
+            knownBalance = 0
+        }
+        ok
+    } ?: false
+
     /** Potong saldo + hasil kaya (saldo baru, report, kode error). */
     fun deductWithOutcome(sessionId: Int, amount: Int): TopUpOutcome {
         val port = nativeTopUpPort()
@@ -1226,6 +1260,35 @@ class MddNativeEngine(
 
     companion object {
         private const val TAG = "MddNativeEngine"
+
+        /**
+         * ⭐⭐⭐ Engine native **shared per proses**.
+         *
+         * ⚠️ MENGAPA INI WAJIB
+         * ------------------
+         * `activateLibrary()` membuat instance `mddMoneyLib` + handle reader
+         * native. Dua engine di proses yang sama = **dua stack native** yang
+         * berebut reader & state kartu → error aneh seperti
+         * `20481 ERROR_MIFARE_AUTH`, atau ART **membatalkan proses**
+         * (JNI abort) saat `libdc_mobile_mate.so` dimuat dua kali.
+         *
+         * Semua pemakai (UI LOKET, bridge, probe diagnostik) **wajib** memakai
+         * [shared] — bukan `MddNativeEngine(...)` langsung.
+         */
+        @Volatile
+        private var sharedInstance: MddNativeEngine? = null
+
+        /**
+         * @return engine native tunggal untuk proses ini.
+         */
+        fun shared(context: Context): MddNativeEngine {
+            sharedInstance?.let { return it }
+            return synchronized(this) {
+                sharedInstance ?: MddNativeEngine(context.applicationContext).also {
+                    sharedInstance = it
+                }
+            }
+        }
 
         /** ⭐ Status sukses balasan primitive DECARD (`"0000"`). */
         private const val STATUS_OK = "0000"

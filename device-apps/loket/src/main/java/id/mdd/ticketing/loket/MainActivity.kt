@@ -205,7 +205,8 @@ private class LoketViewModelFactory(
         // yang berebut perangkat yang sama.
         val engine = runCatching {
             val ctx = requireNotNull(context) { "context aplikasi tidak tersedia" }
-            MddNativeEngine(ctx.applicationContext)
+            // ⭐ Engine native SHARED per proses (satu stack native, satu handle reader).
+            MddNativeEngine.shared(ctx)
         }.onFailure {
             Log.e("LoketFactory", "Gagal membuat engine native: ${it.message}")
         }.getOrNull()

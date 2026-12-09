@@ -178,6 +178,56 @@ object VendorPayloadForge {
     }
 
     /**
+     * ⭐ Ganti nilai field apa pun di payload (mis. `MDD_MK`) dengan hex baru.
+     *
+     * Dipakai untuk bereksperimen dengan master key kartu uji: kartu venue uji
+     * kita memakai **factory key `FF×6`** di semua sektor, sedangkan payload
+     * venue asli memakai MDD_MK milik kartu produksi venue.
+     *
+     * @param plain plaintext payload.
+     * @param field nama field, mis. `MDD_MK`.
+     * @param hex nilai baru (32 hex = 16 byte).
+     */
+    fun withField(plain: String, field: String, hex: String): String {
+        require(hex.length == 32) { "nilai $field harus 32 hex, bukan ${hex.length}" }
+        val lines = plain.split('\n').toMutableList()
+        var replaced = false
+        for (i in lines.indices) {
+            val idx = lines[i].indexOf('=')
+            if (idx <= 0) continue
+            if (lines[i].substring(0, idx).trim() != field) continue
+            lines[i] = lines[i].substring(0, idx + 1) + " " + hex.uppercase()
+            replaced = true
+        }
+        require(replaced) { "field $field tidak ada di payload" }
+        return lines.joinToString("\n")
+    }
+
+    /**
+     * ⭐ Ganti nilai field teks di payload (mis. `MDD` = `OK`).
+     *
+     * Dipakai untuk menyalakan flag modul di payload venue
+     * (mis. `MDD = NOK` → `MDD = OK`).
+     *
+     * @param plain plaintext payload.
+     * @param field nama field.
+     * @param value nilai baru (bukan hex).
+     */
+    fun withTextField(plain: String, field: String, value: String): String {
+        val lines = plain.split('\n').toMutableList()
+        var replaced = false
+        for (i in lines.indices) {
+            val idx = lines[i].indexOf('=')
+            if (idx <= 0) continue
+            if (lines[i].substring(0, idx).trim() != field) continue
+            lines[i] = lines[i].substring(0, idx + 1) + " " + value
+            replaced = true
+        }
+        require(replaced) { "field $field tidak ada di payload" }
+        return lines.joinToString("\n")
+    }
+
+    /**
      * ⭐ Sidik jari non-reversible 6 hex (SHA-256 atas 3 byte pertama).
      *
      * Dipakai untuk membandingkan nilai tanpa pernah、印刷 nilainya.

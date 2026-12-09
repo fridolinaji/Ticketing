@@ -120,7 +120,11 @@ class VenuePayloadProviderTest {
     // ── Test forge on-demand (tanpa native) ─────────────────────────
 
     @Test
-    fun `payload venue di-forge kalau MDD_WK tidak cocok dengan kartu`() {
+    fun `payload venue tidak di-forge walau MDD_WK tidak cocok dengan kartu`() {
+        // ⭐ Kontrak berubah (Tahap 8): jalur TULIS native memakai payload venue
+        //   APA ADINYA. Forge=on-demand merusak Key B turunan sehingga auth
+        //   tulis ditolak 0x5001. Bukti: kartu CB77F59F, top-up sukses
+        //   `status=0x0000` hanya dengan payload venue tanpa forge.
         val dir = tmpDir()
         val venuePayload = syntheticPayload(wkVenue)
         writePayload(dir, VenuePayloadProvider.FILE_VENUE, venuePayload)
@@ -129,23 +133,23 @@ class VenuePayloadProviderTest {
         val result = VenuePayloadProvider.resolve(dir, seed, engine)
 
         assertNotNull(result)
-        assertTrue(result!!.forged)
-        assertEquals(VenuePayloadProvider.SOURCE_FORGED_ON_DEMAND, result.source)
-        assertEquals(1, VenuePayloadProvider.forgeInvocationCount)
+        assertTrue("payload venue tidak boleh di-forge", !result!!.forged)
+        assertEquals(VenuePayloadProvider.FILE_VENUE, result.source)
+        assertEquals("forge tidak boleh dipanggil", 0, VenuePayloadProvider.forgeInvocationCount)
 
-        // Sesi native: deteksi kartu -> buka sesi -> lepas kartu.
-        assertEquals(1, engine.detectCalls)
-        assertEquals(1, engine.sessionCalls)
-        assertEquals(1, engine.releaseCalls)
+        // Sesi native TIDAK dibuka untuk memancing kunci kartu.
+        assertEquals(0, engine.detectCalls)
+        assertEquals(0, engine.sessionCalls)
+        assertEquals(0, engine.releaseCalls)
 
-        // Payload hasil forge memakai kunci kartu (dicek dari plaintextnya).
+        // Isi payload tetap venue: MDD_WK bukan kunci kartu.
         val key24 = VendorPayloadForge.buildKey(seed)
         val plain = VendorPayloadForge.decrypt(result.hex, key24)
-        assertEquals(cardKeyHex, VenuePayloadProvider.workingKeyOf(plain))
+        assertEquals(wkVenue, VenuePayloadProvider.workingKeyOf(plain))
     }
 
     @Test
-    fun `payload venue dipakai apa adanya kalau MDD_WK sudah cocok dengan kartu`() {
+    fun `payload venue dipakai apa adanya tanpa membuka sesi native`() {
         val dir = tmpDir()
         writePayload(dir, VenuePayloadProvider.FILE_VENUE, syntheticPayload(wkVenue))
 
@@ -157,9 +161,9 @@ class VenuePayloadProviderTest {
         assertEquals(VenuePayloadProvider.FILE_VENUE, result.source)
         assertEquals(0, VenuePayloadProvider.forgeInvocationCount)
 
-        // Sesi native tetap dipakai untuk membaca kunci kartu.
-        assertEquals(1, engine.sessionCalls)
-        assertEquals(1, engine.releaseCalls)
+        // Sesi native cukup dibuka di jalur tulis, bukan saat resolve.
+        assertEquals(0, engine.sessionCalls)
+        assertEquals(0, engine.releaseCalls)
     }
 
     @Test

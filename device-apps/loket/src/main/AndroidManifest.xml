@@ -178,6 +178,119 @@
              Default: hostCardExpirity = cSessionId + 31536000 (365 hari).
              Override lewat extra intent: "delta" (detik) atau "expiry" (epoch).
              `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.POST_PERSONO_PROBE` -->
+        <!-- Probe DUMP KARTU (read-only, 9 Des 2026).
+             Dump 64 blok + kunci sektor untuk memetakan di mana
+             cardExpirity disimpan dan kunci apa yang dipakai kartu.
+             "adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.CARD_DUMP_PROBE" -->
+        <!-- Probe KUNCI SEKTOR TURUNAN (read-only, 9 Des 2026).
+             Uji hipotesis akar 0x5001: native vendor memakai kunci sektor
+             turunan dari MDD_MK+MDD_MC+MDD_WK + UID kartu.
+             "adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.DERIVED_KEY_PROBE" -->
+        <!-- Probe DUMP KARTU LENGKAP (read-only, 9 Des 2026).
+             Dump 64 blok via jalur DECARD murni + cari blok cardExpirity.
+             "adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.CARD_FULL_DUMP" -->
+        <!-- Probe SET-EXPIRY VIA NATIVE (WRITE, 9 Des 2026).
+             Memakai mddTicketingGateSetExpirity (satu-satunya setter expiry
+             yang diekspos JNI) + read-back expiry & saldo.
+             "adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.SET_EXPIRY_PROBE" -->
+        <!-- Probe PATCH BLOK PERSONA (WRITE, 9 Des 2026).
+             Setel ulang field expiry di blok 8 (card) & 9 (ticket) +
+             hitung ulang CRC little-endian, lalu tulis & verifikasi.
+             "adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.PERSONA_BLOCK_PATCH" -->
+        <!-- Probe TOP-UP NATIVE dengan cSessionId kendali (9 Des 2026).
+             Membuktikan jalur tulis native (auth sektor + tulis value block).
+             "adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.NATIVE_TOPUP_PROBE" -->
+        <!-- Probe CLEANUP SALDO UJI (9 Des 2026, Tahap 8).
+             Reset saldo kartu ke 0 via JNI vendor (mddTicketingCardResetBalance),
+             lalu baca ulang untuk verifikasi. Persona/expiry tidak disentuh.
+             "adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.RESET_BALANCE_PROBE" -->
+        <!-- Probe DIAGNOSTIK STATE PERSONA (read-only, 9 Des 2026).
+             "adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.PERSONA_DIAG_PROBE" -->
+        <!-- Probe AKTIVASI & VALUE-OP (9 Des 2026).
+             Intent extra "mode": valueops (default) atau native.
+             "adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.ACTIVATION_PROBE" -->
+        <!-- Probe URUTAN TULIS MIFARE (9 Des 2026).
+             "adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.WRITE_ORDER_PROBE" -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.VendorWriteOrderProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.WRITE_ORDER_PROBE" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.VendorActivationProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.ACTIVATION_PROBE" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.VendorPersonaDiagProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.PERSONA_DIAG_PROBE" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.VendorNativeTopUpProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.NATIVE_TOPUP_PROBE" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.VendorResetBalanceProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.RESET_BALANCE_PROBE" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.VendorPersonaBlockProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.PERSONA_BLOCK_PATCH" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.VendorExpiryProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.SET_EXPIRY_PROBE" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.VendorCardFullDumpProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.CARD_FULL_DUMP" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.VendorDerivedKeyProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.DERIVED_KEY_PROBE" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.VendorCardDumpProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.CARD_DUMP_PROBE" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name="id.mdd.ticketing.cardreadervendor.VendorPostPersoProbe$ProbeReceiver"
             android:exported="true">

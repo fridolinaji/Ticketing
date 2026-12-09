@@ -104,7 +104,7 @@ object VendorSelfProvisionProbe {
         )
 
         // ── 2) Engine app (SATU stack native) ─────────────────────────
-        val engine = MddNativeEngine(app)
+        val engine = MddNativeEngine.shared(app)
         if (!engine.activateLibrary()) {
             Log.e(TAG, "probe: engine native gagal aktif")
             return

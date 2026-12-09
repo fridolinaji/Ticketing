@@ -30,3 +30,8 @@ device-apps/release/*.jks
 # Jangan pernah masuk git: proprietary vendor + terlalu berat.
 # Sumber: `adb pull /data/app/com.mdd.dolan_tablet-1/base.apk`
 /hw-probe/
+
+# ⭐ Sesi C Tahap 8 — salinan backend yang menunjuk DB **produksi klien**.
+# `backend-demo/.env` berisi kredensial DB host + `APP_ENV=production`.
+# JANGAN pernah masuk git (bocor kredensial + campur data klien).
+/backend-demo/

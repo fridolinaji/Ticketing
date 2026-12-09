@@ -227,6 +227,14 @@ public class dcard_d8_nDriver extends OrganicDriver {
             public boolean m1Auth(byte b, byte b2, byte[] bArr, byte[] bArr2, int[] iArr) throws RemoteException {
                 int i = b2 == 65 ? 0 : 4;
                 int i2 = b >> 2;
+                // ⭐ INSTRUMEN DIAGNOSTIK (9 Des 2026, Sesi C Tahap 7).
+                // Native memanggil balik ke Java lewat `mifareAuthJNI` -> method
+                // ini. Kita catat SEKTOR + sidik jari kunci (SHA-256 6 hex),
+                // **tidak pernah** nilai kunci mentah.
+                android.util.Log.i("dcard_d8_nDriver",
+                        "TRACE m1Auth keyTypeByte=" + b2 + " block=" + b + " sector=" + i2
+                                + " keyLen=" + (bArr == null ? -1 : bArr.length)
+                                + " keyFp=" + keyFingerprint(bArr));
                 // ⭐⭐⭐ DEFENSIF (4 Des 2026, Sesi C Tahap 2B).
                 //
                 // Bukti: saat native memanggil m1Auth tanpa kartu / tanpa
@@ -258,6 +266,7 @@ public class dcard_d8_nDriver extends OrganicDriver {
 
             @Override
             public boolean m1ReadBlock(byte b, byte[] bArr, int[] iArr) throws RemoteException {
+                android.util.Log.i("dcard_d8_nDriver", "TRACE m1ReadBlock block=" + b);
                 String strDc_read_hex = BasicOper.dc_read_hex(b);
                 if (!strDc_read_hex.startsWith("0000")) {
                     return false;
@@ -268,6 +277,7 @@ public class dcard_d8_nDriver extends OrganicDriver {
 
             @Override
             public boolean m1WriteBlock(byte b, byte[] bArr, int[] iArr) throws RemoteException {
+                android.util.Log.i("dcard_d8_nDriver", "TRACE m1WriteBlock block=" + b);
                 // ⭐ DEFENSIF — lihat catatan pada m1Auth (bukan 16 byte ⇒ tolak).
                 if (bArr == null || bArr.length != 16) {
                     android.util.Log.w("dcard_d8_nDriver", "m1WriteBlock ditolak: data bukan 16 byte");
@@ -278,6 +288,8 @@ public class dcard_d8_nDriver extends OrganicDriver {
 
             @Override
             public boolean m1ValueOps(int i, byte b, int i2, int[] iArr) throws RemoteException {
+                android.util.Log.i("dcard_d8_nDriver",
+                        "TRACE m1ValueOps op=" + (i == 0 ? "increment" : "decrement") + " block=" + b + " amount=" + i2);
                 String strDc_decrement;
                 if (i == 0) {
                     strDc_decrement = BasicOper.dc_increment(b, i2);
@@ -303,5 +315,26 @@ public class dcard_d8_nDriver extends OrganicDriver {
             }
         });
         this.HAL.initializeDriver(context);
+    }
+
+    /**
+     * ⭐ Sidik jari non-reversible kunci 6 byte (SHA-256, 6 hex pertama).
+     *
+     * Dipakai untuk diagnosa trace native **tanpa** pernah mencetak kunci.
+     */
+    private static String keyFingerprint(byte[] key) {
+        if (key == null) {
+            return "null";
+        }
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(key);
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 3; i++) {
+                sb.append(String.format("%02X", digest[i]));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "err";
+        }
     }
 }

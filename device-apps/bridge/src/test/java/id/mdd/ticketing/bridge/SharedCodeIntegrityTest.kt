@@ -132,8 +132,22 @@ class SharedCodeIntegrityTest {
             //   butuh hierarki kunci vendor (MK/MC/WK) yang tidak tersedia.
             //   TIDAK ada logika `read`/`topUp`/`deduct`/`assertUidMatches`
             //   yang berubah. Cover oleh `ValueBlockActivatorTest`.
+            //
+            // ⭐⭐⭐ Diperbarui 9 Des 2026 — Sesi C Tahap 8 (top-up native).
+            //   Perubahan **SEMANTIK GATE**, bukan logika nilai:
+            //   validasi kunci (`mddTicketingValidateKeyJNI`) TIDAK lagi
+            //   menjadi syarat sebelum menulis kartu.
+            //   Bukti lapangan (kartu venue `CB77F59F`, 9 Des 2026):
+            //     `mddTicketingValidateKeyJNI -> false` tetapi native top-up
+            //     `ok=true status=0x0000` — jadi `validateKey` memang bukan
+            //     gate top-up (kontrak vendor `topupBalanceCardTask` tidak
+            //     pernah memanggilnya).
+            //   Yang TIDAK berubah: fail-closed. Sesi native wajib `ok=true`,
+            //   `topUpWithOutcome().ok` wajib true, mismatch saldo tetap
+            //   dilempar ⇒ tidak ada credit server tanpa write fisik sukses.
+            //   Cover oleh `CardServiceNativeTopUpTest`.
             "bridge/src/main/java/id/mdd/ticketing/bridge/card/CardService.kt" to
-                "e268195ea6a6f6371c159df1dda4a9e214e5ed476b0970f23fa84760ee4ba3fa",
+                "847b917f4dbbfcae7de41d352507ad212d01d46c8b63cccc603a521d2c788860",
             // ⭐ Ditambahkan 25 Nov 2026 — F8.1. `CardGateFlow` memuat aturan
             //   "palang hanya boleh dibuka setelah deduct sukses" ⇒ wajib
             //   tamper-proof.

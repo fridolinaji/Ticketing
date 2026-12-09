@@ -26,15 +26,20 @@ import java.io.File
  * ------
  * - Urutan pilihan file: forged dulu, lalu venue asli.
  * - Payload kosong/blank dianggap tidak ada.
- * - Forge on-demand HANYA kalau file venue asli dipakai dan `MDD_WK`-nya
- *   belum cocok dengan kunci kartu (isi blok 4).
+ * - ⭐⭐⭐ **Jalur TULIS native TIDAK BOLEH memakai forge.** Payload venue
+ *   dipakai apa adanya. Alasannya terverifikasi di lapangan: native
+ *   menurunkan Key B per sektor dari triple venue, jadi mengganti
+ *   `MDD_WK` dengan kunci kartu membuat Key B turunan ≠ Key B di kartu ⇒
+ *   autentikasi tulis ditolak `0x5001`.
+ * - Forge tetap tersedia sebagai utilitas eksplisit ([forge]) untuk
+ *   keperluan **diagnostik/aktivasi** - bukan untuk top-up.
  * - Kunci dan payload tidak pernah masuk log - hanya sidik jari SHA-256 6 hex.
  *
  * Bentuk API sengaja dipisah dua
  * -----------------------------
  * - [select], [readPayloadFile], [workingKeyOf] : murni file, tanpa native
  *   (bisa diuji penuh di JVM).
- * - [resolve] : pakai engine native untuk forge on-demand.
+ * - [resolve] : memilih payload venue apa adanya (tanpa native, tanpa forge).
  */
 object VenuePayloadProvider {
 
@@ -187,7 +192,12 @@ object VenuePayloadProvider {
      * @param seed seed device (`Build.SERIAL`) untuk kunci transport.
      * @return payload terenkripsi baru, atau null kalau gagal.
      */
-    fun forge(payloadHex: String, cardKeyHex: String, seed: String): String? {
+    fun forge(
+        payloadHex: String,
+        cardKeyHex: String,
+        seed: String,
+        masterKeyHex: String? = null,
+    ): String? {
         forgeInvocationCount++
         if (cardKeyHex.length != WORKING_KEY_HEX_LEN) {
             Log.w(TAG, "forge: panjang kunci kartu tidak wajar")
@@ -199,12 +209,22 @@ object VenuePayloadProvider {
             Log.w(TAG, "forge: dekripsi payload venue gagal")
             return null
         }
-        val forgedPlain = runCatching {
+        var forgedPlain = runCatching {
             VendorPayloadForge.withWorkingKey(plain, cardKeyHex)
         }.getOrNull()
         if (forgedPlain == null) {
             Log.w(TAG, "forge: field MDD_WK tidak bisa diganti")
             return null
+        }
+        if (masterKeyHex != null) {
+            forgedPlain = runCatching {
+                VendorPayloadForge.withField(forgedPlain, "MDD_MK", masterKeyHex)
+            }.getOrNull()
+            if (forgedPlain == null) {
+                Log.w(TAG, "forge: field MDD_MK tidak bisa diganti")
+                return null
+            }
+            Log.i(TAG, "forge: MDD_MK diganti (master key override)")
         }
         return runCatching { VendorPayloadForge.encrypt(forgedPlain, key24) }.getOrNull()
     }
@@ -212,69 +232,42 @@ object VenuePayloadProvider {
     // ── Bagian 3: resolusi lengkap (pakai native untuk forge) ──────
 
     /**
-     * Resolusi payload venue: pilih file, lalu forge on-demand bila perlu.
+     * Resolusi payload venue untuk jalur TULIS native.
      *
-     * ⭐ Urutan native dijaga ketat:
-     *   1. [ForgeEngine.detectCard] - kartu harus terdeteksi dulu, kalau tidak
-     *      sesi vendor ditolak (`cardPresent = lastUid != null`).
-     *   2. [ForgeEngine.openVendorSession] - ambil kunci kartu (blok 4).
-     *   3. [ForgeEngine.releaseCard] - WAJIB, supaya `activateDebug` pada
-     *      sesi berikutnya menimpa `.bss` dengan benar (pola yang sama dengan
-     *      `VendorSelfProvisionProbe`).
+     * ⭐⭐⭐ PAYLOAD VENUE DIPAKAI **APA ADINYA** - TIDAK BOLEH DI-FORGE
+     * -----------------------------------------------------------
+     * Bukti lapangan (9 Des 2026, kartu venue `CB77F59F`):
+     * ```
+     * VendorTopUp: probe: pakai payload venue ASLI (tanpa forge)
+     * VendorTopUp: TOPUP cSessionId=1796803837 amount=100 -> ok=true status=0x0000
+     * ```
+     * Root cause yang sama-sama terverifikasi:
+     * - Native menurunkan **Key B per sektor** dari triple venue (MK/MC/WK).
+     * - Forge mengganti `MDD_WK` dengan kunci kartu (isi blok 4) ⇒ Key B
+     *   turunan jadi **tidak sama** dengan Key B di kartu ⇒ autentikasi tulis
+     *   ditolak `0x5001 / ERROR_MIFARE_AUTH`.
+     * - Sidik jari Key B native saat tulis persis sama dengan
+     *   `generate_sam_key(sector, uid, MK/MC/WK **venue**).
+     *
+     * ⚠️ Konsekuensi: [resolve] TIDAK lagi membuka sesi native untuk
+     *    memancing kunci kartu. Sesi native cukup dibuka **SATU KALI**,
+     *    di jalur tulis ([MddNativeEngine.openVendorSession]).
      *
      * @param filesDir storage privat aplikasi.
      * @param seed seed device untuk aturan transport payload.
-     * @param engine engine native untuk forge on-demand; null berarti payload
-     *   venue dipakai apa adanya (tanpa forge).
+     * @param engine engine native; **tidak lagi dipakai** untuk forge.
+     *   Parameter dipertahankan agar call site lama tidak rusak.
      * @return payload siap pakai, atau null kalau tidak ada payload.
      */
     fun resolve(filesDir: File, seed: String, engine: ForgeEngine?): VenuePayload? {
         val selected = select(filesDir) ?: return null
 
-        // Payload dari file forged sudah memakai kunci kartu -> tidak perlu forge.
-        if (selected.forged) return selected
-
-        // Tanpa engine native tidak ada cara mengambil kunci kartu.
-        if (engine == null) return selected
-
-        val cardKeyHex = runCatching {
-            engine.runExclusive {
-                try {
-                    engine.detectCard(CARD_DETECT_TIMEOUT_MS)
-                    val result = engine.openVendorSession(selected.hex)
-                    result.cardKey?.takeIf { it.size == WORKING_KEY_LEN }
-                } finally {
-                    // WAJIB: lepas kartu sebelum sesi native berikutnya.
-                    runCatching { engine.releaseCard() }
-                }
-            }
-        }.getOrNull()?.let { bytesToHex(it) }
-
-        if (cardKeyHex == null) {
-            Log.w(TAG, "kunci kartu tidak terbaca - payload venue dipakai apa adanya")
-            return selected
+        // ⭐ Payload venue dipakai apa adanya. Forge **tidak** boleh terjadi
+        //   di jalur tulis native (lihat catatan di atas).
+        if (!selected.forged) {
+            Log.i(TAG, "payload venue dipakai apa adanya (tanpa forge): ${selected.source}")
         }
-
-        val venueWk = runCatching { VendorPayloadForge.buildKey(seed) }.getOrNull()
-            ?.let { key -> runCatching { VendorPayloadForge.decrypt(selected.hex, key) }.getOrNull() }
-            ?.let { workingKeyOf(it) }
-
-        if (venueWk != null && venueWk.equals(cardKeyHex, ignoreCase = true)) {
-            Log.i(TAG, "MDD_WK venue sudah cocok dengan kartu - forge tidak perlu")
-            return selected
-        }
-
-        val forgedHex = forge(selected.hex, cardKeyHex, seed)
-        if (forgedHex == null) {
-            Log.w(TAG, "forge gagal - payload venue dipakai apa adanya")
-            return selected
-        }
-        Log.i(
-            TAG,
-            "payload venue di-forge on-demand, fingerprint=" +
-                VendorPayloadForge.fingerprint(forgedHex.toByteArray()),
-        )
-        return VenuePayload(hex = forgedHex, forged = true, source = SOURCE_FORGED_ON_DEMAND)
+        return selected
     }
 
     // ── Bagian 4: pembungkus LAZY untuk CardService ─────────────────

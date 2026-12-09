@@ -228,6 +228,18 @@ class CardService(
                         "Sesi kartu vendor gagal dibuka: ${opened.error ?: "tidak diketahui"}",
                     )
                 }
+                // ⭐ Validasi kunci (`mddTicketingValidateKeyJNI`) TIDAK menjadi
+                //   gate top-up — sama seperti alur vendor
+                //   (`MifareTicketingV2.topupBalanceCardTask` tidak pernah
+                //   memanggilnya). Key B turunan venue yang menentukan
+                //   keabsahan tulis: kartu non-venue ⇒ auth ditolak `0x5001`
+                //   ⇒ write gagal ⇒ tidak ada credit server (fail-closed).
+                if (!opened.keyValidated) {
+                    println(
+                        "CardService: kunci kartu tidak tervalidasi oleh MDD_WK venue - " +
+                            "lanjut ke tulis native (fail-closed di level autentikasi sektor)",
+                    )
+                }
                 native.topUpWithOutcome(nativeSessionId(), amount, before.balance)
             }
         } finally {

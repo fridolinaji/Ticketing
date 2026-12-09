@@ -76,11 +76,11 @@ object VendorCardInfoProbe {
             Log.e(TAG, "probe: payload venue tidak ada: ${venueFile.absolutePath}")
             return
         }
-        val venuePayload = venueFile.readText().trim()
-        Log.i(TAG, "probe: payload venue terbaca, panjang hex=${venuePayload.length}")
+        val rawPayload = venueFile.readText().trim()
+        Log.i(TAG, "probe: payload venue terbaca, panjang hex=${rawPayload.length}")
 
         // ── 2) Engine (SATU stack native per proses) ───────────────────
-        val engine = MddNativeEngine(app)
+        val engine = MddNativeEngine.shared(app)
         if (!engine.activateLibrary()) {
             Log.e(TAG, "probe: engine native gagal aktif")
             return
@@ -101,7 +101,15 @@ object VendorCardInfoProbe {
             ),
         )
 
-        // ── 4) Sesi vendor (setRandom → activateDebug → LoadKey → findCard) ──
+        // ── 4) Payload + sesi vendor ───────────────────────────────────
+        // Resolver 2 tahap: ambil kunci kartu dari sesi yang gagal
+        // validasi, lalu forge payload dengan kunci kartu tsb.
+        val seed = runCatching { android.os.Build.SERIAL.orEmpty() }.getOrDefault("")
+        val venuePayload = VendorPayloadResolver.resolve(app.filesDir, seed, engine)
+        if (venuePayload == null) {
+            Log.e(TAG, "probe: payload venue tidak tersedia")
+            return
+        }
         val session = engine.openVendorSession(venuePayload)
         Log.i(TAG, "probe: sesi ok=${session.ok} error=${session.error}")
         if (!session.ok) {
