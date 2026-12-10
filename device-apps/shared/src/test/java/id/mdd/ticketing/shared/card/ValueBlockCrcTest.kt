@@ -92,6 +92,38 @@ class ValueBlockCrcTest {
         assertTrue(ValueBlockCrc.verify(signed))
     }
 
+    /**
+     * ⭐⭐⭐ REGRESI — MAC big-endian pada kartu ber-persona vendor.
+     *
+     * Bukti (10 Des 2026, dump kartu `2BD2FA9E` di tablet T2mini):
+     * ```
+     * S03 B12   0000000000000000FFFFFFFFA56EE68C
+     * ```
+     * blk[0..11] = 00 x8 + FF x4, counter = 0xFF ⇒ seed = 0.
+     * `crc32(seed=0, blk[0..11])` = 0xA56EE68C, dan kartu **menyimpannya
+     * big-endian** (A5 6E E6 8C), sedangkan kartu venue (format yang kita
+     * tulis) memakai little-endian.
+     *
+     * Dulu `verify()` hanya menerima little-endian ⇒ kartu vendor terbaca
+     * "MAC tidak valid" ⇒ aktivasi ditolak sebagai "kartu misterius".
+     */
+    @Test
+    fun `verify menerima MAC big-endian (kartu ber-persona vendor)`() {
+        val vendorBlock = hex("0000000000000000ffffffffa56ee68c")
+
+        assertTrue(
+            "MAC big-endian harus dikenali",
+            ValueBlockCrc.verify(vendorBlock),
+        )
+    }
+
+    @Test
+    fun `verify tetap menolak MAC yang bukan big-endian pun bukan little-endian`() {
+        val block = hex("0000000000000000ffffffff01020304")
+
+        assertFalse("MAC ngawur harus ditolak", ValueBlockCrc.verify(block))
+    }
+
     @Test
     fun `verify rejects tampered block`() {
         val signed = ValueBlockCrc.withMac(ByteArray(16) { (it * 3).toByte() })

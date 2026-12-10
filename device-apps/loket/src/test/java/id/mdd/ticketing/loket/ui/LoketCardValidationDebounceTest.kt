@@ -70,6 +70,9 @@ class LoketCardValidationDebounceTest {
                 data = ValidationCardData(
                     cardNumber = body.cardNumber,
                     cardUid = "4B0502B9112233",
+                    // ⭐ Saldo prepaid. Sengaja `cardDepositAmount` tetap "0"
+                    // ⇒ test membuktikan LOKET membaca field yang BENAR.
+                    cardBalance = "75000",
                     cardDepositAmount = "0",
                     isBlock = false,
                     isSuspect = false,
@@ -243,6 +246,41 @@ class LoketCardValidationDebounceTest {
 
         assertEquals(0, api.validateCalls)
         assertNull(api.lastRequested)
+    }
+
+    /**
+     * ⭐⭐⭐ REGRESI — panel "Saldo:" di LOKET harus menampilkan SALDO PREPAID.
+     *
+     * Bukti (10 Des 2026, tablet T2mini): top-up Rp50.000 sukses (server
+     * `balance_cached` = 75000, kartu fisik = 75000) tapi panel "Saldo:"
+     * tetap **Rp0**.
+     *
+     * Akar: LOKET memakai `cardDepositAmount` (= `cards.deposit_amount`,
+     * kolom **deposit sewa** yang selalu 0) sebagai saldo. Field yang benar
+     * adalah `cardBalance` (= `cards.balance_cached`).
+     *
+     * ⭐ Fake API sengaja mengembalikan `cardDepositAmount = "0"` dan
+     * `cardBalance = "75000"` ⇒ test ini membuktikan LOKET membaca field
+     * yang benar, bukan sekadar "saldo tidak nol".
+     */
+    @Test
+    fun `saldo di state CardReady diambil dari card_balance bukan card_deposit_amount`() = runTest(dispatcher) {
+        val api = CountingPrepaidApi()
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+
+        vm.onCardTyped("DEV-TEST-0001")
+        advanceUntilIdle()
+
+        val state = vm.state.value
+        assertTrue(
+            "harus CardReady, dapat: $state",
+            state is id.mdd.ticketing.loket.domain.LoketState.CardReady,
+        )
+        assertEquals(
+            "saldo UI harus dari card_balance (75000), bukan card_deposit_amount (0)",
+            75000,
+            (state as id.mdd.ticketing.loket.domain.LoketState.CardReady).balance,
+        )
     }
 
     @Test

@@ -126,7 +126,26 @@ object ValueBlockCrc {
         val expected = mac(valueBlock, blockIndex)
         val stored = valueBlock.copyOfRange(12, 16)
 
-        return constantTimeEquals(expected, stored)
+        // ⭐⭐⭐ KARTU BER-PERSONA VENDOR MENYIMPAN MAC BIG-ENDIAN.
+        //
+        // Bukti (10 Des 2026, dump kartu `2BD2FA9E` di tablet T2mini):
+        // ```
+        // S03 B12   0000000000000000FFFFFFFFA56EE68C
+        // ```
+        // blk[0..11] = 00 x8 + FF x4, counter = 0xFF ⇒ seed = 0 ⇒
+        // crc32(seed=0, blk[0..11]) = 0xA56EE68C. Kartu menyimpannya
+        // big-endian (A5 6E E6 8C), sedangkan kartu venue (format yang kita
+        // tulis sendiri) memakai little-endian.
+        //
+        // Dulu `verify()` hanya menerima little-endian ⇒ kartu vendor terbaca
+        // "MAC tidak valid" ⇒ `ValueBlockActivator` menolaknya sebagai
+        // "kartu misterius" ⇒ registrasi kartu via UI gagal total.
+        //
+        // ⚠️ TULISAN kita SELALU little-endian (`mac()` di atas) — jadi
+        // konvensi kartu venue tidak berubah.
+        val expectedBe = byteArrayOf(expected[3], expected[2], expected[1], expected[0])
+
+        return constantTimeEquals(expected, stored) || constantTimeEquals(expectedBe, stored)
     }
 
     /**

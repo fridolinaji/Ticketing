@@ -247,7 +247,16 @@ class LoketViewModel(
                 _state.value = LoketFlow.onCardValidated(
                     cardNumber = canonical,
                     cardUid = v.cardUid,
-                    balance = v.cardDepositAmount.toIntOrNull() ?: 0,
+                    // ⭐ Saldo prepaid dari `card_balance` (= `cards.balance_cached`).
+                    //
+                    // Bukti bug (10 Des 2026, tablet T2mini): panel "Saldo:"
+                    // selalu Rp0 padahal kartu berisi 75.000. Akarnya: LOKET
+                    // memakai `cardDepositAmount` — yang berisi `cards.deposit_amount`,
+                    // kolom DEPOSIT SEWA (rekening, selalu 0 untuk kartu prepaid).
+                    //
+                    // Fallback ke `cardDepositAmount` supaya APK/server lama
+                    // yang belum kirim `card_balance` tetap jalan.
+                    balance = (v.cardBalance.ifBlank { v.cardDepositAmount }).toIntOrNull() ?: 0,
                     isBlocked = v.isBlock,
                     isSuspect = v.isSuspect,
                     isExists = v.isExists,
