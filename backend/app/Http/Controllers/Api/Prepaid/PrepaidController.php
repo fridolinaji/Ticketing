@@ -131,6 +131,8 @@ class PrepaidController extends Controller
                 'card_number'          => $cardNumber,
                 'card_uid'             => $cardUid,
                 'card_deposit_amount'  => '0',
+                // ⭐ Alias eksplisit saldo prepaid (kartu belum terdaftar ⇒ 0).
+                'card_balance'         => '0',
                 'is_block'             => false,
                 'is_exists'            => false,
                 'is_suspect'           => false,

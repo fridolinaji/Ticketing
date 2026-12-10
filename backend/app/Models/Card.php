@@ -73,7 +73,20 @@ class Card extends Model
             'card_extend_expirity' => (string) ($this->ticket_expirity ?? ''),
             'card_number'          => (string) ($this->card_number ?? ''),
             'card_uid'             => (string) $this->card_uid,
-            'card_deposit_amount'  => (string) $this->deposit_amount,
+            // ⭐⭐⭐ SALDO PREPAID (bukan deposit sewa).
+            //
+            // `deposit_amount` = uang jaminan/rekening sewa (dipakai modul
+            // Library) dan selalu 0 untuk kartu prepaid ⇒ LOKET menampilkan
+            // "Saldo: Rp0" padahal kartu berisi 75.000 (bukti tablet T2mini,
+            // 10 Des 2026).
+            //
+            // Kontrak wire vendor memakai nama `card_deposit_amount` untuk
+            // SALDO kartu ⇒ isi dengan `balance_cached` (saldo prepaid).
+            // `deposit_amount` di DB **tidak diubah** — tetap 0 & tetap
+            // dipakai modul Library/rekening.
+            'card_deposit_amount'  => (string) $this->balance_cached,
+            // ⭐ Alias eksplisit — dibaca LOKET untuk panel "Saldo:".
+            'card_balance'         => (string) $this->balance_cached,
             'is_block'             => (bool) $this->is_block,
             'is_exists'            => true,
             'is_suspect'           => false,

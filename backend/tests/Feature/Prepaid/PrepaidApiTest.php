@@ -443,6 +443,44 @@ class PrepaidApiTest extends TestCase
         $this->assertMatchesRegularExpression('/^\d{9,11}$/', $data['card_expirity_epoch']);
     }
 
+    /**
+     * ⭐⭐⭐ REGRESI — saldo prepaid harus terkirim sebagai SALDO.
+     *
+     * Bukti (10 Des 2026, tablet T2mini): setelah top-up Rp50.000 sukses
+     * (server `balance_cached` = 75000, kartu fisik = 75000), panel
+     * "Saldo:" di LOKET tetap menampilkan **Rp0**.
+     *
+     * Akar: `card_deposit_amount` diisi dari `cards.deposit_amount` — kolom
+     * **deposit sewa** (rekening, selalu 0), bukan saldo prepaid. LOKET
+     * memakai field wire itu sebagai saldo ⇒ selalu 0.
+     */
+    public function test_card_validation_returns_prepaid_balance_not_rental_deposit(): void
+    {
+        $this->seedBalance(75000);
+
+        $body = $this->postJson('/api/v1/card-validation', [
+            'card_number' => '6281000000000001',
+            'card_uid'    => 'CARDUID0001',
+        ])->assertOk()->json();
+
+        $data = $body['data'];
+
+        // ⭐ Field wire `card_deposit_amount` = SALDO prepaid (kontrak vendor).
+        $this->assertSame(
+            (string) $this->card->fresh()->balance_cached,
+            $data['card_deposit_amount'],
+            'card_deposit_amount harus berisi saldo prepaid, bukan deposit sewa',
+        );
+
+        // ⭐ Field eksplisit baru — dibaca LOKET untuk panel "Saldo:".
+        $this->assertArrayHasKey('card_balance', $data);
+        $this->assertSame(
+            (string) $this->card->fresh()->balance_cached,
+            $data['card_balance'],
+            'card_balance harus berisi saldo prepaid',
+        );
+    }
+
     public function test_card_validation_for_unknown_card_returns_is_exists_false(): void
     {
         $body = $this->postJson('/api/v1/card-validation', [
