@@ -125,26 +125,48 @@ class ValueBlockActivator(
 
         // 3) Klasifikasi.
         val macValid = ValueBlockCrc.verify(current, block)
-        val blank = isBlank(current)
+        val unused = isUnusedValueBlock(current)
         Log.i(
             TAG,
-            "aktivasi: blok $block macValid=$macValid kosong=$blank " +
+            "aktivasi: blok $block macValid=$macValid belumDipakai=$unused " +
                 "isi=$(kelasIsi(current))",
         )
         when {
-            // Kartu sudah aktif → jangan sentuh apa pun, tetap sukses.
+            // ⭐⭐⭐ "BELUM PERNAH DIPAKAI" DIUTAMAKAN LEBIH DAHULU.
+            //
+            // Alasannya: kartu ber-persona vendor (mis. `2BD2FA9E`) punya
+            // value block `00 x8 + FF x4` dengan MAC **big-endian** yang
+            // VALID ⇒ kalau MAC dicek dulu, kartu ini dianggap "sudah aktif"
+            // dan value block kita TIDAK PERNAH ditulis ⇒ format kartu
+            // tetap/vendor ⇒ top-up berikutnya bisa salah hitung.
+            //
+            // Aman karena `unused` ⇒ saldo 0 & counter belum di-set ⇒ tidak
+            // ada uang pelanggan & tidak ada riwayat transaksi yang hilang.
+            // Yang ditulis hanya value block (blok 12/13); persona & expiry
+            // (blok 0/1/2/6/8/9) TIDAK disentuh.
+            unused -> Log.i(
+                TAG,
+                "aktivasi: value block belum pernah dipakai — menulis value block awal",
+            )
+
+            // Kartu sudah aktif → jangan sentuh apa pun, tetap sukses (idempoten).
             macValid -> {
                 Log.i(TAG, "aktivasi: kartu SUDAH AKTIF (MAC valid) — tidak ditulis")
                 return true
             }
 
-            // Kartu misterius (isi bukan 0xFF, MAC tidak valid) → fail-closed.
-            !blank -> {
-                Log.w(TAG, "aktivasi GAGAL: kartu misterius (MAC tidak valid, isi bukan kosong)")
+            // Value block pernah dipakai & MAC tidak valid → fail-closed
+            // (jangan timpa kartu circulating: saldo/riwayat pelanggan
+            // bisa hilang).
+            else -> {
+                Log.w(
+                    TAG,
+                    "aktivasi GAGAL: kartu misterius (MAC tidak valid, " +
+                        "value block pernah dipakai)",
+                )
                 return false
             }
         }
-        Log.i(TAG, "aktivasi: kartu kosong — menulis value block awal")
 
         // 4) Tulis value block awal: saldo 0, ATC 0, counter 0, MAC valid.
         val initial = ValueBlock(
@@ -197,9 +219,44 @@ class ValueBlockActivator(
     }
 
     /**
-     * True kalau blok masih kosong (semua byte `0xFF`).
+     * ⭐ True kalau blok masih kosong (semua byte `0xFF`).
      *
      * ⭐ Kartu MIFARE yang belum pernah ditulis terbaca `0xFF` di semua byte.
      */
     private fun isBlank(raw: ByteArray): Boolean = raw.all { it == 0xFF.toByte() }
+
+    /**
+     * ⭐⭐⭐ True kalau value block **belum pernah dipakai** ⇒ aman ditulis.
+     *
+     * ⭐⭐⭐ Kenapa "semua 0xFF" SAJA tidak cukup (regresi 10 Des 2026):
+     * kartu ber-persona vendor (mis. `2BD2FA9E`) sudah diformat vendor —
+     * value block-nya berisi `00 x8 + FF x4` (saldo 0, ATC 0, counter belum
+     * di-set) ⇒ bukan `0xFF` semua ⇒ aktivasi menolaknya sebagai
+     * "kartu misterius" ⇒ **registrasi kartu via UI gagal total**.
+     *
+     * ⭐ Aturan yang dipakai (fail-closed, 3 syarat):
+     * | Keadaan value block            | Arti                        | Tindakan |
+     * |:-------------------------------|:----------------------------|:---------|
+     * | semua byte `0xFF`              | kartu benar-benar kosong    | TULIS    |
+     * | counter `0xFF` **dan** saldo 0 | belum pernah dipakai        | TULIS    |
+     * | counter ≠ `0xFF`               | sudah pernah dipakai        | TOLAK    |
+     * | counter `0xFF` **dan** saldo ≠ 0 | anomali (uang di kartu)   | TOLAK    |
+     *
+     * `counter == 0xFF` = belum ada transaksi sama sekali; `saldo == 0` =
+     * tidak ada uang pelanggan yang bisa hilang. Dua-duanya wajib benar.
+     */
+    private fun isUnusedValueBlock(raw: ByteArray): Boolean {
+        if (raw.size != ValueBlockCrc.BLOCK_SIZE) return false
+
+        // Kartu benar-benar kosong (semua 0xFF).
+        if (isBlank(raw)) return true
+
+        // Counter `0xFF` = belum pernah ada transaksi.
+        val counter = raw[8].toInt() and 0xFF
+        if (counter != 0xFF) return false
+
+        // Saldo harus 0 — kalau ada uang di kartu, jangan disentuh.
+        val balance = ValueBlock().parse(raw).balance
+        return balance == 0
+    }
 }

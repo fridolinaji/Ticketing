@@ -96,8 +96,31 @@ class SharedCodeIntegrityTest {
                 "e931f38c68272ee2886e3c7afc328aea9691a071873e11ad26c9a0376a317e16",
             // ⭐ Diperbarui 25 Nov 2026 — T-5 (crc32Seeded unsigned/Long) +
             //   T-6 (verify constant-time).
+            //
+            // ⭐⭐⭐ Diperbarui 10 Des 2026 — Task 4 "registrasi kartu via UI".
+            //   `verify()` kini MENERIMA MAC big-endian (selain little-endian).
+            //
+            //   ⚠️ Kenapa: kartu ber-persona vendor (uid `2BD2FA9E`) menyimpan
+            //   MAC **big-endian**:
+            //   ```
+            //   S03 B12   0000000000000000FFFFFFFFA56EE68C
+            //   ```
+            //   blk[0..11] = 00 x8 + FF x4, counter = 0xFF ⇒ seed = 0 ⇒
+            //   crc32(seed=0, blk[0..11]) = 0xA56EE68C, disimpan big-endian
+            //   (A5 6E E6 8C). Dulu hanya little-endian yang diterima ⇒
+            //   kartu vendor terbaca "MAC tidak valid" ⇒ `ValueBlockActivator`
+            //   menolaknya ⇒ **registrasi kartu via UI gagal total**.
+            //
+            //   ⭐ Yang TIDAK berubah: ALGORITMA CRC-32 (zlib/ISO-HDLC, poly
+            //   0xEDB88320), seed = counter blok 12, area tercakup 12 byte
+            //   [0..11], `mac()`/`withMac()` (TULISAN) tetap little-endian,
+            //   dan `crc32Seeded()` tetap sama. Hanya **penerimaan** saat
+            //   baca yang jadi dua konvensi. Perbandingan tetap
+            //   constant-time.
+            //   Cover oleh `ValueBlockCrcTest` ("verify menerima MAC
+            //   big-endian" + "verify tetap menolak MAC ngawur").
             "shared/src/main/java/id/mdd/ticketing/shared/card/ValueBlockCrc.kt" to
-                "f3ca1d531354b96da92bedace89bb8e7093c5edef6cdc8179bcdbf08c812687b",
+                "9aff30966a5390411f5bd448e75ff056e884fa4670643419309b6268f9f8cd95",
             "shared/src/main/java/id/mdd/ticketing/shared/crypto/TripleDes.kt" to
                 "bd763f570c5bdf1d19e391c2ef42639c8e81a2920b3e85e56a2efe3059277bc1",
             "shared/src/main/java/id/mdd/ticketing/gate/hardware/GateBarrierProtocol.kt" to

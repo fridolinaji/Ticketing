@@ -84,6 +84,93 @@ class ValueBlockActivatorTest {
         assertEquals("counter lama harus utuh", 3, vb.counter)
     }
 
+    /**
+     * ⭐⭐⭐ REGRESI — kartu ber-persona vendor harus bisa diaktivasi.
+     *
+     * Bukti (10 Des 2026, tablet T2mini, kartu `2BD2FA9E`):
+     * ```
+     * S03 B12   0000000000000000FFFFFFFFA56EE68C
+     * ```
+     * Kartu ini SUDAH diformat vendor (persona + expiry di blok 0/1/2/6/8/9),
+     * tapi value block prepaid-nya belum pernah dipakai: saldo 0, ATC 0,
+     * counter `0xFF` (belum di-set).
+     *
+     * Dulu `isBlank()` mensyaratkan SEMUA 16 byte = `0xFF` ⇒ kartu ini
+     * ditolak ⇒ "kartu misterius" ⇒ registrasi via UI gagal total.
+     */
+    @Test
+    fun `kartu persona vendor - counter 0xFF dan saldo 0 - aktivasi berhasil`() {
+        val reader = FakeCardReader()
+        reader.seedRaw(
+            MifareLayout.MAIN_VALUE_BLOCK,
+            byteArrayOf(
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(),
+                0xA5.toByte(), 0x6E.toByte(), 0xE6.toByte(), 0x8C.toByte(),
+            ),
+        )
+        val activator = ValueBlockActivator(reader, keys())
+
+        assertTrue("kartu persona vendor harus bisa diaktivasi", activator.activate())
+        assertEquals("value block harus ditulis", 1, reader.writeCount)
+        assertEquals(
+            "harus menulis blok value block utama",
+            listOf(MifareLayout.MAIN_VALUE_BLOCK),
+            reader.writtenBlocks.toList(),
+        )
+    }
+
+    @Test
+    fun `kartu circulating bersaldo - tidak ditulis sama sekali`() {
+        val reader = FakeCardReader()
+        // Saldo 50.000, counter 0x05 ⇒ sudah pernah dipakai ⇒ jangan sentuh.
+        reader.seedRaw(
+            MifareLayout.MAIN_VALUE_BLOCK,
+            ValueBlock(balance = 50_000, counter = 5).signedWithCounter(5).toRaw(),
+        )
+        val activator = ValueBlockActivator(reader, keys())
+
+        // ⭐ Kartu ini MAC-nya VALID ⇒ "sudah aktif" ⇒ sukses idempoten
+        // (tidak gagal), TAPI value block-nya TIDAK boleh ditulis ulang —
+        // di sinilah saldo pelanggan 50.000 harus utuh.
+        activator.activate()
+        assertEquals("kartu circulating TIDAK boleh ditulis", 0, reader.writeCount)
+
+        val vb = ValueBlock().parse(reader.rawBlock(MifareLayout.MAIN_VALUE_BLOCK)!!)
+        assertEquals("saldo pelanggan harus utuh", 50_000, vb.balance)
+        assertEquals("counter pelanggan harus utuh", 5, vb.counter)
+    }
+
+    @Test
+    fun `kartu dengan counter terpakai tapi saldo 0 - tidak ditulis sama sekali`() {
+        val reader = FakeCardReader()
+        // Saldo 0 TAPI counter 0x07 ⇒ pernah dipakai ⇒ jangan sentuh.
+        reader.seedRaw(
+            MifareLayout.MAIN_VALUE_BLOCK,
+            ValueBlock(balance = 0, counter = 7).signedWithCounter(7).toRaw(),
+        )
+        val activator = ValueBlockActivator(reader, keys())
+
+        activator.activate()
+        assertEquals("kartu terpakai TIDAK boleh ditulis", 0, reader.writeCount)
+
+        val vb = ValueBlock().parse(reader.rawBlock(MifareLayout.MAIN_VALUE_BLOCK)!!)
+        assertEquals("counter lama harus utuh", 7, vb.counter)
+    }
+
+    @Test
+    fun `kartu dengan counter terpakai dan MAC rusak - aktivasi gagal tanpa menulis`() {
+        val reader = FakeCardReader()
+        // MAC rusak + counter pernah dipakai ⇒ fail-closed total.
+        val raw = ValueBlock(balance = 0, counter = 9).signedWithCounter(9).toRaw()
+        raw[15] = (raw[15].toInt() xor 0xFF).toByte()
+        reader.seedRaw(MifareLayout.MAIN_VALUE_BLOCK, raw)
+        val activator = ValueBlockActivator(reader, keys())
+
+        assertFalse("kartu rusak & terpakai harus ditolak (fail-closed)", activator.activate())
+        assertEquals("kartu rusak TIDAK boleh ditulis", 0, reader.writeCount)
+    }
+
     @Test
     fun `kartu misterius - MAC rusak dan isi bukan 0xFF - aktivasi gagal tanpa menulis`() {
         val reader = FakeCardReader()
