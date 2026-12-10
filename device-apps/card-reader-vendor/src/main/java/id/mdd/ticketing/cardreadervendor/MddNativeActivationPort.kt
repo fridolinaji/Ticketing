@@ -122,8 +122,9 @@ class MddNativeActivationPort(
             }
             Log.w(
                 TAG,
-                "aktivasi native: CardInfoJNI GAGAL err=0x%04x (MAC endianness kartu ≠ native) — " +
-                    "lanjut WRITE persona dengan default".format(lastCardInfoError),
+                ("aktivasi native: CardInfoJNI GAGAL err=0x%04x " +
+                    "(MAC endianness kartu ≠ native) — lanjut WRITE persona dengan default")
+                    .format(lastCardInfoError),
             )
         } else {
             Log.i(
