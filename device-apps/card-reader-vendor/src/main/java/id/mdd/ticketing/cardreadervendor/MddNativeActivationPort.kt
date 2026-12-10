@@ -55,6 +55,12 @@ class MddNativeActivationPort(
 
         /** Type kartu persona versi vendor (`postPersoCard` → `SetCardType(3)`). */
         const val PERSONA_CARD_TYPE = 3
+
+        /** Blok 1 = label/nama persona (ASCII). */
+        const val PERSONA_NAME_BLOCK = 1
+
+        /** Panjang data yang dibaca untuk nama persona. */
+        const val PERSONA_NAME_BLOCK_SIZE = 16
     }
 
     override fun activateNative(cardNumber: String): Boolean {
@@ -64,8 +70,12 @@ class MddNativeActivationPort(
             return false
         }
 
+        // ⭐ Nama persona (opsional) — dibaca **SEBELUM** sesi native dibuka,
+        //   karena sesi native menimpa state autentikasi kartu.
+        val personaName = readPersonaNameFromBlock1()
+
         return try {
-            runActivation(payload, cardNumber)
+            runActivation(payload, cardNumber, personaName)
         } catch (t: Throwable) {
             // Fail-closed: exception apa pun (termasuk JNI) ⇒ false, jangan crash LOKET.
             Log.e(TAG, "aktivasi native GAGAL: ${t.javaClass.simpleName}: ${t.message}")
@@ -73,7 +83,7 @@ class MddNativeActivationPort(
         }
     }
 
-    private fun runActivation(payload: String, cardNumber: String): Boolean {
+    private fun runActivation(payload: String, cardNumber: String, personaName: String?): Boolean {
         if (!engine.activateLibrary()) {
             Log.w(TAG, "aktivasi native GAGAL: engine native tidak aktif")
             return false
@@ -86,37 +96,85 @@ class MddNativeActivationPort(
             return false
         }
 
-        // ⭐ Info kartu (nama, deposit, minBalance, regDb) — dibaca sebelum persona.
+        // ⭐⭐⭐ INFO KARTU (nama, deposit, minBalance) — OPSIONAL, bukan blocker!
+        //
+        // Bukti keras (10 Des 2026, kartu persona vendor `2BD2FA9E`):
+        // ```
+        // mddTicketingCardInfoJNI → err=0x1027 (4135 CRC_ERROR)
+        // ```
+        //，原因: native validasi MAC value block sebagai **little-endian**,
+        // sedangkan kartu persona vendor menyimpannya **big-endian**:
+        // ```
+        // kartu 2BD2FA9E : B12 = 0000000000000000FFFFFFFFA56EE68C
+        //   crc32(seed=0, blk[0..11]) = 0xA56EE68C  → kartu simpan BIG-endian
+        // kartu venue     : B12 = ... crc32(seed=0, blk[0..11]) = 0xE47ADF7D
+        //   → kartu simpan LITTLE-endian (kon'si native) ⇒ CardInfoJNI LOLOS
+        // ```
+        // ⇒ `CardInfoJNI` **hanya READ**. Kegagalannya **TIDAK boleh**
+        // menghalangi WRITE persona. Kalau read gagal ⇒ pakai default aman.
         val info = readCardInfo()
         if (info == null) {
-            Log.w(TAG, "aktivasi native GAGAL: info kartu tidak terbaca")
-            return false
+            // ⭐ Kegagalan READ **tidak boleh** memblokir WRITE persona
+            //    (kebijakan + alasan: `NativeActivationPolicy`).
+            if (!NativeActivationPolicy.mayProceedToWrite(lastCardInfoError)) {
+                Log.w(TAG, "aktivasi native GAGAL: info kartu tidak terbaca dan write dicegah")
+                return false
+            }
+            Log.w(
+                TAG,
+                "aktivasi native: CardInfoJNI GAGAL err=0x%04x (MAC endianness kartu ≠ native) — " +
+                    "lanjut WRITE persona dengan default".format(lastCardInfoError),
+            )
+        } else {
+            Log.i(
+                TAG,
+                "aktivasi native: kartu=${info.cardNumber.ifBlank { cardNumber }} " +
+                    "tipe=${info.cardType} nama=${info.name} deposit=${info.deposit} " +
+                    "minBalance=${info.minBalance}",
+            )
         }
-        Log.i(
-            TAG,
-            "aktivasi native: kartu=${info.cardNumber.ifBlank { cardNumber }} " +
-                "tipe=${info.cardType} nama=${info.name} deposit=${info.deposit} " +
-                "minBalance=${info.minBalance}",
-        )
 
         // ⭐ Param persona — kontrak vendor `MifareTicketing.postPersoCard`:
         //   mddTicketingSetPerso(name, regDb, cSessionId, cardExpirity, version, deposit, minBalance, out)
         //   dengan `cardExpirity = cSessionId + delta`.
         val cSessionId = (System.currentTimeMillis() / 1000L).toInt()
         // regDB = 16 digit: epoch issued + 6 nol (kontrak vendor).
-        val regDb = (cSessionId.toLong().toString() + "000000").take(16)
+        val regDb = NativePersonaParams.regDb(cSessionId)
         val regDbBytes = runCatching { hexToBytes(regDb) }.getOrNull()
         if (regDbBytes == null) {
             Log.w(TAG, "aktivasi native GAGAL: regDb tidak bisa jadi hex byte")
             return false
         }
 
-        val name = info.name.ifBlank { cardNameProvider() }
+        // ⭐ Nama persona: pakai nama yang TERBACA dari kartu kalau ada;
+        //   kalau `CardInfoJNI` gagal → baca blok 1 (label vendor) langsung.
+        val name = NativeActivationPolicy.personaName(
+            fromCardInfo = info?.name,
+            fromBlock1 = personaName,
+            fallback = cardNameProvider(),
+        )
         val version = 1
-        val deposit = info.deposit
-        val minBalance = info.minBalance
-        // ⚠️ `hostCardExpirity` = `cSessionId + delta` (NILAI ABSOLUT).
-        val hostCardExpirity = cSessionId + expiryDeltaSec
+        // Default aman untuk venue: deposit sewa 0, min balance 0.
+        val deposit = info?.deposit ?: NativeActivationPolicy.defaultDeposit()
+        val minBalance = info?.minBalance ?: NativeActivationPolicy.defaultMinBalance()
+        // ⭐⭐⭐ PARAM KE-4 = **DELTA RELATIF** (detik), BUKAN epoch absolut.
+        //
+        // Bukti keras (kartu venue `CB77F59F`, re-persona 9 Des 2026):
+        // ```
+        // cSessionId (issued)  = 1796799777   ← regDb = 1796799777000000
+        // expiry terpakai      = 1828335777   ← = 2027-12-09
+        // 1828335777 - 1796799777 = 31536000   ← TEPAT 365 hari
+        // ```
+        // ⇒ native menambah `cSessionId` sendiri ⇒ kita **WAJIB** mengirim
+        // DELTA. Kalau mengirim absolut ⇒ `cSessionId + (cSessionId+delta)`
+        // ⇒ **overflow int32** ⇒ expiry acak (bug).
+        val hostCardExpirity = NativePersonaParams.expiryDeltaSec(expiryDeltaSec)
+        val expectedExpiry = NativePersonaParams.expectedExpiry(cSessionId, hostCardExpirity)
+        Log.i(
+            TAG,
+            "aktivasi native: cSessionId=$cSessionId delta=$hostCardExpirity " +
+                "⇒ expiry harapan=$expectedExpiry",
+        )
 
         val setPerso = engine.withMddLib { mdd ->
             val out = IntArray(4)
@@ -157,6 +215,48 @@ class MddNativeActivationPort(
             "aktivasi native: mddTicketingSetCardType($PERSONA_CARD_TYPE) ok=${typeOk?.first} " +
                 "err=0x%04x".format(typeOk?.second ?: -1),
         )
+        if (typeOk?.first != true) {
+            Log.e(TAG, "aktivasi native GAGAL: mddTicketingSetCardType gagal")
+            return false
+        }
+
+        // ⭐⭐⭐ VERIFIKASI PASCA-WRITE — WAJIB.
+        //
+        // Native **hanya bisa** menulis kartu yang value block-nya valid
+        // menurut konvensinya (CRC little-endian). Kartu persona vendor
+        // (`2BD2FA9E`) menyimpan MAC **big-endian** ⇒ `CardInfoJNI` sebelum
+        // tulis gagal `0x1027` (4135 CRC_ERROR).
+        //
+        // Setelah `SetPerso` + `SetCardType(3)`, native menulis ulang value
+        // block dengan konvensi **native** ⇒ `CardInfoJNI` **harus** LOLOS.
+        // Kalau masih gagal ⇒ kartu BELUM benar-benar aktif ⇒ GAGAL
+        // (fail-closed: server tidak boleh mendaftarkan kartu ini).
+        val after = readCardInfo()
+        if (after == null) {
+            Log.w(
+                TAG,
+                "aktivasi native GAGAL: CardInfoJNI masih gagal setelah SetPerso — " +
+                    "kartu belum aktif native",
+            )
+            return false
+        }
+        Log.i(
+            TAG,
+            "aktivasi native TERVERIFIKASI: nama=${after.name} " +
+                "cardExp=${after.cardExpiry} ticketExp=${after.ticketExpiry} " +
+                "saldo=${after.balance} deposit=${after.deposit}",
+        )
+        // ⭐ Expiry hasil tulis harus ≈ nilai harapan (cSessionId + delta).
+        //   Kalau meleset ⇒ parameter persona salah (bug overflow int32).
+        if (after.cardExpiry != 0L &&
+            kotlin.math.abs(after.cardExpiry - expectedExpiry) > 86_400L
+        ) {
+            Log.w(
+                TAG,
+                "aktivasi native: expiry hasil tulis ${after.cardExpiry} ≠ " +
+                    "harapan $expectedExpiry (beda > 1 hari) — parameter persona perlu dicek",
+            )
+        }
 
         return true
     }
@@ -181,6 +281,27 @@ class MddNativeActivationPort(
         return block
     }
 
+    /**
+     * ⭐ Baca nama persona dari **blok 1** (label vendor) secara langsung.
+     *
+     * Dipakai kalau `mddTicketingCardInfoJNI` gagal (kartu persona vendor
+     * menyimpan MAC big-endian ⇒ native tolak read ⇒ 0x1027).
+     * Blok 1 pada kartu persona berisi ASCII label (mis. "MDD TICKETING").
+     */
+    private fun readPersonaNameFromBlock1(): String? {
+        val raw = runCatching { engine.readBlock(PERSONA_NAME_BLOCK) }.getOrNull()
+            ?: return null
+        if (raw.size < PERSONA_NAME_BLOCK_SIZE) return null
+        val sb = StringBuilder()
+        for (b in raw) {
+            val v = b.toInt() and 0xFF
+            if (v == 0x00 || v == 0xFF) break
+            if (v < 0x20 || v > 0x7E) return null
+            sb.append(v.toChar())
+        }
+        return sb.toString().takeIf { it.isNotBlank() }
+    }
+
     /** Hex → byte (tanpa dependensi vendor eksternal). */
     private fun hexToBytes(hex: String): ByteArray =
         ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
@@ -192,7 +313,13 @@ class MddNativeActivationPort(
         val deposit: Int,
         val minBalance: Int,
         val cardType: Int,
+        val balance: Int = 0,
+        val cardExpiry: Long = 0L,
+        val ticketExpiry: Long = 0L,
     )
+
+    /** ⭐ Error terakhir dari `mddTicketingCardInfoJNI` (0 = belum dipanggil). */
+    private var lastCardInfoError: Int = 0
 
     private fun readCardInfo(): CardInfo? = engine.withMddLib { mdd ->
         val strArr = arrayOfNulls<String>(1)
@@ -214,9 +341,11 @@ class MddNativeActivationPort(
         }.getOrDefault(false)
         // ⭐ CardInfoJNI butuh 11 argumen — pastikan urutannya benar.
         if (!ok) {
+            lastCardInfoError = err[0]
             Log.w(TAG, "aktivasi native: mddTicketingCardInfoJNI gagal err=0x%04x".format(err[0]))
             return@withMddLib null
         }
+        lastCardInfoError = 0
 
         val cardTypeOut = IntArray(1)
         val cardTypeInts = IntArray(1)
@@ -228,6 +357,10 @@ class MddNativeActivationPort(
             deposit = deposit[0],
             minBalance = minBalance[0],
             cardType = cardTypeOut.getOrNull(0) ?: -1,
+            balance = balance[0],
+            // Native menyimpan expiry sebagai UInt ⇒ konversi ke Long.
+            cardExpiry = (cardExpiry[0].toLong() and 0xFFFFFFFFL),
+            ticketExpiry = (ticketExpiry[0].toLong() and 0xFFFFFFFFL),
         )
     }
 }

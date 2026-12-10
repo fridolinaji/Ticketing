@@ -14,6 +14,8 @@
 > | 6 — build & deploy APK | — | ✅ `assembleDebug` sukses · `pm install` Success · APK terpasang |
 > | 7 — verifikasi lapangan | — | 🟡 **BUG #1 ✅** (panel "Saldo: Rp75.000" di layar + server live `card_balance='75000'`) · **BUG #2 ⛔ blocker baru** |
 > | **8 — aktivasi kartu NATIVE** | `7dc814d` | ✅ **SELESAI** — `NativeCardActivator` + `MddNativeActivationPort` (SetPerso/SetCardType) · 13 test baru · regression **486 test / 0 failure** · APK ter-install |
+> | **8b — fix `0x1027` + bug expiry delta** | (commit ini) | ✅ `NativeActivationPolicy` (READ gagal ≠ blocker write) · `NativePersonaParams` (param expiry = **DELTA**, bukan absolut) · +12 test |
+> | **8c — ⛔ blocker hardware** | — | ⛔ `0x5001` saat write native ⇒ kartu `2BD2FA9E` **bukan kartu venue** (Key B turunan ≠ venue). Aktivasi butuh kartu yang sudah dipersonalisasi untuk venue |
 >
 > ⛔ **TEMUAN DECISIVE (10 Des) — akar sebenarnya Bug #2**
 >
