@@ -13,6 +13,7 @@
 > | 5 — aktivasi kartu persona vendor | `695f475` | ✅ RED→GREEN, load-bearing terbukti |
 > | 6 — build & deploy APK | — | ✅ `assembleDebug` sukses · `pm install` Success · APK terpasang |
 > | 7 — verifikasi lapangan | — | 🟡 **BUG #1 ✅** (panel "Saldo: Rp75.000" di layar + server live `card_balance='75000'`) · **BUG #2 ⛔ blocker baru** |
+> | **8 — aktivasi kartu NATIVE** | `7dc814d` | ✅ **SELESAI** — `NativeCardActivator` + `MddNativeActivationPort` (SetPerso/SetCardType) · 13 test baru · regression **486 test / 0 failure** · APK ter-install |
 >
 > ⛔ **TEMUAN DECISIVE (10 Des) — akar sebenarnya Bug #2**
 >
