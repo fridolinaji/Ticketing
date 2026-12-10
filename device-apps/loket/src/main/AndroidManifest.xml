@@ -156,6 +156,167 @@
         </receiver>
 
 
+        <!-- ⭐⭐⭐ Probe FINAL PETA KEMAMPUAN TULIS (10 Des 2026).
+             Before/after SetKey + uji tulis no-op (trailer/blok 5/blok 13) +
+             semua kandidat auth Key B. Butuh counter error bersih
+             (kartu di-power-cycle).
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.FINAL_WRITE_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.FinalWriteProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.FINAL_WRITE_PROBE" />
+            </intent-filter>
+        </receiver>
+
+
+        <!-- ⭐⭐⭐ Probe KUNCI MASTER CARD SEBAGAI KEY B (10 Des 2026).
+             Model MDD: kartu Master Card memegang master key venue (blok 4);
+             kartu stock ditulis memakai master key itu sebagai Key B.
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.TEMPLATE_KEY_WRITE_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.TemplateKeyWriteProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.TEMPLATE_KEY_WRITE_PROBE" />
+            </intent-filter>
+        </receiver>
+
+
+        <!-- ⭐⭐⭐ Probe INJEKSI MASTER KEY DALAM SESI (10 Des 2026).
+             SetKey + LoadKey (master key venue) lalu port aktivasi produksi.
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.SESSION_INJECT_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.SessionInjectProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.SESSION_INJECT_PROBE" />
+            </intent-filter>
+        </receiver>
+
+
+        <!-- ⭐⭐⭐ Probe TULIS DENGAN SLOT KUNCI NATIVE (10 Des 2026).
+             Menulis memakai kunci yang dipasang native (tanpa menimpa slot).
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.NATIVE_SLOT_WRITE_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.NativeSlotWriteProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.NATIVE_SLOT_WRITE_PROBE" />
+            </intent-filter>
+        </receiver>
+
+
+        <!-- ⭐⭐⭐ Probe MASTER KEY VENDOR (10 Des 2026).
+             Memakai API vendor `mddTicketingSetKey` + `LoadKey`
+             (= "INJECT KEY -> Master Card") lalu menguji auth + tulis.
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.MASTER_KEY_WRITE_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.MasterKeyWriteProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.MASTER_KEY_WRITE_PROBE" />
+            </intent-filter>
+        </receiver>
+
+
+        <!-- ⭐⭐⭐ Probe WRITE DENGAN KEY B (10 Des 2026).
+             Kartu stock menolak semua tulis dengan Key A factory; menguji
+             Key B (trailer byte 8..13 / factory / turunan venue).
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.KEY_B_WRITE_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.KeyBWriteProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.KEY_B_WRITE_PROBE" />
+            </intent-filter>
+        </receiver>
+
+
+        <!-- ⭐⭐⭐ Probe PERSONALISASI TRAILER / INJECT KEY (10 Des 2026).
+             Jalur vendor: tulis kunci turunan venue ke Key A trailer sektor,
+             lalu tulis blok 4 = kunci kartu. Backup + restore otomatis.
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.TRAILER_PERSONALIZE_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.TrailerPersonalizeProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.TRAILER_PERSONALIZE_PROBE" />
+            </intent-filter>
+        </receiver>
+
+
+        <!-- ⭐⭐⭐ Probe JALUR TULIS KARTU (10 Des 2026).
+             Menguji: (a) Key A mana yang benar (trailer vs FF x 6),
+             (b) apakah jalur tulis dc_write_hex hidup (uji tulis no-op blok 5).
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.CARD_WRITE_PATH_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.CardWritePathProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.CARD_WRITE_PATH_PROBE" />
+            </intent-filter>
+        </receiver>
+
+
+        <!-- ⭐⭐⭐ Probe AUTH KUNCI TURUNAN (10 Des 2026).
+             Menguji apakah kartu persona personalisasi di level trailer:
+             auth sektor dengan kunci turunan venue, lalu (bila berhasil)
+             tulis blok 4 dengan kunci turunan + verifikasi native.
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.DERIVED_KEY_AUTH_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.DerivedKeyAuthProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.DERIVED_KEY_AUTH_PROBE" />
+            </intent-filter>
+        </receiver>
+
+
+        <!-- ⭐⭐⭐ Probe ACCESS BITS SEKTOR (read-only, 10 Des 2026).
+             Menentukan apakah blok 4 boleh ditulis dengan Key A atau butuh Key B
+             (penyebab `dc_write_hex` -&gt; FFFF saat personalisasi).
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.ACCESS_BITS_SECTOR_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.AccessBitsSectorProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.ACCESS_BITS_SECTOR_PROBE" />
+            </intent-filter>
+        </receiver>
+
+
+        <!-- ⭐⭐⭐ Probe PERSONALISASI KARTU (10 Des 2026).
+             mode=save : ambil kunci venue dari blok 4 kartu venue (read-only).
+             mode=apply : tulis kunci venue ke blok 4 kartu target + verifikasi
+                          native (Activate + ValidateKey). Backup + restore
+                          otomatis bila verifikasi gagal.
+             ⚠️ TIDAK pernah mendaftarkan kartu ke server.
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.PERSONALIZE_PROBE` dengan extra mode=save|apply -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.CardPersonalizeProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.PERSONALIZE_PROBE" />
+            </intent-filter>
+        </receiver>
+
+
+        <!-- ⭐⭐⭐ Probe RESEP PERSONALISASI KARTU (read-only, 10 Des 2026).
+             Menentukan "resep" penulisan kunci venue ke area kunci kartu
+             (blok 4/5/6) supaya kartu persona bisa diaktivasi native.
+             ⚠️ 100% READ-ONLY terhadap kartu (nol write).
+             ⚠️ Tidak mencetak secret — hanya verdict COCOK/TIDAK + sidik jari.
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.VENUE_KEY_RECIPE_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.VenueKeyRecipeProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.VENUE_KEY_RECIPE_PROBE" />
+            </intent-filter>
+        </receiver>
+
+
         <!-- ⭐⭐⭐ Probe INFO KARTU (read-only, Sesi C Tahap 6B, 9 Des 2026).
              Baca persona kartu lewat `mddTicketingCardInfoJNI`: cardExpirity,
              ticketExpirity, regDb, saldo. Inilah nilai yang native bandingkan

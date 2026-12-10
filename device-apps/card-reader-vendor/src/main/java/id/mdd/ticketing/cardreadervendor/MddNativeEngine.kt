@@ -348,6 +348,38 @@ class MddNativeEngine(
             .onFailure { Log.e(TAG, "loadKeys gagal: ${it.message}") }
     }
 
+    /**
+     * ⭐⭐⭐ Pasang **master key vendor** (MK, MC, WK) ke native lib.
+     *
+     * Ini API yang dipakai tool vendor "INJECT KEY → Master Card":
+     * `mddTicketingSetKey(MK, MC, WK)` + `mddTicketingLoadKey()`.
+     *
+     * ⚠️ Catatan: probe lama memanggilnya dengan isi SALAH ⇒ state kunci
+     * native rusak. Di sini isinya **triple venue asli** dari payload.
+     */
+    fun setVendorMasterKey(mk: String, mc: String, wk: String): Boolean {
+        val l = lib ?: return false
+        return runCatching {
+            l.mddTicketingSetKey(mk, mc, wk)
+            true
+        }.getOrElse {
+            Log.e(TAG, "setVendorMasterKey gagal: ${it.message}")
+            false
+        }
+    }
+
+    /** ⭐ Muat master key vendor ke reader/SAM. */
+    fun loadVendorKey(): Boolean {
+        val l = lib ?: return false
+        return runCatching {
+            l.mddTicketingLoadKey()
+            true
+        }.getOrElse {
+            Log.e(TAG, "loadVendorKey gagal: ${it.message}")
+            false
+        }
+    }
+
     // ── API sesi kartu vendor (Sesi C Tahap 2C) ──────────────────────────
 
     /**
