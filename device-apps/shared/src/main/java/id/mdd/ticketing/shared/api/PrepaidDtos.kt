@@ -176,6 +176,20 @@ data class ValidationCardData(
     @SerialName("card_extend_expirity") val cardExtendExpirity: String = "",
     @SerialName("card_number") val cardNumber: String = "",
     @SerialName("card_uid") val cardUid: String = "",
+    /**
+     * ⭐ Saldo prepaid kartu (sumber: `cards.balance_cached`).
+     *
+     * Dibaca LOKET untuk panel "Saldo:". Field ini eksplisit supaya tidak
+     * lagi tercampur dengan "deposit sewa" (kolom DB `cards.deposit_amount`,
+     * selalu 0 untuk kartu prepaid).
+     */
+    @SerialName("card_balance") val cardBalance: String = "",
+    /**
+     * ⚠️ Field warisan vendor — isinya **saldo prepaid** (bukan deposit sewa).
+     *
+     * Backend sudah mengisinya dari `balance_cached`. Jangan dipakai untuk
+     * "deposit sewa" — itu kolom DB `cards.deposit_amount` (0).
+     */
     @SerialName("card_deposit_amount") val cardDepositAmount: String = "",
     @SerialName("is_block") val isBlock: Boolean = false,
     @SerialName("is_exists") val isExists: Boolean = false,
