@@ -8,6 +8,8 @@ import id.mdd.ticketing.shared.card.CardKeys
 import id.mdd.ticketing.shared.card.CardReader
 import id.mdd.ticketing.shared.card.MifareCardSession
 import id.mdd.ticketing.shared.card.MifareLayout
+import id.mdd.ticketing.shared.card.NativeActivationPort
+import id.mdd.ticketing.shared.card.NativeCardActivator
 import id.mdd.ticketing.shared.card.ValueBlockActivator
 
 /**
@@ -41,19 +43,43 @@ class CardService(
      * `null`/kosong ⇒ jalur native tidak dipakai ⇒ fallback DECARD.
      */
     private val nativePayloadProvider: () -> String? = { null },
+    /**
+     * ⭐⭐⭐ Port aktivasi **native vendor** (Task 8, 10 Des 2026).
+     *
+     * ⭐ `null` ⇒ aktivasi jatuh ke jalur internal [ValueBlockActivator]
+     * (fallback). Ada ⇒ jalur native yang dipakai — karena `dc_write_hex` ke
+     * blok 12 **terbukti GAGAL `FFFF` di SEMUA kartu** (termasuk kartu venue
+     * yang top-up native-nya berhasil).
+     */
+    private val nativeActivationPort: NativeActivationPort? = null,
 ) {
     private val session = MifareCardSession(reader, keys)
 
     /**
-     * ⭐⭐⭐ Aktivator kartu — JALUR INTERNAL (bukan vendor JNI).
+     * ⭐⭐⭐ Aktivator kartu.
      *
-     * Menulis value block awal yang valid ke kartu yang masih kosong
-     * (blok 12). Kartu yang MAC-nya sudah valid **tidak pernah** ditulis
-     * ulang ⇒ kartu circulating yang sudah punya saldo tetap utuh.
+     * ⭐ **Jalur utama = NATIVE VENDOR** ([NativeCardActivator]) kalau port
+     * native tersedia. Alasannya (Task 8, 10 Des 2026): penulisan value block
+     * blok 12 lewat `dc_write_hex` **terbukti GAGAL `FFFF` di SEMUA kartu** —
+     * termasuk kartu venue `CB77F59F` yang top-up native-nya **berhasil**.
+     * Bukti keras:
+     * ```
+     * auth key A (FF×6) sektor 3        = LOLOS
+     * access bits 000070 → write A|B      = DIIZINKAN (key A sah)
+     * write no-op byte-identik            = GAGAL (FFFF)
+     * kandidat key B #0/#1/#2              = GAGAL
+     * dc_increment(12, 0) / decrement     = FFFF|Unknown
+     * ```
      *
+     * ⭐ **Fallback** = [ValueBlockActivator] (jalur internal) — hanya dipakai
+     * kalau port native tidak tersedia (mis. engine tanpa native).
+     *
+     * @see id.mdd.ticketing.shared.card.NativeCardActivator
      * @see id.mdd.ticketing.shared.card.ValueBlockActivator
      */
-    val activator: CardActivator = ValueBlockActivator(reader, keys)
+    val activator: CardActivator = nativeActivationPort
+        ?.let { NativeCardActivator(reader, it, keys) }
+        ?: ValueBlockActivator(reader, keys)
 
     /** Hasil pembacaan kartu (ringkas, tanpa data sensitif lain). */
     data class CardRead(

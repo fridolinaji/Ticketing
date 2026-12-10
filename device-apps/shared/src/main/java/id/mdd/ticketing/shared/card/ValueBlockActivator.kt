@@ -251,12 +251,33 @@ class ValueBlockActivator(
         // Kartu benar-benar kosong (semua 0xFF).
         if (isBlank(raw)) return true
 
-        // Counter `0xFF` = belum pernah ada transaksi.
-        val counter = raw[8].toInt() and 0xFF
-        if (counter != 0xFF) return false
+        val parsed = ValueBlock().parse(raw)
 
         // Saldo harus 0 — kalau ada uang di kartu, jangan disentuh.
-        val balance = ValueBlock().parse(raw).balance
-        return balance == 0
+        if (parsed.balance != 0) return false
+
+        // ⭐⭐⭐ `counter == 0xFF` **BUKAN** penanda "belum pernah dipakai"!
+        //
+        // Bukti keras (dump asli dua kartu, 5 & 10 Des 2026):
+        // ```
+        // venue CB77F59F pristine : 000000001F000000FFAFDFEF7DDF7AE4
+        //   saldo=0  ATC=0x1F(31)  counter=0xFF  macPrev=AFDFEF  MAC=LE valid
+        // kartu  2BD2FA9E pristine : 0000000000000000FFFFFFFFA56EE68C
+        //   saldo=0  ATC=0         counter=0xFF  macPrev=FFFFFF  MAC=BE valid
+        // ```
+        // ⇒ KEDUA kartu punya `counter == 0xFF` & `saldo == 0`, padahal kartu
+        // venue **sudah pernah dipakai** (ATC=31, macPrev ≠ FFFFFF).
+        //
+        // Penanda yang benar = ATC == 0 (tidak ada transaksi) DAN MAC-prev
+        // masih FFFFFF (tidak ada riwayat MAC sebelumnya).
+
+        // ATC = 0 ⇒ belum ada transaksi sama sekali.
+        if (parsed.atc != 0) return false
+
+        // MAC-prev masih FFFFFF ⇒ belum ada riwayat MAC sebelumnya.
+        val macPrev = parsed.previousMac
+        return macPrev[0] == 0xFF.toByte() &&
+            macPrev[1] == 0xFF.toByte() &&
+            macPrev[2] == 0xFF.toByte()
     }
 }

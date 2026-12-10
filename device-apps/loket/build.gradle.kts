@@ -20,6 +20,15 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // ⭐⭐⭐ `android.util.Log` tidak di-mock di unit test JVM ⇒ crash
+    //   "Method w in android.util.Log not mocked". Modul `shared` sudah
+    //   pakai `isReturnDefaultValues = true`; LOKET harus sama supaya
+    //   kode produksi yang logging (mis. `NativeCardActivator`) bisa
+    //   diuji di unit test.
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     // ⭐ P0-1 — signing APK.
     // Kalau `keystore.properties` tersedia (kunci klien) → dipakai.
     //

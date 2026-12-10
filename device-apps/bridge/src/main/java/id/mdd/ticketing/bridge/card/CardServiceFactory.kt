@@ -1,6 +1,7 @@
 package id.mdd.ticketing.bridge.card
 
 import android.content.Context
+import id.mdd.ticketing.cardreadervendor.MddNativeActivationPort
 import id.mdd.ticketing.cardreadervendor.SectorKeyProvider
 import id.mdd.ticketing.cardreadervendor.MddCardReader
 import id.mdd.ticketing.cardreadervendor.MddEngine
@@ -66,13 +67,35 @@ object CardServiceFactory {
         nativePayloadProvider: (() -> String?)? = null,
     ): CardService {
         val keys = loadSectorKeys()
+        val payloadSupplier = nativePayloadProvider ?: { null }
+
+        // ⭐⭐⭐ Port aktivasi NATIVE VENDOR (Task 8, 10 Des 2026).
+        //
+        // Penulisan value block blok 12 lewat `dc_write_hex` **terbukti GAGAL
+        // `FFFF` di SEMUA kartu** — termasuk kartu venue `CB77F59F` yang
+        // top-up native-nya **berhasil**. Jadi aktivasi kartu WAJIB lewat
+        // native vendor (`mddTicketingSetPerso`).
+        //
+        // ⚠️ Port ini memakai **payload venue apa adanya** — TIDAK pernah
+        //    forge `MDD_WK` di jalur tulis (forge ⇒ `0x5001`).
+        val nativePort = (engine as? MddNativeEngine)?.let { nativeEngine ->
+            MddNativeActivationPort(
+                context = context.applicationContext,
+                engine = nativeEngine,
+                payloadProvider = payloadSupplier,
+            )
+        }
+
         return CardService(
             reader = MddCardReader(engine),
             keys = keys,
             // ⭐ `MddEngine` (interface) tidak punya `openVendorSession` /
             //   `topUpWithOutcome` ⇒ cast ke kontrak native-nya.
             nativeEngine = engine as? NativeCardEngine,
-            nativePayloadProvider = nativePayloadProvider ?: { null },
+            nativePayloadProvider = payloadSupplier,
+            // ⭐ Aktivasi lewat native (kalau engine native tersedia);
+            //   kalau tidak ⇒ fallback `ValueBlockActivator` (internal).
+            nativeActivationPort = nativePort,
         )
     }
 

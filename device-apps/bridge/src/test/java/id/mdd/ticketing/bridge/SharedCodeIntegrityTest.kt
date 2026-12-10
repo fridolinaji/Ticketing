@@ -169,8 +169,22 @@ class SharedCodeIntegrityTest {
             //   `topUpWithOutcome().ok` wajib true, mismatch saldo tetap
             //   dilempar ⇒ tidak ada credit server tanpa write fisik sukses.
             //   Cover oleh `CardServiceNativeTopUpTest`.
+            // ⭐⭐⭐ Diperbarui 10 Des 2026 — Task 8 (aktivasi kartu native).
+            //   Perubahan **ADITIF + 1 PERILAKU**:
+            //   1. `CardService` kini menerima `nativeActivationPort` (opsional).
+            //   2. `activator` memakai **NativeCardActivator** kalau port
+            //      native tersedia; kalau tidak ⇒ fallback
+            //      `ValueBlockActivator` (internal). TIDAK ada logika
+            //      value block / MAC / top-up / deduct yang berubah.
+            //   Alasan: penulisan value block blok 12 lewat `dc_write_hex`
+            //   **terbukti GAGAL `FFFF` di SEMUA kartu** (termasuk kartu venue
+            //   `CB77F59F` yang top-up native-nya berhasil) ⇒ aktivasi WAJIB
+            //   lewat native vendor (`mddTicketingSetPerso`).
+            //   Fail-closed TIDAK berubah: aktivasi gagal ⇒ registrasi
+            //   tidak lanjut ke server.
+            //   Cover oleh `NativeCardActivatorTest` + `LoketNativeActivationTest`.
             "bridge/src/main/java/id/mdd/ticketing/bridge/card/CardService.kt" to
-                "847b917f4dbbfcae7de41d352507ad212d01d46c8b63cccc603a521d2c788860",
+                "e53215d97405b1aa19877e7aee9a7298b78ff9f2084c0d9585d8766f4afc3749",
             // ⭐ Ditambahkan 25 Nov 2026 — F8.1. `CardGateFlow` memuat aturan
             //   "palang hanya boleh dibuka setelah deduct sukses" ⇒ wajib
             //   tamper-proof.
