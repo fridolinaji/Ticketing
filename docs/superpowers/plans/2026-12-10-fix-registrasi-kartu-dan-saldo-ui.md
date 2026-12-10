@@ -1,5 +1,52 @@
 # Fix Bug Registrasi Kartu & Saldo UI — Implementation Plan
 
+> **Status (10 Des 2026):** Task 1–5 ✅ **SELESAI & terverifikasi** (semua load-bearing).
+> Task 6 (build + deploy APK) & Task 7 (verifikasi lapangan) ⏳ **belum** —
+> butuh kartu fisik di reader (`2BD2FA9E` untuk registrasi, `CB77F59F` untuk cek saldo).
+>
+> | Task | Commit | Status |
+> |:-:|:--|:--|
+> | 1 — backend kirim saldo prepaid | `d8d27a4` | ✅ RED→GREEN, load-bearing terbukti, `628 passed` |
+> | 2 — DTO `cardBalance` | `b1f20dc` | ✅ BUILD SUCCESSFUL |
+> | 3 — LOKET panel "Saldo:" | `393ccc7` | ✅ RED→GREEN, load-bearing terbukti |
+> | 4 — `verify()` MAC big-endian | `393ccc7` | ✅ RED→GREEN, load-bearing terbukti |
+> | 5 — aktivasi kartu persona vendor | `695f475` | ✅ RED→GREEN, load-bearing terbukti |
+> | 6 — build & deploy APK | — | ✅ `assembleDebug` sukses · `pm install` Success · APK terpasang |
+> | 7 — verifikasi lapangan | — | 🟡 **BUG #1 ✅** (panel "Saldo: Rp75.000" di layar + server live `card_balance='75000'`) · **BUG #2 ⛔ blocker baru** |
+>
+> ⛔ **TEMUAN DECISIVE (10 Des) — akar sebenarnya Bug #2**
+>
+> `dc_write_hex` ke blok 12 **GAGAL `FFFF` di SEMUA kartu**, termasuk kartu
+> venue `CB77F59F` yang top-up native-nya **berhasil**. Bukti keras
+> (2× di hardware):
+> ```
+> auth key A (FF×6) sektor 3        = LOLOS
+> byte access trailer[4..6] = 000070 → C1=0 C2=0 C3=0 ⇒ write A|B DIIZINKAN
+> write no-op byte-identik           = GAGAL (FFFF)
+> kandidat key B #0/#1/#2             = GAGAL
+> dc_increment(12, 0) / decrement     = FFFF|Unknown
+> blok 12 SESUDAH                    = UTUH (tidak ada kerusakan)
+> ```
+> ⇒ `ValueBlockActivator` (jalur internal `dc_write_hex`) **tidak pernah
+> bisa mengaktifkan kartu mana pun**. Hipotesis "access bits" sudah
+> dibatalkan 7 Des (Index.md Sesi C Tahap 2I).
+>
+> ⇒ **Perbaikan Task 5 = ganti jalur aktivasi ke NATIVE vendor**
+> (`mddTicketingActivate` + `mddTicketingSetPerso`), persis seperti top-up.
+> Binding native sudah tersedia di `mddMoneyLib.kt` + `MddNativeEngine`
+> (`openVendorSession`, `topUpWithOutcome`, `activateLibrary`, `validateKey`).
+>
+> ⇒ **Tugas baru (Task 8):** `CardActivator` native — `ValueBlockActivator`
+> jadi **fallback** (hanya untuk kartu yang value block-nya valid & sudah
+> aktif), jalur utama = native `SetPerso`. Sequencing native (dari korpus
+> vendor `MifareTicketingV2.postPersoCardPOSTask`):
+> `findCard → getCardType → getCardInfoNative → getRegDB → checkHostValidation
+> → mddTicketingSetPerso(name, regDb, cSessionId, hostCardExpirity, version,
+> deposit, minBalance, out)`.
+>
+> ⭐ MAC dual-endian (Task 4) tetap dibutuhkan untuk **membaca** saldo
+> (venue LE, kartu persona BE).
+
 > **For Hermes:** Use subagent-driven-development skill to implement this plan task-by-task.
 
 **Goal:** (1) Panel "Saldo:" di LOKET menampilkan saldo prepaid yang benar (bukan selalu Rp0). (2) Registrasi kartu via UI berhasil untuk kartu yang sudah ber-persona vendor (value block belum pernah dipakai), tanpa membuka celah menimpa kartu circulating.
