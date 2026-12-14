@@ -168,25 +168,32 @@ Tidak ada perubahan UI. Alur yang dipakai **sudah ada** di LOKET:
 #### Task 0.5 — ⭐ Petakan kartu kandidat (pilih target PERSO)
 **Files:** `vendor/mdd/dumps/` (baru), `vendor/mdd/CARD-MAP.md` (baru)
 
+**STATUS: ✅ SELESAI (14 Des) — TARGET FINAL: `54082C39`** (dump fisik + AUTH + WRITE probe)
+
 **UID kartu yang TERKONFIRMASI ada di catatan Obsidian (3 kartu):**
 
-| UID | Sumber | Status yang diketahui |
+| UID | Sumber | Status **setelah dump 14 Des** |
 |:--|:--|:--|
 | `CB77F59F` | kartu venue TKL | ⛔ **JANGAN tulis** — sudah aktif, saldo 75.000, `LOCK_CARD=1`. Hanya boleh **read** (sumber master key) |
 | `2BD2FA9E` | kartu stock (Sesi G, 11 Des) | 🔴 PERSO BELUM — blok 4/5/6 NOL, marker trailer `078F0F00`, semua write `FFFF` |
-| `54082C39` | kartu uji F8.2b (26 Nov) | ❓ **Belum pernah di-dump 64 blok** — status PERSO tidak diketahui. ⭐ Kandidat virgin |
+| `54082C39` | kartu uji F8.2b (26 Nov) | ✅ **TARGET FINAL** — 64/64 blok terbaca, **SUDAH terpersona untuk venue kita**, **EXPIRED 26 Nov 2026**, Key B venue auth 16/16, write 9000 |
 
-1. ⛔ **BLOCKER: reader DECARD masih di TABLET** — `pyscard` PC = `READERS: []`.
-   Aji harus **colok reader ke PC** (Fase 1). Setelah itu dump jalan.
-   ⭐ Tools sudah siap & teruji: `python vendor/mdd/tools/dump_card.py --out ...` (READ-ONLY).
-1b. Dump kartu **stock `2BD2FA9E`**, **`54082C39`**, dan **kartu baru dari klien** bila ada (Aji: taruh kartu di reader PC, satu per satu).
-2. Catat per kartu: **trailer blok 3 & 7** (byte 0..5 = Key A? byte 6..9 = access bits + GPB), **blok 4/5/6** (master key + persona + CRC), **counter value block**.
-3. **Klasifikasikan** tiap kartu: `VIRGIN` (trailer Key A = `FF`×6, akses tulis normal) vs `SUDAH-PERSO` (marker `078F0F00` / `70FF0800` di trailer) vs `SEKOLAH-KUNCI` (Key A = `00`×6).
-4. **Putuskan target**:
-   - Kalau ada kartu **VIRGIN** ⇒ jalur PERSO vendor (tool `PersoMCardApp` / `postPersoCard`) → **paling bersih**.
-   - Kalau semua kartu `SUDAH-PERSO` ⇒ jalur **"Duplicate WORKING CARD"** (master card venue `CB77F59F` → kartu stock) ⇒ butuh Task 0.3 sebagai peta.
-5. Tulis verdict + alasannya di `vendor/mdd/CARD-MAP.md`.
-**Verify:** `CARD-MAP.md` menyebut **1 kartu target** + 1 kalimat bukti (byte mana yang jadi dasar).
+**HASIL (semua terverifikasi dengan output alat, 14 Des):**
+
+| Uji | Alat | Hasil |
+|:--|:--|:--|
+| Dump 64 blok | `dump_card.py` (pyscard) | ✅ **64/64 valid, 0 invalid** → `vendor/mdd/dumps/pre-54082C39.txt` |
+| Klasifikasi | analisis blok | **SUDAH-PERSO untuk venue kita** — B01 `MDD TICKETING`, B04 ASCII `GUEST1764110978`, B06 `regDb=1764110978000000` |
+| AUTH Key B venue | `auth_probe.py` (LOAD KEY + AUTH) | ✅ **16/16 sektor LOLOS** (canary `0B55F49F` = 0/16) |
+| WRITE | `write_probe.py` (no-op, byte identik) | ✅ **SW=9000 + readback IDENTIK** di B04/B05/B06/B08; dump sesudah **64/64 identik** |
+
+**⛔ KOREKSI PLAN (temuan faktual menggantikan asumsi awal):**
+1. ~~Kandidat virgin~~ → **`54082C39` BUKAN virgin**: sudah terpersona, `regDb` = sesi **25 Nov 2025**, expiry **26 Nov 2026** (sudah lewat).
+2. ~~Jalur "Duplicate WORKING CARD"~~ → **TIDAK PERLU**. Kartu target sudah punya hierarki kunci venue (Key B auth 16/16) + MAC value block format venue (LE). Yang dibutuhkan = **re-persona** (expiry baru + `regDb` baru) — persis seperti yang sukses di `CB77F59F` (9 Des).
+3. ~~CRC persona B06 = crc32 BE~~ → ⛔ **TERBUKTI SALAH** (lihat Task 0.7). B06 venue = **MAC keyed**, bukan CRC-32 polos. Hanya kartu canary yang CRC polos.
+4. **Target `54082C39` = kartu kohort yang sama dengan `CB77F59F`** (issued Nov 2025, expiry Nov 2026) ⇒ jalur native yang sudah terbukti **berlaku** untuknya.
+
+**Verify:** `vendor/mdd/CARD-MAP.md` menyebut 1 kartu target + bukti byte (lihat file tersebut).
 
 #### Task 0.6 — Gerbang keputusan Fase 1
 **STATUS: ✅ SELESAI (14 Des) — KEPUTUSAN: P1a (OFFLINE)**
@@ -195,78 +202,142 @@ Tidak ada perubahan UI. Alur yang dipakai **sudah ada** di LOKET:
 |:--|:--|:--|
 | **P1a — tool OFFLINE** | ⭐ **DIPILIH** | `write_working_card` & `load_master` **nol panggilan HTTP** (verified: `names` tanpa `requests`/`post`). Alur `Load MASTER CARD` → `Duplicate WORKING CARD` → `Fix CRC` → `Read Card` jalan tanpa MDD server |
 | P1b — butuh server | ❌ tidak | Opsi B (`vendor-compat`) **tidak dibutuhkan** untuk target hari ini. Tetap jadi fallback kalau `Post Perso`/`Aktifasi` diminta |
-| P1c — target kartu virgin | ⏳ pending | Tergantung hasil dump Task 0.5. Tapi ⛔ **`perso_card` MATI** untuk `2BD2FA9E` & `0B55F49F` (marker `078F0F00`) ⇒ hanya `Duplicate WORKING CARD` yang viable |
+| P1c — target kartu virgin | ❌ **BATAL** | Dump 14 Des membuktikan `54082C39` **sudah terpersona** (bukan virgin) ⇒ jalur PERSO vendor **tidak dipakai** |
 
-**⭐ Konsekuensi untuk Fase 1:** jalankan tool vendor **tanpa** `MDD_SERVER` (atau dengan `MDD_SERVER` kosong).
-Env var yang perlu: `CARD_READER=D8`, `LOCK_CARD=1`, `DEBUG_MODE=0`, `HOST_PORT=8000`.
-`WORK.KEY` **wajib** ada di folder kerja tool (mode 600).
+**⭐ Konsekuensi untuk Fase 1 (REVISI 14 Des):** jalur **tool vendor offline** (`Duplicate WORKING CARD`) **TIDAK dipakai** —
+kartu target sudah membawa hierarki kunci venue, jadi yang kurang cuma **re-persona** (expiry + `regDb` baru).
+Re-persona harus lewat **native vendor** (`mddTicketingSetPerso`) ⇒ **harus di tablet** (pustaka native ARM hanya ada di tablet).
+Konsekuensi: reader **tidak perlu**vpindah ke PC untuk write; cukup PC untuk dump/verifikasi byte.
 
----
+**Env var tool vendor (TAK perlu dijalankan)**: `CARD_READER=D8`, `LOCK_CARD=1`, `DEBUG_MODE=0`, `HOST_PORT=8000`.
 
-### 🟡 FASE 1 — Persiapan eksekusi writer (butuh Aji)
+#### Task 0.7 — ⭐ Koreksi skema CRC/MAC blok persona (14 Des)
+**Files:** `vendor/mdd/ACT-READING.md` (catatan), `vendor/mdd/CARD-MAP.md`
 
-#### Task 1.1 — Pindahkan reader DECARD ke PC
-**Butuh Aji:** unplug reader dari tablet → colok ke PC USB.
-**Kenapa:** tool vendor = Windows + PCSC; `pyscard` di PC saat ini `READERS: []`.
-**Verify:** `python -c "from smartcard.System import readers; print(readers())"` → 1 reader `DC.Ltd Smart Card Reader 0`.
-⚠️ **Aturan Emas D2 Mini:** kabel ADB Micro-USB **dicabut** dari PC agar port USB-A host tablet tetap menyalakan reader DECARD (state `mtp,adb` = gadget ⇒ reader mati power `open result = -4`). Akses tablet tetap via **TCP `192.168.1.22:5555`**.
+**Temuan (bukti komputasi, 3 sampel):**
 
-#### Task 1.2 — Backup byte kartu target (WAJIB)
-```bash
-python vendor/mdd/tools/dump_card.py --out vendor/mdd/dumps/pre-<UID>.txt
-```
-**Verify:** 64/64 blok terbaca; simpan juga di Obsidian (tanpa secret).
+| Blok | Canari `0B55F49F` | Target `54082C39` | Venue `CB77F59F` |
+|:--|:--|:--|:--|
+| B06 (persona) | ✅ `crc32(B06[0:12], seed=0)` **BE** | ❌ **tidak cocok** CRC-32 polos (seed 0..65535, 4 cakupan data) | ❌ sama |
+| B08/B09 (expiry) | ✅ `crc32(B[0:12], seed=0)` **LE** | ✅ **LE-MATCH** | ✅ **LE-MATCH** |
+| B12/B13 (value block) | ✅ **LE-MATCH** | ✅ **LE-MATCH** (venue format) | ✅ **LE-MATCH** |
 
-#### Task 1.3 — Smoke test tool vendor (GUI, tanpa kartu dulu)
-Jalankan `ActivationMCardApp.exe` → pastikan GUI naik → **tidak** klik tombol tulis dulu.
-**Verify:** screenshot GUI; catat versi/label.
+⇒ **B06 = MAC keyed venue** (butuh `MDD_MC`/kunci master) — **tidak bisa direplikasi di PC** tanpa material venue.
+⇒ **Konsekuensi:** write persona **wajib native** (tablet). PC hanya untuk **dump + diff + verifikasi**.
+⛔ Klaim lama "CRC B06 = crc32 BE" diARKAN **SALAH** dan dikoreksi di sini.
 
 ---
 
-### 🔵 FASE 2 — Persona/inject kartu target (field work)
+### 🟡 FASE 1 — Pemetaan kartu target di PC (SELESAI 14 Des)
 
-#### Task 2.1 — Jalankan alur vendor sesuai verdict Fase 0
-- **Verdict "virgin"** → `PersoMCardApp` (atau `ActivationMCardApp` → `Post Perso`): isi `Marketing Name` + `Group Name` ⇒ `Post Perso`.
-- **Verdict "stock"** → `ActivationMCardApp`: `Load MASTER CARD` (taruh `CB77F59F`) → `Duplicate WORKING CARD` (taruh `2BD2FA9E`).
-- **Jangan** sentuh kartu venue `CB77F59F` selain sebagai "master card" (⚠️ `LOCK_CARD=1` ⇒ tidak bisa dipersona ulang).
+#### Task 1.1 — Pindahkan reader DECARD ke PC — **✅ SELESAI**
+Aji: unplug reader dari tablet → colok ke PC USB.
+**Verify:** `pyscard` → 1 reader `DC.Ltd Smart Card Reader 0`.
+⚠️ **Aturan Emas D2 Mini:** kabel ADB Micro-USB **dicabut** dari PC agar port USB-A host tablet tetap menyalakan reader DECARD. Akses tablet tetap via **TCP `192.168.1.22:5555`**.
 
-#### Task 2.2 — Verifikasi per-byte
+#### Task 1.2 — Backup byte kartu target (WAJIB) — **✅ SELESAI**
 ```bash
-python vendor/mdd/tools/dump_card.py --out vendor/mdd/dumps/post-<UID>.txt
-python vendor/mdd/tools/dump_card.py --diff pre-<UID>.txt post-<UID>.txt
+python vendor/mdd/tools/dump_card.py --out vendor/mdd/dumps/pre-54082C39.txt
 ```
-**Acceptance:** blok yang berubah **persis** yang tertulis di `ACT-READING.md` (Task 0.3) — bukan "随便" berubah. CRC persona valid (BE). Trailer sesuai YANG ADA di vendor (tidak menebak).
+**Verify:** ✅ **64/64 blok valid, 0 invalid**. Disimpan gitignored + Obsidian (tanpa secret).
 
-#### Task 2.3 — Gerbang keras
-- Gagal ⇒ **STOP**, tulis `vendor/mdd/FAILED-<tanggal>.md` berisi: kode error persis, dump sebelum/sesudah, dan **1 hipotesis**. Jangan lanjut ke Fase 3 dengan kartu setengah jadi.
-- Berhasil ⇒ lanjut.
+#### Task 1.3 — Uji AUTH + WRITE di PC — **✅ SELESAI**
+```bash
+python vendor/mdd/tools/auth_probe.py  --uid 54082C39   # LOAD KEY + AUTH, read-only
+python vendor/mdd/tools/write_probe.py --uid 54082C39   # no-op write, byte identik
+```
+**Verify:** AUTH **16/16 sektor** (canary 0/16); WRITE **9000 + readback IDENTIK**; dump sesudah **64/64 identik** ⇒ kartu utuh, tidak ada efek samping.
+
+#### Task 1.4 — Smoke test tool vendor — **⏭️ DILEWATI (tidak perlu)**
+Verdict Task 0.6 P1c sudah BATAL ⇒ tool vendor offline tidak dijalankan. Bukti: kartu target sudah punya hierarki kunci venue.
+
+---
+
+### 🔵 FASE 2 — Re-persona kartu target (field work, di TABLET)
+
+> **⭐ Jalur ini PERSIS sama dengan yang sukses untuk `CB77F59F` pada 9 Des 2026**
+> (`VendorPostPersoProbe` → native `mddTicketingSetPerso` → `mddTicketingSetCardType(3)`).
+> Perbedaan: `CB77F59F` butuh re-persona karena **expiry**; `54082C39` butuh sama (**expiry 26 Nov 2026 sudah lewat**).
+
+#### Task 2.1 — Reader kembali ke tablet (**butuh Aji**)
+Aji: unplug reader dari PC → colok ke port USB-A tablet (port dekat tombol power, sesuai manual SUNMI).
+**Verify (via TCP):** `adb -s 192.168.1.22:5555 shell "logcat -d | grep -E 'UsbAttach|Added device' | tail -3"` → `Added device UsbDevice[... vid=9595 pid=40961 ... DC.Ltd]`.
+
+#### Task 2.2 — Prasyarat tablet (SUDAH SIAP, verifikasi ulang saat eksekusi)
+| Prasyarat | Status 14 Des | Cara verifikasi ulang |
+|:--|:--|:--|
+| ADB over TCP | ✅ `192.168.1.22:5555` `device` | `adb devices -l` |
+| Backend hidup | ✅ PHP 8.5 di `0.0.0.0:8137` | `ss -ltnp \| grep 8137` |
+| **base_url LOKET** | ✅ **DIPERBAIKI**: `192.168.1.43` → **`192.168.1.24`** (IP lama mati ⇒ HTTP 000) | `run-as ... cat files/datastore/ticketing_device_config.preferences_pb` |
+| Tablet → backend | ✅ HTTP **405** (route ada, butuh POST) | `adb shell 'curl -o /dev/null -w "%{http_code}" http://192.168.1.24:8137/api/v1/card/register'` |
+| Parity kunci device | ✅ **MATCH** (`sha256_12=6c1b10d76a6d` device == server) | `DeviceKeyService::keyFor()` vs `shared_key_hex` tablet |
+| Payload venue | ✅ `files/vendor_dr.hex` (945 B) + `master_card_key.bin` (16 B) | `run-as ... ls files/` |
+| Probe re-persona | ✅ `POST_PERSONO_PROBE` terdaftar di APK 0.1.0 | `dumpsys package ... \| grep POST_PERSONO` |
+
+> ℹ️ **`adb reverse` TIDAK diperlukan** — base_url LOKET memakai IP LAN PC (`192.168.1.24`), bukan `127.0.0.1`.
+
+#### Task 2.3 — ⭐ Re-persona native (WRITE ke kartu target)
+```bash
+# stop LOKET dulu (engine native mengunci reader)
+adb -s 192.168.1.22:5555 shell am force-stop id.mdd.ticketing.loket.debug
+# capture log
+adb -s 192.168.1.22:5555 logcat -s VendorPostPerso:V VendorSession:V MddNativeEngine:V
+# jalankan probe (delta default 31536000 dtk = 365 hari)
+adb -s 192.168.1.22:5555 shell am broadcast \
+  -a id.mdd.ticketing.cardreadervendor.POST_PERSONO_PROBE \
+  -n id.mdd.ticketing.loket.debug/id.mdd.ticketing.cardreadervendor.VendorPostPersoProbe\$ProbeReceiver
+```
+**Acceptance (WAJIB semua):**
+1. Log `probe: mddTicketingSetPerso OK` (tanpa `GAGAL err=0x....`).
+2. Log `probe: SESUDAH persona: expiry=<epoch>` ⇒ epoch ≈ `cSessionId + 31536000` (**≥ 2027-12**).
+3. Log `probe: SESUDAH persona: regDb=<16 digit>` ⇒ **beda** dari `1764110978000000` (issued baru).
+4. `mddTicketingSetCardType(3)` ok=true.
+5. **Read-back**: log `probe: SESUDAH persona: ... tipe=3`.
+
+#### Task 2.4 — Verifikasi per-byte (dump sesudah + diff)
+**Penting:** dump PC hanya bisa kalau reader di PC. Dua opsi:
+- **Opsi A (disarankan):** dump dari tablet via probe `CARD_FULL_DUMP` (hex per blok) ⇒ bandingkan dengan baseline PC.
+- **Opsi B:** pindah reader balik ke PC ⇒ `dump_card.py --out vendor/mdd/dumps/post-54082C39.txt` ⇒ diff per blok.
+```bash
+python vendor/mdd/tools/dump_card.py --diff vendor/mdd/dumps/pre-54082C39.txt vendor/mdd/dumps/post-54082C39.txt
+```
+**Acceptance:** blok berubah **hanya** yang SHOULD berubah:
+| Blok | Perubahan yang diharapkan |
+|:--|:--|
+| B04 | nama persona (tetap `GUEST…` atau versi native) |
+| B06 | `regDb` **baru** + typefield + **MAC keyed** baru (⛔ BUKAN CRC polos — lihat Task 0.7) |
+| B08/B09 | expiry **baru** (≥ 2027-12), CRC-32 **LE** valid |
+| B12/B13 | counter naik (ATC), MAC **LE** valid |
+| Trailer | **TIDAK** berubah |
+
+#### Task 2.5 — Gerbang keras
+- Gagal ⇒ **STOP**, tulis `vendor/mdd/FAILED-2026-12-14.md`: kode error persis, dump sebelum/sesudah, 1 hipotesis. Jangan lanjut dengan kartu setengah jadi.
+- Berhasil ⇒ lanjut Fase 3.
 
 ---
 
 ### 🟢 FASE 3 — Aktivasi + pakai di LOKET (jalur terbukti)
 
-#### Task 3.1 — Reader kembali ke tablet
-Aji: unplug reader dari PC → colok ke port USB-A tablet (port dekat tombol power, sesuai manual SUNMI).
-**Verify (via TCP):** `adb -s 192.168.1.22:5555 shell "logcat -d | grep -E 'UsbAttach|Added device' | tail -3"` → `Added device UsbDevice[... vid=9595 pid=40961 ... DC.Ltd]`.
-
-#### Task 3.2 — Reverse tunnel server (kalau belum ada)
+#### Task 3.1 — Registrasi kartu ke backend (LOKET 1 klik)
+1. Buka LOKET (`id.mdd.ticketing.loket.debug`, 0.1.0, terpasang).
+2. Tap kartu target ⇒ UI baca UID.
+3. Klik **"Daftarkan kartu ini"** ⇒ `LoketCardCoordinator.registerCard()` → `detect` → `activate` → `POST /api/v1/card/register`.
+   ⚠️ **Penting:** `NativeCardActivator` **melewati** write karena MAC value block target valid & ATC≠0 ⇒ **re-persona WAJIB sudah done di Task 2.3** ( kalau tidak, expiry masih lama dan top-up ditolak native `0x100f`).
+**Acceptance:** baris DB `cards` untuk UID `54082C39`, `status=active`; `reg_db` terisi; banner **"Kunci perangkat: OK"**.
+**Verifikasi DB:**
 ```bash
-adb -s 192.168.1.22:5555 reverse tcp:8137 tcp:8137
-adb -s 192.168.1.22:5555 reverse --list     # harus ada tcp:8137
+cd backend && php artisan tinker --execute='
+$c = new class extends Illuminate\Database\Eloquent\Model { protected $table="cards"; };
+foreach ($c::where("card_uid","54082C39")->get() as $r) {
+  echo "id=$r->id uid=$r->card_uid reg_db=$r->reg_db type=$r->card_type exp=$r->card_expirity bal=$r->balance_cached status=$r->status\n";
+}'
 ```
-**Verify:** dari tablet `curl 127.0.0.1:8137` → 200.
 
-#### Task 3.3 — Aktivasi di UI LOKET (1 klik)
-1. Buka LOKET (`id.mdd.ticketing.loket.debug`, versi 0.1.0 — sudah terpasang).
-2. Tap kartu target ⇒ UI baca UID + tipe.
-3. Klik **"Daftarkan kartu ini"** ⇒ `LoketCardCoordinator.registerCard()` → `detect` → `activate` (native `mddTicketingActivate`) → `POST /api/v1/card/register`.
-**Acceptance:** baris DB `cards` untuk UID target, `status=active`, `reg_db` terisi; banner **"Kunci perangkat: OK"**.
-
-#### Task 3.4 — ⭐ Top-up via UI (bukti "langsung dipakai")
-1. Tap **Top Up** Rp50.000 ⇒ tulis fisik dulu (native), baru kredit server.
+#### Task 3.2 — ⭐ Top-up via UI (bukti "langsung dipakai")
+1. Tap **Top Up** ⇒ tulis fisik dulu (native), baru kredit server.
 2. Bukti 3 lapis:
-   - **Fisik**: dump blok 12/13/14 sebelum & sesudah (counter naik, saldo naik).
-   - **Server**: `cards.balance_cached` naik; `card_sessions`/ledger mencatat 1 top-up.
+   - **Fisik**: dump blok 12/13 sebelum & sesudah (counter naik, saldo naik, MAC LE valid).
+   - **Server**: `cards.balance_cached` naik; `card_transactions` + `card_histories` mencatat 1 top-up.
    - **UI**: screenshot LOKET menunjukkan saldo.
 **Acceptance:** `saldo_fisik == saldo_server` (selisih 0).
 
