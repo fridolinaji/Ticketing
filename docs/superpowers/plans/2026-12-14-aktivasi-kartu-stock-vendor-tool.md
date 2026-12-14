@@ -650,13 +650,15 @@ flow vendor (yang sudah absolut) ⇒ ambigu.
 
 **Test:** `shared` + `card-reader-vendor` + `loket` — lihat §Test.
 
-**Test (14 Des 2026, fresh run):**
+**Test (14 Des 2026, fresh run — XML < 12 menit, bukan cache):**
 | Module | Tes | Hasil |
 |:--|:--|:--|
-| `shared` | (termasuk 2 test persona baru) | hijau |
-| `card-reader-vendor` | 230 | hijau |
+| `shared` | 322 (termasuk 3 test persona + 3 test kontrak DTO) | hijau |
+| `card-reader-vendor` | 232 | hijau |
 | `loket` | 104 | hijau |
-| **Total repo** | **996** | **0 failure / 0 error / 0 skipped** |
+| **Total fresh** | **658** | **0 failure / 0 error / 0 skipped** |
+| Backend `php artisan test --testsuite=Feature` | 616 passed (2422 assertions) | hijau |
+| Backend `PrepaidCardRegisterTest` (2 test T3.5 baru) | 6 passed (26 assertions) | hijau |
 
 **Deploy ke tablet (langkah 5):**
 `device-apps/tools/deploy_loket_tablet.sh` — install APK LOKET (reinstall, data app
@@ -664,6 +666,20 @@ dipertahankan) → force-stop → relaunch → cek versi → cek crash fatal.
 `device-apps/tools/verify_persona_ondevice.sh` — probe `PERSONA_DIAG_PROBE`
 (read-only) untuk memastikan native bisa read-back `reg_db`/`card_type`/`card_expirity`
 dari kartu fisik, lalu dibandingkan dengan nilai di server.
+
+### ✅ HASIL AKHIR (16 Des 2026)
+
+| Item | Status | Bukti |
+|:--|:--|:--|
+| Compile T3.5 + fix expiry | ✅ | `BUILD SUCCESSFUL` |
+| Test Android | ✅ | 658 fresh, 0 failure |
+| Test backend | ✅ | 616 passed + 6 passed |
+| **Backup DB sebelum deploy** | ✅ | `vendor/mdd/backups/pre-deploy-2026-12-14-full.sql` (217.077 byte, 59 tabel, isi `cards` terbaca) |
+| **Deploy APK ke tablet** | ✅ | `install -r` Success, `lastUpdateTime=16:16:55`, tanpa crash |
+| App LOKET jalan setelah deploy | ✅ | `Kunci perangkat: OK` · `54082C39` · `Saldo: Rp100.000` |
+| Native read-back persona on-device | ✅ | `GetCardType out=3` · `GetRegDb=1797235178000000` · `cardExpirity=1828771178` |
+| Kontrak payload → backend → DB | ✅ | `evidence_register_persona.sh`: `reg_db=1797235178000000 \| card_type=3 \| card_expirity=2027-12-14`, baris uji dihapus (total kartu kembali 2) |
+| Commit | ✅ | `776f2bf` |
 
 **⚠️ Catatan satu-kartu (realitas operasional):**
 T3.5 (kirim profil persona saat registrasi) **butuh kartu yang belum terdaftar**
