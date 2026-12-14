@@ -1,7 +1,9 @@
 package id.mdd.ticketing.loket.domain
 
 import id.mdd.ticketing.bridge.card.CardService
+import android.util.Log
 import id.mdd.ticketing.shared.card.CardActivator
+import id.mdd.ticketing.shared.card.PersonaProfile
 import id.mdd.ticketing.shared.api.TicketingCode
 import id.mdd.ticketing.shared.card.CardException
 
@@ -208,10 +210,24 @@ class LoketCardCoordinator(
             val balance = runCatching { cardService.read(timeoutMs = timeoutMs).balance }
                 .getOrElse { 0 }
 
+            // ⭐⭐⭐ PROFIL PERSONA — read-back dari kartu fisik.
+            //
+            // Server butuh `reg_db`/`card_type`/`card_expirity` supaya
+            // proteksi expiry-nya aktif. Nilai diambil dari KARTU (bukan dari
+            // memori app) ⇒ yang terkirim selalu mencerminkan kartu sebenarnya.
+            //
+            // ⚠️ Kegagalan baca TIDAK memblokir registrasi (kartu sudah aktif
+            //    & valid) — kolom persona akan kosong, sama seperti sebelumnya.
+            val persona = runCatching { activator?.readPersonaProfile() }.getOrNull()
+            if (persona == null) {
+                Log.w(TAG, "registrasi: profil persona tidak terbaca — kolom persona kosong")
+            }
+
             RegistrationOutcome(
                 cardUidHex = detectedUid,
                 cardNumber = cardNumber.orEmpty(),
                 balance = balance,
+                persona = persona,
             )
         }
     }
@@ -224,6 +240,11 @@ class LoketCardCoordinator(
         val cardNumber: String,
         /** Saldo kartu saat registrasi. */
         val balance: Int,
+        /**
+         * ⭐ Profil persona kartu hasil read-back (read-only dari kartu).
+         * `null` kalau tidak terbaca ⇒ kolom persona di server tetap kosong.
+         */
+        val persona: PersonaProfile? = null,
     )
 
     /**
@@ -237,4 +258,9 @@ class LoketCardCoordinator(
         timeoutMs: Int = 5000,
         expectedUidHex: String? = null,
     ): TopUpOutcome = refundToCard(amount, timeoutMs, expectedUidHex)
+
+    companion object {
+        /** Tag log untuk koordinator kartu LOKET. */
+        const val TAG = "LoketCardCoordinator"
+    }
 }

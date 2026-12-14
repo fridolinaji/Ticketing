@@ -155,13 +155,25 @@ object VendorPostPersoProbe {
         // Kontrak vendor (`MifareTicketing.postPersoCard`):
         //   mddTicketingSetPerso(name, regDb, cSessionId, cardExpDelta, ...)
         //   log vendor: "cardExp(" + (cSessionId + cardExpDelta) + ')'
-        // ⇒ param ke-4 adalah DELTA relatif, bukan epoch absolut.
+        //
+        // ⭐⭐⭐ PARAM KE-4 `mddTicketingSetPerso` = **expiry ABSOLUT** (epoch detik),
+        //   BUKAN delta relatif. Bukti lapangan 14 Des 2026 (kartu 54082C39):
+        //   kirim delta 31536000 → native menulis 31536000 ke kartu
+        //   → expiry terbaca "1971-01-01 07:00:00" (= 31536000 epoch) ❌
+        //   kirim absolut (cSessionId + delta) → expiry = cSessionId + 31536000 ✅
+        //   Kontrak vendor `MifareTicketingV2.postPersoCardPOSTask`:
+        //   `mddTicketingSetPerso(name, regDb, cSessionId, this.hostCardExpirity, ...)`
+        //   di mana `hostCardExpirity` = `cSessionId + delta` (absolut, dari host).
+        //
+        // ⚠️ Variabel dipertahankan namanya `cardExpDelta` demi kompatibilitas
+        //    signature, tetapi **nilinya sudah absolut** (epoch detik).
         val cardExpDelta = when {
             absoluteOverride > 0L -> absoluteOverride.toInt()
-            mode == "abs" -> (cSessionId.toLong() + delta).toInt()
-            else -> delta.toInt()
+            else -> (cSessionId.toLong() + delta).toInt()   // ⭐ absolut (cSessionId + delta)
         }
-        val expectedCardExp = (cSessionId.toLong() + cardExpDelta.toLong() and 0xFFFFFFFFL)
+        // ⭐ `cardExpDelta` sudah absolut ⇒ expected = nilai itu sendiri
+        //   (sebelumnya dijumlahkan lagi dengan cSessionId ⇒ log "diharapkan" salah).
+        val expectedCardExp = (cardExpDelta.toLong() and 0xFFFFFFFFL)
         Log.i(TAG, "probe: cSessionId=$cSessionId cardExpDelta=$cardExpDelta → cardExp=$expectedCardExp (${iso(expectedCardExp)})")
 
         // ── regDB (issued) ─────────────────────────────────────────────

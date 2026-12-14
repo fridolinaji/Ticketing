@@ -47,7 +47,46 @@ interface NativeActivationPort {
      * @return 16 byte value block, atau `null` kalau tidak terbaca.
      */
     fun readValueBlock(): ByteArray?
+
+    /**
+     * ⭐⭐⭐ Baca profil persona kartu (read-back dari kartu, bukan dari memori app).
+     *
+     * ⭐ Kenapa perlu: server butuh `reg_db` / `card_type` / `card_expirity`
+     * supaya `TopupService::assertUsable()` bisa **memproteksi expiry**.
+     * Kalau kolomnya kosong, proteksi itu **tidak aktif** ⇒ kartu kedaluwarsa
+     * masih bisa di-top-up.
+     *
+     * ⭐ Sumber nilai = **kartu fisik** (read-back native), bukan nilai yang
+     * dikirim saat write. Kalau write dan baca tidak sama, yang benar adalah
+     * yang dibaca ⇒ profil yang dikirim ke server selalu mencerminkan kartu.
+     *
+     * @return profil persona, atau `null` kalau tidak terbaca.
+     *
+     * ⭐ Default `null` supaya implementor yang tidak bisa read persona
+     * (mis. adapter non-vendor) **tidak** harus diubah — dan pemanggil
+     * memperlakukan `null` sebagai "profil tidak diketahui", bukan mengarang.
+     */
+    fun readPersonaProfile(): PersonaProfile? = null
 }
+
+/**
+ * ⭐⭐⭐ PROFIL PERSONA KARTU — hasil read-back dari kartu fisik.
+ *
+ * @param regDb 16 digit (epoch issued + 6 nol), mis. `1797235178000000`.
+ * @param cardType tipe persona vendor — `3` = persona card (top-up boleh).
+ * @param cardExpiry epoch detik (uint) masa berlaku kartu.
+ */
+data class PersonaProfile(
+    val regDb: String,
+    /**
+     * Tipe persona vendor — `3` = persona card (top-up boleh).
+     *
+     * ⭐ `null` = **tidak diketahui** (native `GetCardType` gagal). Nilai ini TIDAK
+     * boleh dikirim ke server ⇒ backend tidak akan mengarang tipe kartu.
+     */
+    val cardType: Int?,
+    val cardExpiry: Long,
+)
 
 /**
  * ⭐⭐⭐ AKTIVASI KARTU VIA NATIVE VENDOR.
@@ -91,6 +130,16 @@ class NativeCardActivator(
 ) : CardActivator {
 
     override fun activate(): Boolean = reader.withExclusiveAccess { activateLocked() }
+
+    /**
+     * ⭐⭐⭐ Profil persona kartu (read-back dari kartu fisik).
+     *
+     * Dipakai registrasi supaya server menyimpan `reg_db` / `card_type` /
+     * `card_expirity` ⇒ proteksi expiry di server **aktif**.
+     *
+     * @return profil, atau `null` kalau tidak terbaca.
+     */
+    override fun readPersonaProfile(): PersonaProfile? = nativePort.readPersonaProfile()
 
     private fun activateLocked(): Boolean {
         val handle = reader.findCard(timeoutMs)

@@ -1,6 +1,8 @@
 package id.mdd.ticketing.shared.card
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,9 +42,11 @@ class NativeCardActivatorTest {
     private class FakeNativePort(
         var activateResult: Boolean = true,
         var readBack: ByteArray? = null,
+        var persona: PersonaProfile? = null,
     ) : NativeActivationPort {
         var activateCalls = 0
         var readCalls = 0
+        var personaCalls = 0
         var lastCardNumber: String? = null
 
         override fun activateNative(cardNumber: String): Boolean {
@@ -54,6 +58,11 @@ class NativeCardActivatorTest {
         override fun readValueBlock(): ByteArray? {
             readCalls++
             return readBack
+        }
+
+        override fun readPersonaProfile(): PersonaProfile? {
+            personaCalls++
+            return persona
         }
     }
 
@@ -274,5 +283,65 @@ class NativeCardActivatorTest {
         assertFalse("kartu misterius ⇒ GAGAL (fail-closed)", result)
         assertEquals("kartu misterius tidak boleh ditulis", 0, reader.writeCount)
         assertEquals("kartu misterius tidak boleh memanggil native", 0, port.activateCalls)
+    }
+
+    // ── ⭐⭐⭐ PROFIL PERSONA (T3.5, 14 Des 2026) ─────────────────────────
+
+    @Test
+    fun `profil persona diteruskan dari native port apa adanya`() {
+        val reader = FakeCardReader(
+            blocks = mutableMapOf(BLOCK to valueBlockLe(balance = 0)),
+        )
+        val profil = PersonaProfile(
+            regDb = "1797235178000000",
+            cardType = 3,
+            cardExpiry = 1828771178L,
+        )
+        val port = FakeNativePort(persona = profil)
+        val activator = NativeCardActivator(reader, port, keys)
+
+        val hasil = activator.readPersonaProfile()
+
+        assertNotNull("profil persona harus diteruskan", hasil)
+        assertEquals("reg_db harus sama dengan read-back kartu", "1797235178000000", hasil!!.regDb)
+        assertEquals("card_type harus sama dengan read-back kartu", 3, hasil.cardType!!)
+        assertEquals("card_expirity harus sama dengan read-back kartu", 1828771178L, hasil.cardExpiry)
+        assertEquals("native port harus dipanggil untuk read persona", 1, port.personaCalls)
+    }
+
+    @Test
+    fun `card_type tidak diketahui dikembalikan null - server tidak mengarang tipe`() {
+        val reader = FakeCardReader(
+            blocks = mutableMapOf(BLOCK to valueBlockLe(balance = 0)),
+        )
+        // ⭐ cardType null = native `GetCardType` gagal ⇒ TIDAK boleh
+        //    menjadi angka 0/tebakan yang tersimpan di server.
+        val profil = PersonaProfile(
+            regDb = "1797235178000000",
+            cardType = null,
+            cardExpiry = 1828771178L,
+        )
+        val port = FakeNativePort(persona = profil)
+        val activator = NativeCardActivator(reader, port, keys)
+
+        val hasil = activator.readPersonaProfile()
+
+        assertNotNull("profil lain tetap terbaca", hasil)
+        assertNull("card_type tidak diketahui harus null", hasil!!.cardType)
+        assertEquals("reg_db tetap terbaca", "1797235178000000", hasil.regDb)
+        assertEquals("card_expirity tetap terbaca", 1828771178L, hasil.cardExpiry)
+    }
+
+    @Test
+    fun `profil persona tidak terbaca - dikembalikan null bukan nilai karangan`() {
+        val reader = FakeCardReader(
+            blocks = mutableMapOf(BLOCK to valueBlockLe(balance = 0)),
+        )
+        val port = FakeNativePort(persona = null)
+        val activator = NativeCardActivator(reader, port, keys)
+
+        // ⭐ Fail-closed: profil kosong ⇒ backend tidak memproteksi expiry,
+        //   tapi LEBIH AMAN daripada mengirim nilai yang dikarang.
+        assertNull("profil tidak terbaca harus null", activator.readPersonaProfile())
     }
 }

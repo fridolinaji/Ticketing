@@ -55,10 +55,23 @@ class LoketRepository(private val api: PrepaidApi) {
         tid: String,
         cardUid: String,
         cardNumber: String = "",
+        // ⭐⭐⭐ Profil persona (read-back dari kartu fisik) — opsional.
+        // Backend menyimpannya ke `cards.reg_db` / `card_type` / `card_expirity`
+        // ⇒ proteksi expiry di server (`TopupService::assertUsable`) aktif.
+        regDb: String = "",
+        cardType: Int? = null,
+        cardExpirity: String = "",
     ): LoketResult<RegisterCardData> =
         call {
             api.registerCard(
-                RegisterCardRequest(tid = tid, cardUid = cardUid, cardNumber = cardNumber)
+                RegisterCardRequest(
+                    tid = tid,
+                    cardUid = cardUid,
+                    cardNumber = cardNumber,
+                    regDb = regDb,
+                    cardType = cardType,
+                    cardExpirity = cardExpirity,
+                )
             )
         }
 

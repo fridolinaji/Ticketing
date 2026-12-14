@@ -5,21 +5,29 @@ package id.mdd.ticketing.cardreadervendor
  *
  * ⭐⭐⭐ KENAPA HARUS DIPISAH
  * -------------------------
- * bugsatz param ke-4 `mddTicketingSetPerso` = **DELTA RELATIF (detik)**,
- * bukan epoch absolut. Bug ini hampir lolos karena:
- * - vendor (`MifareTicketingV2:546`) menulis
- *   `hostCardExpirity = cSessionId + Integer.parseInt(split[2])`,
- * - jadi kalau `split[2]` = delta ⇒ nilai akhirnya sudah absolut,
- * - ⇒ aman mengirim **delta** ke native (native menjumlahkan `cSessionId`),
- * - ⇒ mengirim `cSessionId + delta` (absolut) akan **overflow int32** dan
- *   menghasilkan expiry acak.
+ * Param ke-4 `mddTicketingSetPerso` = **EPOCH ABSOLUT** (detik sejak epoch),
+ * BUKAN delta relatif.
  *
- * Bukti keras (kartu venue `CB77F59F`, re-persona 9 Des 2026):
+ * ⭐ BUKTI HARD (14 Des 2026, kartu `54082C39`) — dua percobaan terkontrol:
  * ```
- * cSessionId (issued) = 1796799777   ← regDb = 1796799777000000
- * expiry terpakai     = 1828335777   ← 2027-12-09
- * 1828335777 - 1796799777 = 31536000 ← TEPAT 365 hari
+ * kirim delta 31536000            → tertulis 31536000 → terbaca 1971-01-01 07:00:00 ❌
+ * kirim cSessionId + 31536000     → tertulis 1828771178 → terbaca 2027-12-14 14:59:38 ✅
  * ```
+ * ⇒ **native TIDAK menjumlahkan `cSessionId`** — nilai yang dikirim = nilai yang ditulis.
+ *
+ * ⭐ BUKTI KONTRAK VENDOR (`.corpus/mifare_mdd_lib/MifareTicketingV2.java`):
+ * ```
+ * :548  this.hostCardExpirity = this.cSessionId + Integer.parseInt(split[2]);
+ * :861  mddLib.mddTicketingSetPerso(name, hex(regDb), this.cSessionId,
+ *                                  this.hostCardExpirity, version, ...)
+ * ```
+ * ⇒ Java **menghitung sendiri** `cSessionId + delta`, lalu meneruskannya
+ * **apa adanya** ke native. Native tidak pernah menambah apa pun.
+ *
+ * ⚠️ Catatan: `a7da39d` (10 Des 2026) sempat mengubah jalur produksi ke mode
+ * "delta" dengan penalaran "native menjumlahkan cSessionId". Penalaran itu
+ * **keliru** — kartu venue `CB77F59F` yang jadi bukti saat itu sebenarnya
+ * ditulis oleh flow vendor (yang sudah absolut), sehingga ambigu.
  */
 object NativePersonaParams {
 
@@ -27,13 +35,31 @@ object NativePersonaParams {
     const val DEFAULT_EXPIRY_DELTA_SEC: Int = 31_536_000
 
     /**
-     * ⭐ Param ke-4 `mddTicketingSetPerso` = **DELTA relatif** (detik).
+     * ⭐ Param ke-4 `mddTicketingSetPerso` = **EPOCH ABSOLUT** (detik sejak epoch).
      *
-     * @param expiryDeltaSec masa berlaku dalam detik (bukan epoch absolut).
+     * @param expiryDeltaSec masa berlaku dalam detik (365 hari default).
+     * @return epoch absolut `cSessionId + expiryDeltaSec` — inilah yang dikirim ke native.
      */
     fun expiryDeltaSec(expiryDeltaSec: Int = DEFAULT_EXPIRY_DELTA_SEC): Int {
         require(expiryDeltaSec > 0) { "Masa berlaku kartu harus > 0 detik." }
         return expiryDeltaSec
+    }
+
+    /**
+     * ⭐⭐⭐ Nilai param ke-4 yang **benar-benar** dikirim ke native = epoch ABSOLUT.
+     *
+     * @param cSessionId epoch detik sesi (issued).
+     * @param expiryDeltaSec masa berlaku (detik).
+     * @return `cSessionId + expiryDeltaSec` (epoch absolut, dalam rentang int32).
+     */
+    fun hostCardExpirity(cSessionId: Int, expiryDeltaSec: Int): Int {
+        require(cSessionId > 0) { "cSessionId tidak valid." }
+        require(expiryDeltaSec > 0) { "Masa berlaku kartu harus > 0 detik." }
+        val absolute = cSessionId.toLong() + expiryDeltaSec.toLong()
+        require(absolute <= Int.MAX_VALUE) {
+            "Epoch absolut meluberi int32: $absolute — cSessionId terlalu besar."
+        }
+        return absolute.toInt()
     }
 
     /**
@@ -53,8 +79,8 @@ object NativePersonaParams {
     /**
      * ⭐ Prediksi expiry hasil native (untuk verifikasi read-back).
      *
-     * Native menulis `expiry = cSessionId + delta`. Fungsi ini dipakai
-     * sebagai **nilai harapan** saat memverifikasi hasil tulis.
+     * Native menulis **apa yang dikirim** ⇒ hasil = `cSessionId + delta`.
+     * Nilai ini = nilai yang harus dikirim (lihat [hostCardExpirity]).
      */
     fun expectedExpiry(cSessionId: Int, expiryDeltaSec: Int): Long =
         (cSessionId.toLong() + expiryDeltaSec.toLong()) and 0xFFFFFFFFL

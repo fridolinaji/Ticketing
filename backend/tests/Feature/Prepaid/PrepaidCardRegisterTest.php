@@ -55,6 +55,62 @@ class PrepaidCardRegisterTest extends TestCase
         $this->assertNotNull($card->registered_at);
     }
 
+    /**
+     * ⭐⭐⭐ T3.5 (14 Des 2026) — profil persona ikut tersimpan saat registrasi.
+     *
+     * App LOKET mengirim `reg_db` / `card_type` / `card_expirity` hasil
+     * READ-BACK kartu fisik. Backend wajib menyimpannya, karena
+     * `TopupService::assertUsable()` **hanya** memproteksi expiry kalau
+     * `card_expirity` terisi ⇒ tanpa ini proteksi expiry server TIDAK aktif.
+     */
+    public function test_profil_persona_kartu_tersimpan_saat_registrasi(): void
+    {
+        $response = $this->postJson('/api/v1/card/register', [
+            'debugToken'    => $this->token(),
+            'tid'           => 'pos-taman-kyai-langgeng-1-0051',
+            'card_uid'      => 'AABBCCDDEEFF',
+            'card_number'   => 'TEST-CARD-PERSONA',
+            'reg_db'        => '1797235178000000',
+            'card_type'     => 3,
+            'card_expirity' => '2027-12-14',
+        ]);
+
+        $response->assertOk();
+        $this->assertSame(0, (int) $response->json('response.code'));
+
+        $card = Card::query()->where('card_uid', 'AABBCCDDEEFF')->first();
+
+        $this->assertNotNull($card);
+        $this->assertSame('1797235178000000', $card->reg_db, 'reg_db harus tersimpan.');
+        $this->assertSame(3, (int) $card->card_type, 'card_type harus tersimpan.');
+        $this->assertSame('2027-12-14', $card->card_expirity, 'card_expirity harus tersimpan.');
+    }
+
+    /**
+     * ⭐⭐⭐ T3.5 — request TANPA persona tetap jalan (kompatibilitas).
+     *
+     * `card_expirity` kosong ⇒ proteksi expiry tidak aktif — itu perilaku
+     * lama dan **wajib** tetap bekerja (device lama / kartu tanpa persona).
+     */
+    public function test_registrasi_tanpa_persona_tetap_berhasil(): void
+    {
+        $response = $this->postJson('/api/v1/card/register', [
+            'debugToken'  => $this->token(),
+            'tid'         => 'pos-taman-kyai-langgeng-1-0051',
+            'card_uid'    => 'AABBCCDDEEFF',
+            'card_number' => 'TEST-CARD-NOPROFILE',
+        ]);
+
+        $response->assertOk();
+        $this->assertSame(0, (int) $response->json('response.code'));
+
+        $card = Card::query()->where('card_uid', 'AABBCCDDEEFF')->first();
+
+        $this->assertNotNull($card);
+        $this->assertNull($card->card_expirity, 'card_expirity kosong bila tidak dikirim.');
+        $this->assertNull($card->reg_db);
+    }
+
     public function test_merchant_diambil_dari_terminal_bukan_dari_payload(): void
     {
         // ⭐ Merchant lain — device mencoba mendaftarkan kartu ke merchant yang

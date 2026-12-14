@@ -106,6 +106,18 @@ data class RegisterCardRequest(
     @SerialName("tid") val tid: String = "",
     @SerialName("card_uid") val cardUid: String = "",
     @SerialName("card_number") val cardNumber: String = "",
+    // ⭐⭐⭐ Profil persona kartu (read-back dari kartu fisik).
+    //
+    // Kenapa wajib dikirim: backend `CardRegistrationService::register()`
+    // menyimpan kolom ini, dan `TopupService::assertUsable()` **hanya**
+    // memproteksi expiry kalau `card_expirity` terisi ⇒ tanpa tiga field ini
+    // proteksi expiry di server **tidak aktif**.
+    //
+    // ⚠️ Semua field opsional & default kosong ⇒ request lama tetap kompatibel.
+    @SerialName("reg_db") val regDb: String = "",
+    @SerialName("card_type") val cardType: Int? = null,
+    // Format `Y-m-d` (backend mem-parse dengan Carbon::parse → format Y-m-d).
+    @SerialName("card_expirity") val cardExpirity: String = "",
 )
 
 // ── response ───────────────────────────────────────────────────────────────

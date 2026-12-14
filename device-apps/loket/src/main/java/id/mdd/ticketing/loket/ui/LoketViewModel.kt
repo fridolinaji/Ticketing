@@ -337,10 +337,32 @@ class LoketViewModel(
             }
 
             // 2) Daftar ke server (merchant di server = merchant terminal).
+            //
+            // ⭐⭐⭐ PROFIL PERSONA ikut dikirim (read-back dari kartu fisik):
+            // `reg_db` / `card_type` / `card_expirity` ⇒ backend menyimpannya
+            // ke `cards` ⇒ proteksi expiry di server (`TopupService::assertUsable`)
+            // AKTIF. Tanpa ini, kartu kedaluwarsa masih bisa di-top-up.
+            //
+            // ⚠️ `card_expirity` format `Y-m-d` (backend: Carbon::parse → Y-m-d),
+            //    sama seperti nilai yang dipakai kartu venue.
+            val persona = outcome.persona
+            val personaExpiry = persona?.cardExpiry
+                ?.takeIf { it > 0L }
+                ?.let { epoch ->
+                    java.time.Instant.ofEpochSecond(epoch)
+                        .atZone(java.time.ZoneId.of("Asia/Jakarta"))
+                        .toLocalDate()
+                        .toString()
+                }
+                ?: ""
+
             when (val result = repository.registerCard(
                 tid = tid,
                 cardUid = outcome.cardUidHex,
                 cardNumber = outcome.cardNumber.ifBlank { current.cardNumber },
+                regDb = persona?.regDb.orEmpty(),
+                cardType = persona?.cardType,
+                cardExpirity = personaExpiry,
             )) {
                 is LoketResult.Success -> {
                     // 3) Validasi ulang ⇒ kartu sekarang isExists=true.

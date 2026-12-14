@@ -3,6 +3,7 @@ package id.mdd.ticketing.cardreadervendor
 import android.content.Context
 import android.util.Log
 import id.mdd.ticketing.shared.card.NativeActivationPort
+import id.mdd.ticketing.shared.card.PersonaProfile
 import id.mdd.ticketing.shared.card.ValueBlockCrc
 import id.mdd.ticketing.shared.card.MifareLayout
 
@@ -158,23 +159,23 @@ class MddNativeActivationPort(
         // Default aman untuk venue: deposit sewa 0, min balance 0.
         val deposit = info?.deposit ?: NativeActivationPolicy.defaultDeposit()
         val minBalance = info?.minBalance ?: NativeActivationPolicy.defaultMinBalance()
-        // ⭐⭐⭐ PARAM KE-4 = **DELTA RELATIF** (detik), BUKAN epoch absolut.
+        // ⭐⭐⭐ PARAM KE-4 `mddTicketingSetPerso` = **EPOCH ABSOLUT** (bukan delta).
         //
-        // Bukti keras (kartu venue `CB77F59F`, re-persona 9 Des 2026):
+        // Bukti keras (kartu `54082C39`, 14 Des 2026 — dua percobaan terkontrol):
         // ```
-        // cSessionId (issued)  = 1796799777   ← regDb = 1796799777000000
-        // expiry terpakai      = 1828335777   ← = 2027-12-09
-        // 1828335777 - 1796799777 = 31536000   ← TEPAT 365 hari
+        // kirim delta 31536000        → tertulis 31536000 → terbaca 1971-01-01 07:00:00 ❌
+        // kirim cSessionId + 31536000 → tertulis 1828771178 → terbaca 2027-12-14 14:59:38 ✅
         // ```
-        // ⇒ native menambah `cSessionId` sendiri ⇒ kita **WAJIB** mengirim
-        // DELTA. Kalau mengirim absolut ⇒ `cSessionId + (cSessionId+delta)`
-        // ⇒ **overflow int32** ⇒ expiry acak (bug).
-        val hostCardExpirity = NativePersonaParams.expiryDeltaSec(expiryDeltaSec)
-        val expectedExpiry = NativePersonaParams.expectedExpiry(cSessionId, hostCardExpirity)
+        // ⇒ native TIDAK menjumlahkan `cSessionId` — nilai yang dikirim = nilai yang ditulis.
+        // Kontrak vendor `MifareTicketingV2:548` mengonfirmasi: Java menghitung
+        // `hostCardExpirity = cSessionId + delta` lalu meneruskannya apa adanya (`:861`).
+        val deltaSec = NativePersonaParams.expiryDeltaSec(expiryDeltaSec)
+        val hostCardExpirity = NativePersonaParams.hostCardExpirity(cSessionId, deltaSec)
+        val expectedExpiry = NativePersonaParams.expectedExpiry(cSessionId, deltaSec)
         Log.i(
             TAG,
-            "aktivasi native: cSessionId=$cSessionId delta=$hostCardExpirity " +
-                "⇒ expiry harapan=$expectedExpiry",
+            "aktivasi native: cSessionId=$cSessionId delta=$deltaSec " +
+                "⇒ epoch absolut dikirim=$hostCardExpirity (expiry harapan=$expectedExpiry)",
         )
 
         val setPerso = engine.withMddLib { mdd ->
@@ -260,6 +261,66 @@ class MddNativeActivationPort(
         }
 
         return true
+    }
+
+    /**
+     * ⭐⭐⭐ Baca profil persona dari kartu fisik (read-back native).
+     *
+     * Sumber nilai = **kartu** (bukan nilai yang dikirim saat write), supaya
+     * profil yang dikirim ke server selalu mencerminkan kondisi kartu sebenarnya.
+     *
+     * - `reg_db`  → `mddTicketingGetRegDbJNI`
+     * - `card_type` → `mddTicketingGetCardType`
+     * - `card_expirity` → `mddTicketingCardInfoJNI` (blok persona kartu)
+     *
+     * @return profil, atau `null` kalau ada bagian yang tidak terbaca
+     *         (fail-closed — pemanggil **tidak boleh** mengarang nilai).
+     */
+    override fun readPersonaProfile(): PersonaProfile? {
+        val regDb = readRegDb()
+        if (regDb.isNullOrBlank()) {
+            Log.w(TAG, "profil persona GAGAL: reg_db tidak terbaca")
+            return null
+        }
+        val info = readCardInfo()
+        if (info == null) {
+            Log.w(TAG, "profil persona GAGAL: CardInfoJNI tidak terbaca")
+            return null
+        }
+        if (info.cardExpiry <= 0L) {
+            Log.w(TAG, "profil persona GAGAL: card_expirity tidak terbaca")
+            return null
+        }
+        Log.i(
+            TAG,
+            "profil persona: reg_db=$regDb tipe=${info.cardType} expiry=${info.cardExpiry}",
+        )
+        return PersonaProfile(
+            regDb = regDb,
+            // ⭐ 0 = "tidak diketahui" (GetCardType gagal) ⇒ `null`,
+            //    supaya server tidak menerima tipe yang dikarang.
+            cardType = info.cardType.takeIf { it > 0 },
+            cardExpiry = info.cardExpiry,
+        )
+    }
+
+    /**
+     * ⭐ Baca `reg_db` kartu lewat `mddTicketingGetRegDbJNI`.
+     *
+     * Vendor: `MifareTicketingV2.getRegDB()` → `mddTicketingGetRegDbJNI(strArr, intsOut)`
+     * dengan `strArr[0]` = reg_db (16 digit).
+     */
+    private fun readRegDb(): String? {
+        return engine.withMddLib { mdd ->
+            val strArr = arrayOfNulls<String>(1)
+            val intsOut = IntArray(1)
+            val ok = runCatching { mdd.mddTicketingGetRegDbJNI(strArr, intsOut) }
+                .getOrDefault(false)
+            if (!ok) {
+                return@withMddLib null
+            }
+            strArr[0]?.trim()?.takeIf { it.isNotEmpty() }
+        }
     }
 
     /**
@@ -350,14 +411,18 @@ class MddNativeActivationPort(
 
         val cardTypeOut = IntArray(1)
         val cardTypeInts = IntArray(1)
-        runCatching { mdd.mddTicketingGetCardType(cardTypeOut, cardTypeInts) }
+        val cardTypeOk = runCatching {
+            mdd.mddTicketingGetCardType(cardTypeOut, cardTypeInts)
+        }.getOrDefault(false)
 
         CardInfo(
             cardNumber = strArr[0].orEmpty(),
             name = strArr2[0].orEmpty(),
             deposit = deposit[0],
             minBalance = minBalance[0],
-            cardType = cardTypeOut.getOrNull(0) ?: -1,
+            // ⭐ Fail-closed: kalau `GetCardType` gagal ⇒ tipe TIDAK diketahui
+            //   (0 = "tidak diketahui" menurut vendor), bukan asal menebak angka.
+            cardType = if (cardTypeOk) cardTypeOut.getOrNull(0) ?: 0 else 0,
             balance = balance[0],
             // Native menyimpan expiry sebagai UInt ⇒ konversi ke Long.
             cardExpiry = (cardExpiry[0].toLong() and 0xFFFFFFFFL),

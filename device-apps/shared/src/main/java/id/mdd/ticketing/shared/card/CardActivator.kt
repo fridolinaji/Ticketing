@@ -22,4 +22,16 @@ interface CardActivator {
      * @return true kalau kartu berhasil diaktifkan.
      */
     fun activate(): Boolean
+
+    /**
+     * ⭐⭐⭐ Profil persona kartu hasil read-back dari kartu fisik.
+     *
+     * ⭐ Kenapa: server butuh `reg_db`/`card_type`/`card_expirity` supaya
+     * proteksi expiry-nya aktif (`TopupService::assertUsable`).
+     *
+     * ⭐ Default `null` = tidak semua aktivator bisa membacanya (mis. yang
+     * hanya menulis value block internal). Pemanggil wajib memperlakukan
+     * `null` sebagai "profil tidak diketahui", **bukan** mengarang nilai.
+     */
+    fun readPersonaProfile(): PersonaProfile? = null
 }

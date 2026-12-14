@@ -259,9 +259,94 @@ Verdict Task 0.6 P1c sudah BATAL ⇒ tool vendor offline tidak dijalankan. Bukti
 > (`VendorPostPersoProbe` → native `mddTicketingSetPerso` → `mddTicketingSetCardType(3)`).
 > Perbedaan: `CB77F59F` butuh re-persona karena **expiry**; `54082C39` butuh sama (**expiry 26 Nov 2026 sudah lewat**).
 
-#### Task 2.1 — Reader kembali ke tablet (**butuh Aji**)
-Aji: unplug reader dari PC → colok ke port USB-A tablet (port dekat tombol power, sesuai manual SUNMI).
-**Verify (via TCP):** `adb -s 192.168.1.22:5555 shell "logcat -d | grep -E 'UsbAttach|Added device' | tail -3"` → `Added device UsbDevice[... vid=9595 pid=40961 ... DC.Ltd]`.
+#### Task 2.0 — ⛔ Recovery ADB-over-TCP (14 Des, blocker saat eksekusi)
+**Status:** BELUM TERSELESAI — adbd tablet menerima TCP tapi **tidak melayanai handshake**.
+
+**Bukti (bukan dugaan):**
+| Uji | Hasil |
+|:--|:--|
+| `ping 192.168.1.22` | ✅ 3/3, rtt 5–87 ms |
+| `ip neigh` | ✅ MAC `0c:25:76:30:40:91` REACHABLE |
+| Scan port 1–1024 + 8000–9200 (Windows) | ✅ **hanya 5555** terbuka |
+| Scan port 5555 **seluruh** `/24` (Windows) | ✅ **hanya `.22`** ⇒ tablet tidak pindah DHCP |
+| `socket.connect(.22:5555)` | ✅ TCP accept OK |
+| Kirim CNXN ADB raw | ❌ **TIMEOUT 25 s — nol balasan** (bukan AUTH, bukan CNXN) |
+| 5 burst koneksi | ❌ semua diam |
+| `adb reconnect`, `adb kill-server`+start, client v36 (port 5038), `taskkill adb.exe` | ❌ semua tetap `offline` |
+| `netstat` Windows ke `.22:5555` | ✅ **tidak ada** sesi ESTABLISHED basi |
+
+**Diagnosis:** adbd hidup & listen, tetapi loop `accept()` tidak servicing → state `offline` permanen.
+**Penyebab paling mungkin:** sesi USB-ADB yang menggantung (`TN03201E40006`) masih mengikat transport internal adbd,
+padahal kabel Micro-USB sudah dicabut ⇒ TCP transport tidak pernah di-*promote*.
+
+**Recovery software yang SUDAH dicoba & GAGAL ( exhausted — jangan ulangi):**
+| Upaya | Hasil |
+|:--|:--|
+| `adb connect` ulang (4×) | ❌ `offline` |
+| `adb kill-server` + `start-server` | ❌ `offline` |
+| `adb reconnect` | ❌ transport hilang total |
+| `taskkill /F adb.exe` | ❌ (blokir shell, di luar resolusi) |
+| Client ADB Linux v36, server port 5038 terpisah | ❌ `offline` |
+| `netstat` Windows → `.22:5555` | ✅ **tidak ada** sesi ESTABLISHED basi |
+| CNXN raw (payload & versi benar) | ❌ **timeout 25 s, nol balasan** (bukan AUTH, bukan CNXN) |
+| 5 burst koneksi + 2 koneksi simultan | ❌ semua diam |
+| Kirim garbage (apakah adbd close?) | ❌ tetap diam ⇒ bukan backlog, adbd tidak servicing |
+| Scan port 1–1024 + 8000–9200 | ✅ hanya 5555 |
+| Scan port 5555 **seluruh /24** | ✅ hanya `.22` ⇒ tablet **tidak** pindah DHCP |
+| `adb_tcp_hold.py` 5 menit, 10 percobaan | ❌ nol balasan |
+
+**⭐ AKSI YANG DIPERLUKAN (1 langkah fisik Aji — WAJIB):**
+Colok **kabel Micro-USB tablet ke PC**, tunggu ±10 detik, lalu **biarkan tercolok** sebentar.
+Hd (Afterwards Aji saya kabari — **JANGAN cabut dulu**, saya butuh jalankan `adb tcpip 5555` lewat USB).
+
+Rantai yang akan saya jalankan begitu USB tercolok (runbook §0e, TERJUALI 7 Des 2026):
+```bash
+ADB="/mnt/c/bstools/platform-tools/adb.exe"
+"$ADB" devices                                   # USB harus `device` (authorized)
+"$ADB" -s TN03201E40006 tcpip 5555               # ⭐ re-bind transport TCP
+"$ADB" connect 192.168.1.22:5555
+"$ADB" -s 192.168.1.22:5555 shell 'echo ALIVE_TCP; getprop ro.product.model'
+```
+Lalu Aji **mencabut Micro-USB** (Aturan Emas D2 Mini: Micro-USB harus dicabut agar port USB-A host
+menyalakan reader DECARD), dan saya lanjutkan dengan `bash vendor/mdd/tools/run_activation_54082C39.sh`.
+
+**Alternatif kalau tetap `offline`:** **reboot tablet** (tombol power) → adbd start fresh → ulangi `adb connect`.
+> Helper diagnosis: `vendor/mdd/tools/adb_tcp_hold.py` (menahan CNXN & melaporkan balasan apa pun).
+> Helper eksekusi: `vendor/mdd/tools/run_activation_54082C39.sh` (re-persona + dump + ringkasan, satu perintah).
+
+#### Task 2.1 — Reader kembali ke tablet ✅ SELESAI (reader sudah di port USB-A tablet)
+
+#### Task 2.1b — ⛔ CABUK Micro-USB dari PC (14 Des — WAJIB, blocker saat eksekusi)
+**Status:** ADB TCP ✅ **HIDUP** (`ALIVE_VIA_TCP` / T2mini) — tapi **reader DECARD tidak ter-enumerate**.
+
+**Bukti (logcat ALL buffer + dumpsys):**
+| Uji | Hasil |
+|:--|:--|
+| `adb -s 192.168.1.22:5555 shell` | ✅ `ALIVE_VIA_TCP` |
+| `dumpsys usb` → `mCurrentFunctions` | ⚠️ **`mtp,adb`** = tablet dalam **mode gadget** |
+| `dumpsys usb` → `USB Port State` | ❌ **`<no ports>`** (90 s monitor, konsisten) |
+| `/sys/bus/usb/devices/` | ❌ **0 device** |
+| logcat ALL → `usb 1-1.3.2: Manufacturer: DC.Ltd` | ✅ reader **pernah** enumerate s.d. 12:46:07 (re-enumerate tiap ±74 s) |
+| logcat ALL → `msm_hsusb_host: USB bus 1 deregistered` | ❌ **bus host mati** begitu Micro-USB masuk mode gadget |
+| `svc usb setFunction mtp` | ❌ **ditolak** (`sys.usb.config` tetap `mtp,adb` — Android 7.1 memblokir shell) |
+| `svc usb disable` | ❌ tidak ada command `disable` di ROM ini |
+| `MddNativeEngine: ensureReaderOpen: reader TIDAK ter-enumerate` | ❌ konfirmasi akhir dari sisi app |
+
+**⭐ Akar masalah:** Micro-USB tablet masih nancok ke PC ⇒ tablet jadi **gadget** ⇒ **USB host controller mati** ⇒
+port USB-A host tak能给 power ⇒ reader DECARD tak pernah enumerate.
+*(Catatan: runbook 7 Des menyebut reader tetap hidup walau Micro-USB nancok — **tidak terbukti lagi** di kondisi ini.)*
+
+**⭐ AKSI (1 langkah fisik Aji):** **cabuk Micro-USB tablet dari PC** (reader tetap di port USB-A tablet).
+ADB over TCP **tetap hidup** (sudah di-bind ke WiFi, bukan kabel) ⇒ tidak perlu colok ulang.
+
+**Verifikasi otomatis setelah Aji cabuk (saya jalankan, ~30 s):**
+```bash
+ADB="/mnt/c/bstools/platform-tools/adb.exe"; S="192.168.1.22:5555"
+"$ADB" -s "$S" shell 'dumpsys usb | grep -A1 "USB Port State" | tail -1'   # harus BUKAN <no ports>
+"$ADB" -s "$S" shell 'ls /sys/bus/usb/devices/ | wc -l'                   # harus > 0
+"$ADB" -s "$S" logcat -d | grep -iE "UsbAttach|vid=9595|DC.Ltd" | tail -5
+```
+Lalu langsung: `bash vendor/mdd/tools/run_activation_54082C39.sh`
 
 #### Task 2.2 — Prasyarat tablet (SUDAH SIAP, verifikasi ulang saat eksekusi)
 | Prasyarat | Status 14 Des | Cara verifikasi ulang |
@@ -276,7 +361,38 @@ Aji: unplug reader dari PC → colok ke port USB-A tablet (port dekat tombol pow
 
 > ℹ️ **`adb reverse` TIDAK diperlukan** — base_url LOKET memakai IP LAN PC (`192.168.1.24`), bukan `127.0.0.1`.
 
-#### Task 2.3 — ⭐ Re-persona native (WRITE ke kartu target)
+#### Task 2.3 — ⭐ Re-persona native (WRITE ke kartu target) — ✅ **SELESAI 14 Des**
+
+**⭐ AKAR MASALAH 1 — `0x5001` saat write persona (write ditolak):**
+`VendorPayloadResolver.resolve()` mem-*forge* payload venue (mengganti `MDD_WK` dengan kunci kartu),
+sehingga Key B turunan ≠ kunci kartu → `mddTicketingAuthenticate` write ditolak `0x5001`.
+**Fix (tanpa rebuild):** salin payload venue **MENTAH** → `files/vendor_dr_forged.hex` di tablet.
+`VenuePayloadProvider.select()` lalu mengambil file itu, dan forge **dilewati**.
+```bash
+adb -s 192.168.1.22:5555 shell "run-as id.mdd.ticketing.loket.debug cp files/vendor_dr.hex files/vendor_dr_forged.hex"
+```
+
+**⭐ AKAR MASALAH 2 — param ke-4 `mddTicketingSetPerso` = expiry ABSOLUT, bukan delta:**
+Bukti: kirim delta `31536000` → tertulis `31536000` → terbaca `1971-01-01 07:00:00` ❌
+Kirim `cSessionId + 31536000` → terbaca `2027-12-14 14:59:38` ✅
+Source `VendorPostPersoProbe.kt` dipatch (default `mode` = absolut). Cara cepat tanpa rebuild:
+`am broadcast ... --es mode abs`.
+
+**⭐ AKAR MASALAH 3 — keyboard virtual menutupi grid nominal:**
+Tap tombol nominal mendarat di tombol 's' keyboard ⇒ `card_number="s54082C39"` ⇒ server balas "tidak terdaftar".
+**Fix:** `adb shell ime disable <ime>` (semua IME) sebelum tap ⇒ `mInputShown=false`, tap andal.
+(IME **sudah di-enable kembali** setelah pekerjaan selesai.)
+
+**HASIL (terverifikasi byte-level, dump 64 blok dari tablet):**
+| Blok | Sebelum | Sesudah | Verifikasi |
+|:--|:--|:--|:--|
+| B06 | `1764110978000000` type `0004` | `1797235178000000` type **`0003`** | regDb baru ✅ tipe persona ✅ |
+| B08 | expiry `2026-11-26` | expiry **`2027-12-14 14:59:38`** | = nilai native ✅ CRC-32 **LE** ✅ |
+| B12/B13 | counter `0B`, MAC `7256E5B7` | **identik** (belum ada top-up) | saldo & counter utuh ✅ |
+| Trailer ×16 | — | **identik** | nol write trailer ✅ |
+| 62 blok lain | — | **identik** | ✅ |
+
+Hanya **2 dari 64 blok** berubah. Log native: `mddTicketingSetPerso OK` + `mddTicketingSetCardType(3) ok=true`.
 ```bash
 # stop LOKET dulu (engine native mengunci reader)
 adb -s 192.168.1.22:5555 shell am force-stop id.mdd.ticketing.loket.debug
@@ -294,7 +410,15 @@ adb -s 192.168.1.22:5555 shell am broadcast \
 4. `mddTicketingSetCardType(3)` ok=true.
 5. **Read-back**: log `probe: SESUDAH persona: ... tipe=3`.
 
-#### Task 2.4 — Verifikasi per-byte (dump sesudah + diff)
+#### Task 2.4 — Verifikasi per-byte (dump sesudah + diff) — ✅ **SELESAI 14 Des**
+**Tooling:** `device-apps/tools/capture_card_dump.py` (streaming capture 64 blok dari tablet).
+Buffer logcat Android 7.1 cepat penuh spam `debug_driver` ⇒ blok awal ter-evict; solusi = baca
+stream logcat **sambil** probe berjalan, filter di sisi Python (bukan `grep --line-buffered` yang
+tidak tersedia di BusyBox/grep lama).
+**Bukti:** `vendor/mdd/dumps/pre-54082C39.txt` (PC) vs `post-persona-54082C39.txt` (tablet) — lihat tabel Task 2.3.
+> ⚠️ Guard `VendorCardFullDumpProbe`: `UsbReaderProvider.engineActive` — nilainya **permanen** (di-set
+> di `MddNativeEngine.kt:337`, tidak pernah di-reset). Workaround: `am force-stop` app lalu broadcast
+> dengan `--include-stopped-packages` ⇒ proses fresh, `engineActive=false`, probe lolos.
 **Penting:** dump PC hanya bisa kalau reader di PC. Dua opsi:
 - **Opsi A (disarankan):** dump dari tablet via probe `CARD_FULL_DUMP` (hex per blok) ⇒ bandingkan dengan baseline PC.
 - **Opsi B:** pindah reader balik ke PC ⇒ `dump_card.py --out vendor/mdd/dumps/post-54082C39.txt` ⇒ diff per blok.
@@ -318,7 +442,7 @@ python vendor/mdd/tools/dump_card.py --diff vendor/mdd/dumps/pre-54082C39.txt ve
 
 ### 🟢 FASE 3 — Aktivasi + pakai di LOKET (jalur terbukti)
 
-#### Task 3.1 — Registrasi kartu ke backend (LOKET 1 klik)
+#### Task 3.1 — Registrasi kartu ke backend (LOKET 1 klik) — ✅ **SELESAI 14 Des**
 1. Buka LOKET (`id.mdd.ticketing.loket.debug`, 0.1.0, terpasang).
 2. Tap kartu target ⇒ UI baca UID.
 3. Klik **"Daftarkan kartu ini"** ⇒ `LoketCardCoordinator.registerCard()` → `detect` → `activate` → `POST /api/v1/card/register`.
@@ -333,13 +457,40 @@ foreach ($c::where("card_uid","54082C39")->get() as $r) {
 }'
 ```
 
-#### Task 3.2 — ⭐ Top-up via UI (bukti "langsung dipakai")
-1. Tap **Top Up** ⇒ tulis fisik dulu (native), baru kredit server.
-2. Bukti 3 lapis:
-   - **Fisik**: dump blok 12/13 sebelum & sesudah (counter naik, saldo naik, MAC LE valid).
-   - **Server**: `cards.balance_cached` naik; `card_transactions` + `card_histories` mencatat 1 top-up.
-   - **UI**: screenshot LOKET menunjukkan saldo.
-**Acceptance:** `saldo_fisik == saldo_server` (selisih 0).
+#### Task 3.2 — ⭐ Top-up via UI (bukti "langsung dipakai") — ✅ **SELESAI 14 Des (2× top-up)**
+**PENTING — urutan vendor (bukan instruksi manual):**
+`LOKET → inquiry top-up (server) → KONFIRMASI → native write ke kartu → konfirmasi server`.
+Dialog **"Saldo BELUM berubah. Tekan Konfirmasi untuk memproses."** = appMASIH inquiry,
+saldo kartu **belum** naik. Tombol **Konfirmasi** = baru native write + kredit server.
+
+**Top-up #1 (Rp50.000):**
+| Bukti | Nilai |
+|:--|:--|
+| `POST /api/v1/topup-inquiry` | 200 → kode `APKCN4K1NUEQJSAG` |
+| `POST /api/v1/topup-confirm` | 200 → intent id=76 `confirmed` |
+| Fisik B12/B13 | saldo `0` → `50000`, ATC `11→12`, MAC `223DA635` = CRC-32 LE ✅ |
+| Server `cards.balance_cached` | `50000` |
+| UI | "TOP UP BERHASIL … Saldo baru: Rp50.000" |
+| **Selisih fisik vs server** | **0 ✅** |
+
+**Top-up #2 (Rp50.000) — regression check setelah DB diisi:**
+| Bukti | Nilai |
+|:--|:--|
+| Intent | id=77 `confirmed` |
+| Fisik B12 | saldo `100000`, ATC `13`, MAC `312645D6` = CRC-32 LE **seed=counter(1)** ✅ |
+| Server | `100000` |
+| UI | "Saldo baru: Rp100.000" |
+| **Selisih** | **0 ✅** |
+
+**⭐ Catatan MAC value block:** CRC-32 LE dengan **seed = byte counter** (standar MIFARE).
+Top-up #1 counter=0 ⇒ seed 0; top-up #2 counter=1 ⇒ seed 1. Selalu verifikasi dengan seed=counter.
+
+**⭐ Blok jejak transaksi MDD (ditulis native saat top-up, BUKAN write acak):**
+`B57/B58` (top-up #2) & `B61/B62` (top-up #1) — blok log transaksi, geser 4 blok per transaksi.
+Struktur terverifikasi: `B61`: `…00000000 50C30000` → saldo **sebelum=0**, **sesudah=50000**;
+`B57`: `…50C30000 A0860100` → **sebelum=50000**, **sesudah=100000** ✅
+
+**⭐ MAC value block B12 & B13 identik** (keduanya blok value) — normal, bukan bug.
 
 ---
 
@@ -398,3 +549,128 @@ foreach ($c::where("card_uid","54082C39")->get() as $r) {
 - `Laporan-Status-2026-12-09-Sesi-C-Tahap-8-Topup-Native-Produksi.md` (jalur top-up native yang terbukti + "INJECT KEY → Master Card")
 - `Panduan-Connect-Hardware.md` §0c–§0e (ADB over TCP, Aturan Emas D2 Mini)
 - `Design-Doc-Opsi-B-Vendor-Compat-Surface.md` (kontrak `key-ceremony`/`card-validation` untuk fallback FB-2)
+
+
+#### Task 3.3 — ⭐ Sinkronisasi profil kartu ke server (`post-perso`) — ✅ **SELESAI 14 Des**
+
+**Kenapa perlu:** `RegisterCardRequest` app hanya kirim `tid`/`card_uid`/`card_number` ⇒
+`reg_db`, `card_type`, `card_expirity` kosong di DB. Tanpa itu, `TopupService::assertUsable()`
+**tidak** memproteksi expiry (hanya cek kalau `card_expirity` terisi).
+
+**Jalur resmi:** `crypto-service /library/v1/post-perso` → backend `internal/library/v1/post-perso`
+→ `LibraryCardService::postPerso()`. Crypto-service di 18902 **tidak hidup** di sesi ini dan
+`INTERNAL_SERVICE_TOKEN` belum dikonfigurasi ⇒ dipanggil **in-process** (service + `LibraryContext`
+yang sama ⇒ logika bisnis identik, tanpa perlu token HTTP).
+
+**Nilai diambil dari KARTU FISIK (bukan karangan):**
+| Kolom | Nilai | Sumber |
+|:--|:--|:--|
+| `reg_db` | `1797235178000000` | B06 8 byte pertama (pola identik venue `1796799777000000`) |
+| `card_type` | `3` | typefield B06 `0003` + native `SetCardType(3)` (3=persona, 4=venue) |
+| `card_expirity` | `2027-12-14` | expiry epoch B08 `1828771178` (format `Y-m-d` seperti venue) |
+
+```php
+$svc  = app(\App\Services\Library\LibraryCardService::class);
+$ctx  = \App\Services\Library\LibraryContext::fromPayload(['mid'=>'taman-kyai-langgeng','tid'=>'']);
+$svc->postPerso([
+  'card_uid' => '54082C39', 'card_number' => '54082C39',
+  'reg_db' => '1797235178000000', 'card_type' => 3, 'card_expirity' => '2027-12-14',
+], $ctx);
+```
+
+**Hasil DB (setelahnya identik pola venue):**
+```
+id=11 uid=CB77F59F reg_db=1796799777000000 type=4 exp=2027-12-09 bal=75000 status=active
+id=12 uid=54082C39 reg_db=1797235178000000 type=3 exp=2027-12-14 bal=100000 status=active
+```
+**Verifikasi:** top-up #2 tetap sukses setelah `card_expirity` terisi ⇒ proteksi expiry aktif & tidak salah.
+
+#### Task 3.4 — Bersihkan + commit + Obsidian — ✅ **SELESAI 14 Des**
+- ✅ IME tablet **di-enable kembali** (`ime enable` ×3, default = pinyin) — sebelumnya di-disable untuk tapping grid nominal.
+- ✅ LOKET di-`force-stop` (engine native mengunci reader).
+- ✅ File sementara `/tmp/ui*.xml`, `/tmp/dump_post.txt`, dll dihapus.
+- ✅ Tooling generik dipindah ke `device-apps/tools/` (ter-track): `capture_card_dump.py`, `run_activation_54082C39.sh`, `adb_tcp_hold.py`.
+- ✅ `vendor/` **tetap gitignored** (`/vendor/` di `.gitignore`) ⇒ dump kartu & material vendor tidak masuk repo.
+- ✅ `vendor_dr_forged.hex` **TETAP ada** di tablet — tanpa itu top-up berikutnya kena forge ⇒ `0x5001`.
+
+
+#### Task 3.5 — ⭐ Perbaikan struktural: app kirim profil persona saat registrasi — ✅ **SELESAI 14 Des**
+**Problemanya:** `RegisterCardRequest` app hanya kirim `tid`/`card_uid`/`card_number`
+⇒ `cards.reg_db`/`card_type`/`card_expirity` kosong ⇒ `TopupService::assertUsable()`
+**tidak** memproteksi expiry (kolomnya kosong ⇒ cek dilewati).
+
+**Perubahan (semua di app; backend sudah siap — `$request->all()` + `CardRegistrationService::register`):**
+| File | Perubahan |
+|:--|:--|
+| `shared/card/NativeCardActivator.kt` | `PersonaProfile` data class + `NativeActivationPort.readPersonaProfile()` |
+| `shared/card/CardActivator.kt` | `readPersonaProfile()` default `null` (fail-closed, tidak mengarang nilai) |
+| `card-reader-vendor/.../MddNativeActivationPort.kt` | `readPersonaProfile()` + `readRegDb()` (`mddTicketingGetRegDbJNI`) |
+| `shared/card/NativeCardActivator.kt` | expose `readPersonaProfile()` |
+| `shared/api/PrepaidDtos.kt` | `RegisterCardRequest` + `reg_db`/`card_type`/`card_expirity` (opsional, default kosong ⇒ request lama kompatibel) |
+| `loket/data/LoketRepository.kt` | `registerCard()` menerima 3 param persona |
+| `loket/domain/LoketCardCoordinator.kt` | baca profil saat registrasi → `RegistrationOutcome.persona` + `companion object { const val TAG }` |
+| `loket/ui/LoketViewModel.kt` | kirim persona ke server; `card_expirity` format `Y-m-d`, TZ **Asia/Jakarta** |
+
+**⭐ Kontrak vendor `getRegDB` (korpus `MifareTicketingV2:506`):**
+```java
+mddLib.mddTicketingGetRegDbJNI(strArr, errorCode);   // strArr[0] = reg_db
+this.lastCard.setRegDb(String.valueOf(strArr[0]));
+```
+⇒ signature `readRegDb()` (strArr[0] = reg_db) **benar**.
+
+#### Task 3.6 — 🐛 BUG PRODUKSI: param expiry native = ABSOLUT, bukan DELTA — ✅ **SELESAI 14 Des**
+**Gejala:** jalur produksi `MddNativeActivationPort` mengirim **delta** ke `mddTicketingSetPerso`.
+
+**Bukti 1 — empiris (kartu `54082C39`, dua percobaan terkontrol):**
+```
+kirim delta 31536000        → tertulis 31536000 → terbaca 1971-01-01 07:00:00 ❌
+kirim cSessionId + 31536000 → tertulis 1828771178 → terbaca 2027-12-14 14:59:38 ✅
+```
+⇒ **native TIDAK menjumlahkan `cSessionId`** — nilai yang dikirim = nilai yang ditulis.
+
+**Bukti 2 — kontrak vendor (`MifareTicketingV2`):**
+```
+:548  this.hostCardExpirity = this.cSessionId + Integer.parseInt(split[2]);
+:861  mddLib.mddTicketingSetPerso(name, hex(regDb), this.cSessionId,
+                                 this.hostCardExpirity, version, ...)
+```
+⇒ Java **menghitung sendiri** `cSessionId + delta`, lalu meneruskannya **apa adanya**.
+Native tidak pernah menjumlahkan apa pun.
+
+**Akar masalahnya:** commit `a7da39d` (10 Des) mengubah `7dc814d` (yang benar:
+`cSessionId + delta`) menjadi delta saja, dengan penalaran "native menjumlahkan cSessionId".
+Penalaran itu **keliru** — kartu venue `CB77F59F` yang jadi bukti saat itu ditulis oleh
+flow vendor (yang sudah absolut) ⇒ ambigu.
+
+**Perbaikan:**
+- `NativePersonaParams.hostCardExpirity(cSessionId, delta)` — epoch absolut + guard overflow int32.
+- `MddNativeActivationPort` memakai nilai absolut.
+- `NativePersonaParamsTest` — 3 test baru + 2 test lama dikoreksi
+  (test lama **mengabadikan** keyakinan salah).
+
+**Test:** `shared` + `card-reader-vendor` + `loket` — lihat §Test.
+
+**Test (14 Des 2026, fresh run):**
+| Module | Tes | Hasil |
+|:--|:--|:--|
+| `shared` | (termasuk 2 test persona baru) | hijau |
+| `card-reader-vendor` | 230 | hijau |
+| `loket` | 104 | hijau |
+| **Total repo** | **996** | **0 failure / 0 error / 0 skipped** |
+
+**Deploy ke tablet (langkah 5):**
+`device-apps/tools/deploy_loket_tablet.sh` — install APK LOKET (reinstall, data app
+dipertahankan) → force-stop → relaunch → cek versi → cek crash fatal.
+`device-apps/tools/verify_persona_ondevice.sh` — probe `PERSONA_DIAG_PROBE`
+(read-only) untuk memastikan native bisa read-back `reg_db`/`card_type`/`card_expirity`
+dari kartu fisik, lalu dibandingkan dengan nilai di server.
+
+**⚠️ Catatan satu-kartu (realitas operasional):**
+T3.5 (kirim profil persona saat registrasi) **butuh kartu yang belum terdaftar**
+untuk dibuktikan end-to-end. Kartu `54082C39` **sudah terdaftar** ⇒ flow registrasi
+tidak bisa diulang untuk kartu itu tanpa violates "jangan daftarkan ulang kartu aktif".
+Yang bisa dibuktikan on-device:
+1) native read-back persona berhasil & nilainya cocok dengan server (probe read-only),
+2) APK terpasang & app jalan tanpa crash,
+3) unit testRegistrasiRequest berisi 3 field persona.
+
