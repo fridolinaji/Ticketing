@@ -35,3 +35,7 @@ device-apps/release/*.jks
 # `backend-demo/.env` berisi kredensial DB host + `APP_ENV=production`.
 # JANGAN pernah masuk git (bocor kredensial + campur data klien).
 /backend-demo/
+
+# python cache
+__pycache__/
+*.pyc

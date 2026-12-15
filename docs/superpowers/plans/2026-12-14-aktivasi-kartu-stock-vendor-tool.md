@@ -690,3 +690,42 @@ Yang bisa dibuktikan on-device:
 2) APK terpasang & app jalan tanpa crash,
 3) unit testRegistrasiRequest berisi 3 field persona.
 
+
+#### Task 3.7 — 🐛 FIX crash `java.time.Instant` saat registrasi kartu baru (16 Des 2026) — ✅ **SELESAI**
+
+**Gejala:** Aji tekan "Daftarkan kartu ini" ⇒ **FATAL EXCEPTION**, kartu tidak terdaftar.
+```
+java.lang.NoClassDefFoundError: Failed resolution of: Ljava/time/Instant;
+  at id.mdd.ticketing.loket.ui.LoketViewModel$registerCard$1.invokeSuspend(LoketViewModel.kt:352)
+```
+
+**Akar:** `java.time.Instant` (API **26**+) dipakai di tablet **API 25** (Android 7.1.1),
+project `minSdk = 24` **tanpa** core library desugaring ⇒ class tidak ada ⇒ crash.
+Kode ini **saya sendiri** yang tulis di T3.5 (14 Des) ⇒ regresi saya.
+
+**⚠️ Konsekuensi:** request registrasi **tidak pernah terkirim** ke server ⇒
+`card_uid wajib diisi` di `laravel.log` (16:12 & 16:19) prefix `testing.ERROR` ⇒ itu dari
+**test suite**, bukan produksi. Backend produksi tidak pernah dipanggil.
+
+**Perbaikan:**
+| # | File | Perubahan |
+|:--|:--|:--|
+| 1 | `loket/domain/CardExpiryFormatter.kt` (baru) | epoch → `yyyy-MM-dd` (WIB) pakai `SimpleDateFormat` + `TimeZone` (**API 1**). `java.time` **dilarang** di project ini |
+| 2 | `loket/ui/LoketViewModel.kt` | pakai `CardExpiryFormatter` + `runCatching` ⇒ gagal ⇒ kolom kosong, bukan crash |
+| 3 | `loket/ui/LoketViewModel.kt` | `registerCard()` dibungkus `try/catch` ⇒ exception ⇒ `LoketFlow.onError`, bukan `FATAL EXCEPTION` |
+| 4 | `loket/test/.../CardExpiryFormatterTest.kt` (baru) | 5 test: epoch kartu asli ⇒ `2027-12-14`; venue ⇒ `2027-12-09`; zona **WIB** (epoch tengah malam `1797267600` ⇒ `2026-12-15`); epoch ≤ 0 ⇒ kosong; format persis `yyyy-MM-dd` |
+
+**⭐ Analisis kartu baru `AB02DF9E` (dump `vendor/mdd/dumps/newcard-AB02DF-1629.txt`):**
+
+| Gate `activateCard` | Nilai | Hasil |
+|:--|:--|:--|
+| `macValid` (LE ∨ BE) | `A56EE68C` = crc32(seed 0) **big-endian** | `true` ✅ |
+| `kosong` (semua 0xFF) | `false` | — |
+| `belumDipakai` (balance=0, atc=0, macPrev=FFFFFF) | `true` | ⇒ **jalur WRITE native** ✅ |
+| Gate "kartu misterius" (`!macValid && !kosong`) | tidak kena | — |
+
+⇒ kartu `AB02DF9E` = persona **vendor** yang belum dipersona — pola identik dengan
+`54082C39` sebelum re-persona. **Kartu sehat**; yang menghalangi hanya crash.
+Kegagalan `CardInfoJNI` 0x1027 (big-endian) **tidak** memblokir write persona
+(`MddNativeActivationPort` sudah pakai default aman saat read gagal).
+

@@ -258,6 +258,36 @@
             </intent-filter>
         </receiver>
 
+        <!-- ⭐⭐⭐ Probe KUNCI SEKTOR KARTU STOCK (15 Des 2026).
+             Uji per sektor (dengan power-cycle di antara kandidat agar counter
+             auth MIFARE Classic tidak terkunci):
+               1. Key A FF×6      → kontrol (harus OK)
+               2. Key B FF×6      → hipotesis kartu masih factory
+               3. Key B turunan   → reimplementasi generate_sam_key vendor
+             Kalau ada yang AUTH OK → no-op write byte identik + read-back.
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.STOCK_KEY_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.StockKeyProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.STOCK_KEY_PROBE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- ⭐⭐⭐ Probe PROVISIONING STOCK (15 Des 2026).
+             Power-cycle kartu (reset counter auth Key A) → 1x auth → write
+             no-op byte-identik → read-back. Bila hidup, tulis working key
+             (MDD_WK venue) ke blok 4 + diff 64 blok + sesi native.
+             Backup 64 blok ditulis sebelum write apa pun.
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.STOCK_PROVISION_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.StockProvisionProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.STOCK_PROVISION_PROBE" />
+            </intent-filter>
+        </receiver>
+
 
         <!-- ⭐⭐⭐ Probe AUTH KUNCI TURUNAN (10 Des 2026).
              Menguji apakah kartu persona personalisasi di level trailer:

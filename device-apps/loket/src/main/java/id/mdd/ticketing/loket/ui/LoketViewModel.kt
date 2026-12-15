@@ -1,10 +1,13 @@
 package id.mdd.ticketing.loket.ui
 
+import android.util.Log
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.mdd.ticketing.loket.data.LoketRepository
 import id.mdd.ticketing.loket.data.LoketResult
 import id.mdd.ticketing.loket.domain.LoketCardCoordinator
+import id.mdd.ticketing.loket.domain.CardExpiryFormatter
 import id.mdd.ticketing.loket.domain.LoketFlow
 import id.mdd.ticketing.loket.domain.LoketState
 import id.mdd.ticketing.loket.domain.Operation
@@ -345,35 +348,48 @@ class LoketViewModel(
             //
             // ⚠️ `card_expirity` format `Y-m-d` (backend: Carbon::parse → Y-m-d),
             //    sama seperti nilai yang dipakai kartu venue.
+            //
+            // ⭐⭐⭐ JANGAN pakai `java.time.Instant` — API 26+, sedangkan tablet
+            //    ini API 25 (Android 7.1) dan project TANPA core library
+            //    desugaring ⇒ `NoClassDefFoundError` ⇒ APP CRASH saat registrasi
+            //    (bukti 16 Des 2026 16:24:52, `LoketViewModel.kt:352`).
+            //    Pakai [CardExpiryFormatter] (SimpleDateFormat, API 1).
             val persona = outcome.persona
-            val personaExpiry = persona?.cardExpiry
-                ?.takeIf { it > 0L }
-                ?.let { epoch ->
-                    java.time.Instant.ofEpochSecond(epoch)
-                        .atZone(java.time.ZoneId.of("Asia/Jakarta"))
-                        .toLocalDate()
-                        .toString()
-                }
-                ?: ""
+            val personaExpiry = runCatching {
+                persona?.cardExpiry?.let { CardExpiryFormatter.format(it) }.orEmpty()
+            }.getOrElse { "" }
 
-            when (val result = repository.registerCard(
-                tid = tid,
-                cardUid = outcome.cardUidHex,
-                cardNumber = outcome.cardNumber.ifBlank { current.cardNumber },
-                regDb = persona?.regDb.orEmpty(),
-                cardType = persona?.cardType,
-                cardExpirity = personaExpiry,
-            )) {
-                is LoketResult.Success -> {
-                    // 3) Validasi ulang ⇒ kartu sekarang isExists=true.
-                    _cardNumber.value = current.cardNumber
-                    validateCardNow(current.cardNumber)
-                }
+            // ⭐⭐⭐ FAIL-CLOSED: exception apa pun di tahap ini ⇒ **error bisnis**,
+            //    BUKAN crash app. Bukti: 16 Des 2026 `NoClassDefFoundError`
+            //    (`java.time.Instant`, API 26+ vs tablet API 25) fatally menutup
+            //    app saat registrasi.
+            try {
+                when (val result = repository.registerCard(
+                    tid = tid,
+                    cardUid = outcome.cardUidHex,
+                    cardNumber = outcome.cardNumber.ifBlank { current.cardNumber },
+                    regDb = persona?.regDb.orEmpty(),
+                    cardType = persona?.cardType,
+                    cardExpirity = personaExpiry,
+                )) {
+                    is LoketResult.Success -> {
+                        // 3) Validasi ulang ⇒ kartu sekarang isExists=true.
+                        _cardNumber.value = current.cardNumber
+                        validateCardNow(current.cardNumber)
+                    }
 
-                is LoketResult.Failure ->
-                    _state.value = LoketFlow.onError(
-                        Operation.REGISTER_CARD, result.code, result.message,
-                    )
+                    is LoketResult.Failure ->
+                        _state.value = LoketFlow.onError(
+                            Operation.REGISTER_CARD, result.code, result.message,
+                        )
+                }
+            } catch (e: Throwable) {
+                Log.e(TAG, "registrasi GAGAL (exception): ${e.javaClass.simpleName}: ${e.message}")
+                _state.value = LoketFlow.onError(
+                    Operation.REGISTER_CARD,
+                    TicketingCode.ERROR_UNKNOWN,
+                    "Pendaftaran kartu gagal: ${e.message ?: e.javaClass.simpleName}",
+                )
             }
 
             // ⭐ Flag ALWAYS dimatikan — baik sukses maupun gagal.
@@ -599,6 +615,9 @@ class LoketViewModel(
     }
 
     companion object {
+        /** Tag log untuk ViewModel LOKET. */
+        const val TAG = "LoketViewModel"
+
         /** Timeout pencarian/pembacaan kartu (ms). */
         const val CARD_TIMEOUT_MS = 8000
 
