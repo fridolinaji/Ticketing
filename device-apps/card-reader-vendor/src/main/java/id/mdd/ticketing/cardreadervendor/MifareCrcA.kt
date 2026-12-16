@@ -26,6 +26,18 @@ package id.mdd.ticketing.cardreadervendor
  */
 object MifareCrcA {
 
+    /**
+     * ⭐ Hex WAJIB uppercase.
+     *
+     * Library native vendor (`utilsLib.ByteArrayToHexString`) memakai tabel
+     * `'0'..'9','A'..'F'`. Kotlin `ByteArray.toHex()` memakai huruf KECIL.
+     * `dc_load_key_hex` menerima uppercase (auth LOLOS) sementara write/PCSC
+     * dengan lowercase ditolak ⇒ indikasi parser library peka huruf besar.
+     */
+    fun hexUpper(data: ByteArray): String =
+        data.joinToString("") { "%02X".format(it) }
+
+
     /** Inisialisasi CRC-A. */
     private const val CRC_A_INIT = 0x6363
 
@@ -63,7 +75,7 @@ object MifareCrcA {
         require(block in 0..63) { "blok di luar 0..63: $block" }
         require(data.size == 16) { "data harus 16 byte, bukan ${data.size}" }
         val body = byteArrayOf(0xA2.toByte(), block.toByte()) + data
-        return body.toHex() + "%04X".format(crcA(body))
+        return hexUpper(body) + "%04X".format(crcA(body))
     }
 
     /**
@@ -76,7 +88,7 @@ object MifareCrcA {
     fun buildPcscWrite(block: Int, data: ByteArray): String {
         require(block in 0..63) { "blok di luar 0..63: $block" }
         require(data.size == 16) { "data harus 16 byte, bukan ${data.size}" }
-        return "FFD600" + "%02X".format(block) + "10" + data.toHex()
+        return "FFD600" + "%02X".format(block) + "10" + hexUpper(data)
     }
 
     /**
@@ -102,7 +114,7 @@ object MifareCrcA {
      */
     fun buildPcscLoadKey(key: ByteArray): String {
         require(key.size == 6) { "kunci harus 6 byte, bukan ${key.size}" }
-        return "FF82000006" + key.toHex()
+        return "FF82000006" + hexUpper(key)
     }
 
     /** Byte array ke hex uppercase. */

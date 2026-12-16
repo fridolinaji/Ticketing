@@ -168,6 +168,26 @@ class RawApduWriteProbe {
             } else {
                 log("probe: blok 4 tidak terbaca — uji write dilewati")
             }
+
+            // ── Uji KONTROL blok 0 (sektor 0, access bits berbeda) ────────
+            // Tujuannya memisahkan dua kemungkinan:
+            //   (a) format pemanggilan write salah  → blok 0 juga GAGAL
+            //   (b) access bits sektor 1 menolak   → blok 0 LOLOS
+            val fresh0 = freshSession(SECTOR_ZERO_TEST)
+            if (fresh0 && backup[0] != null) {
+                val status0 = writeDc(0, backup[0]!!)
+                log("probe: KONTROL blok 0 (sektor 0) -> $status0")
+                val rb0 = readBlock(0)
+                log(
+                    "probe: KONTROL blok 0 read-back = " + when {
+                        rb0 == null -> "READ-BACK-GAGAL"
+                        rb0.contentEquals(backup[0]) -> "IDENTIK"
+                        else -> "BEDA"
+                    },
+                )
+            } else {
+                log("probe: KONTROL blok 0 DILEWATI (kartu/blok tidak terbaca)")
+            }
             log("probe: write blok data sukses (sw=9000) = $dataWriteOk")
 
             // ── Indikasi MASKING byte kunci pada trailer (read-only) ──────
@@ -292,7 +312,7 @@ class RawApduWriteProbe {
      * yang gagal dapat melemahkan session kartu — sehingga jalur berikutnya
      * hanya akan mengukur sisa kerusakan, bukan jalurnya sendiri.
      */
-    private fun freshSession(): Boolean {
+    private fun freshSession(sector: Int = SECTOR_TEST): Boolean {
         val uid = pollForCard()
         if (uid.isNullOrBlank()) {
             log("probe: sesi baru: TIDAK ADA KARTU")
@@ -302,8 +322,8 @@ class RawApduWriteProbe {
             log("probe: sesi baru: STOP — uid $uid bukan $ALLOWED_UID")
             return false
         }
-        val auth = authSector(KEY_A_FF, DecardSectorAuth.KEY_TYPE_A, SECTOR_TEST)
-        log("probe: sesi baru: uid=$uid auth=$auth")
+        val auth = authSector(KEY_A_FF, DecardSectorAuth.KEY_TYPE_A, sector)
+        log("probe: sesi baru (sektor $sector): uid=$uid auth=$auth")
         return auth
     }
 
@@ -459,6 +479,13 @@ class RawApduWriteProbe {
 
         /** Sektor yang dipakai untuk uji write (blok 4). */
         private const val SECTOR_TEST = 1
+
+        /**
+         * Sektor 0 (blok 0) punya access bits BERBEDA dari sektor 1.
+         * Ini pembeda diagnostik: kalau tulis blok 0 LOLOS tapi blok 4 GAGAL,
+         * masalahnya access bits sektor 1, bukan format pemanggilan.
+         */
+        private const val SECTOR_ZERO_TEST = 0
         private const val STATUS_OK = "0000"
         private const val KEY_A_FF = "FFFFFFFFFFFF"
 
