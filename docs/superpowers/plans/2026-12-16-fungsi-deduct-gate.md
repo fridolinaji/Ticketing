@@ -671,6 +671,123 @@ Artinya: siapa pun yang bisa memanggil `POST /api/v1/deduct` dengan `mid` milik 
 
 ---
 
+## 📌 AMENDMENT 2 — 16 Des 2026 (hasil eksekusi Fase 1)
+
+**Fase 1 SELESAI.** Commit `cd68a64`. Semua task plan dikerjakan, TDD merah→hijau.
+
+### Yang dikerjakan
+
+| Task | Status | Bukti |
+|:--|:--|:--|
+| Task 1.1 — RED test fail-closed fee-0 | ✅ | Gagal compile: `GATE_FEE_NOT_READY` belum ada → RED terbukti |
+| Task 1.1 — GREEN guard fee-0 | ✅ | `GateCardCoordinatorTest` 13 testcase, 0 failure |
+| Task 1.2 — sync harga saat app start | ✅ | `GateViewModelFeeTest` 4 testcase, 0 failure |
+| Gate suite penuh | ✅ | 70 test, 0 failure (baseline 65, **+5**) |
+| device-apps suite penuh | ✅ | **BUILD SUCCESSFUL**, 536 unik, 0 failure |
+| Backend kontrak `gate/sync` | ✅ | `GateApiTest` **35 passed (100 assertions)** |
+| Backend suite penuh | ✅ | lihat tabel di bawah |
+
+### Angka test (per variant — JANGAN dijumlahkan mentah)
+
+| Modul | Baseline | Fase 1 | Δ | Sumber |
+|:--|--:|--:|--:|:--|
+| `shared` | 178 | 178 | +0 | baseline |
+| `loket` | 57 | 57 | +0 | baseline |
+| `card-reader-vendor` | 138 | 140 | **+2** | ⭐ **bukan saya** — sesi provisioning (probe native) |
+| `gate` | 65 | **70** | **+5** | ✅ saya (1 coordinator + 4 viewmodel) |
+| `bridge` | 91 | 91 | +0 | baseline |
+| **TOTAL** | 529 | **536** | **+7** | +5 saya, +2 sesi lain |
+
+### File yang berubah (6 file, semua milik sesi ini)
+
+| File | Perubahan |
+|:--|:--|
+| `shared/.../api/TicketingCode.kt` | + `GATE_FEE_NOT_READY = 20491` (kode lokal, tidak pernah dikirim ke server) |
+| `gate/.../domain/GateCardCoordinator.kt` | + guard fee-0 **sebelum** kartu disentuh (26 baris) |
+| `gate/.../ui/GateViewModel.kt` | + `feeSaver` param, + `refreshMasterFee()` (40 baris) |
+| `gate/MainActivity.kt` | + `LaunchedEffect { vm.refreshMasterFee() }`, + `feeSaver` wiring (10 baris) |
+| `gate/.../test/.../GateCardCoordinatorTest.kt` | + 1 test fee-0 |
+| `gate/.../test/.../GateViewModelFeeTest.kt` | **BARU** — 4 test sync harga |
+
+> ✅ **Semua 6 file ini BERSIH dari checksum-pin** `SharedCodeIntegrityTest`
+> (file ter-pin: `CardService.kt`, `CardGateFlow.kt`, `GateBarrierProtocol.kt`,
+> `CardKeys.kt`, `CardReader.kt`, `MifareCardSession.kt`, `MifareLayout.kt`,
+> `ValueBlock.kt`, `ValueBlockCrc.kt`, `TripleDes.kt`).
+
+### Koreksi terhadap isi plan (hasil eksekusi — plan dikoreksi, bukan reality)
+
+1. **`FakeCardService` TIDAK ADA** di repo. Test memakai `FakeCardReader` (fake
+   `CardReader` + `CardService` nyata di atasnya). Cara asserting "kartu tidak
+   disentuh" = `reader.calls.isEmpty()`.
+2. **`TicketingCode.ERROR_UNKNOWN` TIDAK CUKUP.** Plan pakai kode generik —
+   diganti kode khusus `GATE_FEE_NOT_READY = 20491` (pola sama dengan
+   `DEVICE_KEY_NOT_READY = 20490` dari Sesi B).
+3. **`stage = CardStage.DEVICE_KEY` SALAH maknanya.** `DEVICE_KEY` = "kunci
+   perangkat belum terverifikasi". Harga belum diketahui bukan urusan kunci ⇒
+   dipakai `CardStage.READ` (tap ditolak di tahap sebelum baca kartu).
+4. **`GateRepository.Result.Success` → `GateResult.Success`** (sealed interface
+   `GateResult<T>` di `gate/data/GateRepository.kt`, bukan `Result` Kotlin).
+5. **`refreshMasterFee()` bukan `suspend`** — dibuat `fun` yang memakai
+   `viewModelScope.launch`, supaya bisa dipanggil dari `LaunchedEffect`
+   tanpa suspend. Pattern sama dengan `refreshKeyReadiness()`.
+6. **Test `GateViewModel` fakes `GateApi`, bukan `GateRepository`** —
+   `GateRepository` adalah class konkret (bukan interface) yang membungkus
+   `GateApi`. Jadi fake dibuat di level Retrofit interface.
+7. **`GateCode.OK = 200`** (bukan 0). Test fake awalnya pakai `code = 0` ⇒
+   dianggap gagal ⇒ 1 test merah. Sudah diperbaiki ke `GateCode.OK`.
+8. **`GateFeeCache.save(context, newFee)` sudah menolak `newFee <= 0`** sendiri
+   ⇒ `refreshMasterFee()` juga memeriksa `price > 0` (double guard, defense in depth).
+
+### Rantai server yang sudah diverifikasi end-to-end (bukan asumsi)
+
+```
+device  GateSyncRequest(terminal = settings.tid)      // tid = "Kode terminal/gerbang"
+   ↓  HTTP POST dolan/v1/gate/sync   [middleware: device.auth + throttle:device]
+backend AuthenticateDevice::resolveTerminalCode → 'terminal' → Terminal::where('terminal_code')
+   ↓
+backend GateController::sync → 'product_price' => (int) ($price?->price ?? 0)
+   ↓  RC_OK = 200  ==  device GateCode.OK = 200  ✅
+device  GateSyncData.productPrice → feeSaver → GateFeeCache.save(ctx, price)
+   ↓
+gate    feeProvider = { GateFeeCache.fee } → guard fee-0
+```
+
+Verifikasi tambahan:
+- Nama field backend **identik** dengan `@SerialName` di `GateSyncData` (17 field).
+- `ApiClientFactory` ⇒ `ignoreUnknownKeys = true` (field baru server aman).
+- `GateApiTest::test_sync_product_price_and_enable_mdd_card_are_integers`
+  sudah mengunci `product_price` = `50000` (integer) — **kontrak server sudah ada**.
+- Route `dolan/v1/gate/sync` **sudah** memakai `device.auth` + `throttle:device`.
+
+### ⚠️ Temuan flaky (bukan regresi — tapi wajib dicatat)
+
+`shared` → `CardReaderPollerTest > kartu dicabut lalu ditarik lagi menghasilkan
+callback baru` **gagal sesaat** saat suite penuh berjalan paralel:
+`expected:<2> but was:<1>`.
+
+Bukti itu flaky, bukan regresi:
+- File test **tidak saya ubah**; tidak ada hubungannya dengan `TicketingCode`
+  / `GateCardCoordinator` / `GateViewModel`.
+- Isolasi: **3× debug + 2× release ⇒ BUILD SUCCESSFUL** semua.
+- Suite penuh berikutnya: **BUILD SUCCESSFUL**.
+- Penyebab: test berbasis `delay(150)` + `pollIntervalMs = 50` — butuh
+  scheduling presisi; saat 5 modul jalan paralel + ada build sesi lain,
+  scheduling terlambat ⇒ callback ke-2 belum sampai.
+
+> 📌 **Belum diperbaiki** — di luar scope Fase 1 dan bukan regresi. Kalau
+> Aji mau, bisa dijadwalkan sebagai "kebersihan test" terpisah (ganti
+> `delay()` jadi `advanceUntilIdle()` + fake scheduler).
+
+### Status & keputusan
+
+- **Fase 2 (native deduct) siap dijalankan** — file `MddNativeEngine.kt` saat
+  ini **bersih** (sesi provisioning sudah commit-nya di `d9b6f92`).
+- **`CardService.kt` TER-PIN checksum** ⇒ Fase 2 WAJIB punya update pin
+  eksplisit + alasan (preseden: Sesi B, "Perubahan ADITIF SAJA"). Sudah
+  dicatat di Fase 2.
+
+---
+
 ## 🛡️ Aturan Pelaksanaan
 
 1. **Jangan melebar** -- hanya file #1-#11 yang boleh disentuh. Temuan baru di tengah jalan dicatat di plan, tidak dieksekusi diam-diam.
