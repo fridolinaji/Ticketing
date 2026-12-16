@@ -1,10 +1,10 @@
 # Plan — Arsitektur Kartu Server-Side, Saldo per-Gate
 
-> **STATUS: Disetujui Aji (16 Des 2026) — siap dieksekusi.**
-> Keputusan D1–D6 + aturan R1–R2 sudah dikunci Aji. Plan ini menggantikan
+> **STATUS: DISETUJUI Aji (16 Des 2026) — Fase 0–2 selesai; Fase 3 terverifikasi; Fase 4 berikutnya. Belum dideploy.**
+> Keputusan D1–D7 + aturan R1–R2 sudah dikunci Aji. Plan ini menggantikan
 > Fase 2 (native deduct) pada `Plan-Fungsi-Deduct-Gate-2026-12-16.md`.
-> Belum ada kode produk ditulis untuk plan ini — implementasi dimulai setelah
-> file plan ini di-review.
+> Hasil tiap fase dan batas yang belum selesai dicatat di §8; jangan deploy
+> sebelum seluruh writer dan reader ter-scope per `kode_gate`.
 
 **Tanggal:** 16 Des 2026 · **Sesi:** 78 · **Milik:** Hermes · **Untuk:** Aji
 **Baseline Fase 0 (terukur):** `Baseline-Fase-0-Arsitektur-Kartu-Per-Gate-2026-12-16.md`
@@ -50,7 +50,8 @@ MIFARE (`dc_write_hex` → `FFFF` di semua kartu) keluar dari critical path.
 ### 2.1 Ledger server-side sudah ada & teruji
 | Fakta | Sumber |
 |:--|:--|
-| `mutate()` = `DB::transaction` + `lockForUpdate()` pada baris kartu; tulis 4 tempat serempak: `card_transactions` + `card_balances` + `cards.balance_cached` + `card_histories`; rupiah integer; `idempotency_key` UNIQUE per merchant | `backend/app/Services/Prepaid/CardLedger.php:60-145` |
+| **Baseline Fase 0 (sebelum Fase 3):** `mutate()` mengunci baris kartu dan menulis `card_transactions` + `card_balances` + `cards.balance_cached` + `card_histories`; rupiah integer; `idempotency_key` UNIQUE per merchant | `Baseline-Fase-0-Arsitektur-Kartu-Per-Gate-2026-12-16.md` |
+| **Fase 3:** mutasi bergate mengunci bucket `(card_id, kode_gate)`, meng-scope idempotency per gate, menjaga agregat display, dan menolak mutasi tanpa gate setelah bucket per-gate terbentuk | `backend/app/Services/Prepaid/CardLedger.php` |
 | Ordo inquiry → deduct → buka palang → rollback; docblock: *"sumber kebenaran saldo adalah ledger server, bukan value block MIFARE"* | `backend/app/Services/Card/CardGateService.php:1-60` |
 | Endpoint web + bridge ada: `/card/register`, `/card/topup/inquiry`, `/card/topup/confirm`, `/card/deduct`; bridge `/card/read`, `/card/topup`, `/card/deduct` | `backend/routes/web.php:90-92,117` · `device-apps/bridge/.../BridgeRoutes.kt:52,94,147` |
 | E2E browser: registrasi → top-up 2 fase → gate potong+buka → saldo kurang → rollback ✅ data uji dibersihkan | `Index.md` / `Hasil-F8-4` |
@@ -58,7 +59,9 @@ MIFARE (`dc_write_hex` → `FFFF` di semua kartu) keluar dari critical path.
 ### 2.2 `kodeGate` sudah tersambung di service layer
 `LibraryCardService` **sudah mengirim** `kodeGate:` ke ledger pada `topupTickets` & `redeemTicket`
 (`backend/app/Services/Library/LibraryCardService.php:100-180`, `296-366`).
-`CardLedger` mengabaikannya saat balance calculation → **ini titik sambungnya, bukan fitur baru.**
+Pada baseline Fase 0 ledger mengabaikannya; **Fase 3 kini memakai bucket tersebut**.
+Reader dan writer lain (`TopupService`, `CardGateService`, sinkronisasi, dan respons saldo)
+masih harus disambungkan pada Fase 4/7 sebelum layak dipakai end-to-end.
 
 ### 2.3 Skema per-gate sudah ada di DB
 | Bukti | Sumber |
@@ -335,33 +338,49 @@ Suite penuh sesekali gagal 2–3 test di `AdminMasterDataTest` / `CryptoAuditLog
 ⇒ Test interdependence yang **sudah ada sebelum Fase 2** (juga tercatat di
 `Plan-Fungsi-Deduct-Gate-2026-12-16.md` §"Temuan flaky"). **Reported, TIDAK diperbaiki di Fase 2**
 — di luar scope plan ini (menyentuh seeder global = risiko lintas fitur).
-**Mitigasi sementara:** kalau run penuh gagal, jalankan ulang — atau `--filter` per kelas.
+**Status terbaru:** full suite Fase 3 lulus (`644 passed / 2509 assertions / 0 fail`).
+Kegagalan historis pada run sebelumnya tetap **belum punya root cause terverifikasi**;
+kelulusan terbaru tidak membuktikan penyebab lama sudah hilang. Jika muncul lagi,
+simpan output lengkap dan diagnosis sebelum mengubah seeder.
 
 ### Fase 3 — Ledger per-gate (`CardLedger`)
-**STOP:** test 2-gate isolation hijau; double-scan hanya 1 deduct; concurrency tidak menghasilkan saldo negatif.
+**STOP:** isolasi gate, idempotency, legacy fail-closed, concurrency, regresi Library,
+full suite, syntax, dan diff bersih terbukti. **Fase 3 selesai di repo; belum dideploy.**
+Fase 4 harus mengubah semua caller lama yang belum mengirim `kodeGate` sebelum alur digunakan.
 
-- **RED:** test "credit 100.000 di gate 1 → gate 2 masih 0" gagal.
+- **RED/GREEN:** test isolasi saldo, idempotency, saldo legacy, dan caller tanpa gate.
+  Dua test guard legacy awalnya gagal (mutasi global tetap diterima), lalu hijau setelah
+  guard fail-closed ditambahkan.
 - **GREEN:**
   - `CardLedger::mutate()` terima `kodeGate`; `prev`/`last` dari bucket `(card_id, kode_gate)`.
-  - `lockForUpdate()` **pada baris bucket** (bukan hanya kartu) ⇒ 2 gate berbeda tak saling mengunci, 1 gate yang sama tetap serial.
+  - `lockForUpdate()` pada baris bucket menjadi lock saldo authoritative. Saat bucket pertama diinisialisasi, lock baris kartu dan baca ulang legacy balance untuk terserialisasi dengan jalur legacy yang lama.
+  - Pembaruan `card_balances` dan `cards.balance_cached` tetap atomik; karena keduanya baris agregat per kartu, operasi lintas-gate pada kartu sama dapat berserialisasi singkat saat memperbarui tampilan.
   - Tulis `card_transactions.kode_gate`.
-  - `idempotency_key` path gate **ikut kan `kode_gate`** (reff_no bisa sama antar gate).
-  - Update agregat `cards.balance_cached` + `card_balances` = **sum bucket**.
+  - `idempotency_key` path gate diberi scope `kode_gate` dengan key turunan stabil (reff_no bisa sama antar gate).
+  - Update agregat `cards.balance_cached` + `card_balances` agar sama dengan sum bucket, termasuk bucket 0 untuk saldo legacy belum teralokasi.
+- **Ruling 1:** fixture `LibraryInternalApiTest` sebelumnya hanya mengisi `cards.balance_cached=100000` tanpa ledger/gate. Nilai global itu tidak boleh memberi hak deduct pada gate 3; fixture kini mengkredit bucket gate 3 melalui ledger. Tidak ada fallback saldo global ke gate; backfill Fase 6 tetap wajib.
+- **Ruling 2 (hasil self-review):** setelah bucket per-gate ada, mutasi tanpa `kodeGate` ditolak. Tanpa scope gate, legacy write akan membuat histori global berbeda dari jumlah bucket dan `currentBalance()` menjadi stale; caller wajib mengirim gate eksplisit. Dampaknya: `TopupService`/`CardGateService` versi lama fail-closed sampai wiring Fase 4 selesai; karena itu Fase 3 **tidak untuk deploy sendiri**.
 - **Test wajib:**
   1. Isolation: credit gate 1 ≠ gate 2.
-  2. Double-scan: 2 deduct pada gate sama dalam window idempotency → 1 efek.
-  3. Concurrency: 2 deduct paralel gate sama → saldo tidak negatif.
-  4. Regressi: saldo global existing **tetap utuh** sebagai agregat.
+  2. Double-scan: 2 deduct pada gate sama dengan idempotency yang sama → 1 efek.
+  3. Concurrency: 2 deduct paralel gate sama → satu sukses, satu insufficient, saldo tidak negatif.
+  4. Regresi: saldo legacy tetap menjadi agregat bucket 0 dan tidak dapat dipakai deduct sampai dialokasikan.
+  5. Integrasi `LibraryInternalApiTest`: fixture redeem memakai saldo gate 3, bukan hanya cache global.
+  6. Legacy credit dan debit tanpa `kodeGate` setelah bucket aktif ditolak tanpa mengubah transaksi/agregat.
+- **Hasil verifikasi (16 Des 2026):** folder Card **75 passed / 228 assertions**; `LibraryInternalApiTest` **24 passed / 116 assertions**; suite penuh **644 passed / 2509 assertions / 0 fail / 194.73s**.
+- **Bukti concurrency:** `php tests/Support/card-ledger-concurrency-smoke.php` pada DB `ticketing_test` → `parallel_successes=1; insufficient_rejections=1; gate_balance=40000`; cleanup kartu, ledger, dan merchant **0 row**.
+- **Syntax/whitespace:** `php -l` pada 5 file PHP terdampak + `git diff --check` → lulus.
 
 ### Fase 4 — Alur gate & top-up
 **STOP:** E2E browser — top-up Loket Wahana 1 → tap Gate 1 **sukses** → tap Gate 7 dengan kartu sama **GAGAL insufficient** → double-scan Gate 1 **GAGAL**.
 
-- `CardGateService::deduct` → bucket = `kode_gate` hasil resolusi; fee dari bucket itu.
+- `CardGateService` inquiry/deduct/rollback → bucket = `kode_gate` hasil resolusi; tidak membaca agregat global untuk otorisasi.
+- Samakan pemeriksaan idempotency `CardGateService` dengan key turunan gate di `CardLedger`; replay tidak boleh membuat session kedua atau memicu buka palang ulang.
 - `feeForTerminal()` → **hapus `->first()`**; 1 terminal >1 wahana ⇒ **tolak dengan pesan jelas** (R2), bukan ambil yang pertama.
-- `TopupService` inquiry/confirm → terima + simpan + **validasi ulang** `kode_gate` saat confirm (2 fase).
+- `TopupService` inquiry/confirm → terima, simpan, dan **validasi ulang** `kode_gate` saat confirm (2 fase); top-up/refund/void generik harus memilih gate atau ditolak.
 - `topup_amount_items` → **writer pertama** (isi 4 kolom).
 - `SyncBatchService::recordLedger` → per-gate; `kode_gate` kosong → **tolak** (D4).
-- `LibraryCardService` → verifikasi `kodeGate` kini dihormati.
+- `LibraryCardService` → verifikasi `kodeGate` dihormati dan field saldo respons memakai bucket gate, bukan jumlah semua gate.
 - `PrepaidController::cardValidation` → tambah `gate_balances[]`.
 - Gate inquiry/deduct response → saldo bucket gate + sisa kuota turunan.
 
@@ -376,7 +395,7 @@ Suite penuh sesekali gagal 2–3 test di `AdminMasterDataTest` / `CryptoAuditLog
 ### Fase 6 — Backfill data live ⚠️
 **STOP:** backup terverifikasi **ada & tidak kosong** sebelum apa pun; selisih rupiah **= 0**.
 
-- Backup → verifikasi → **kbaru** mutate.
+- Backup → verifikasi → **baru** mutate.
 - Atribusi via `terminal_id` (D5); sisanya → bucket 0 + daftar alokasi manual.
 - Tulis `card_transactions.kode_gate`; bangun `card_gate_balances`; agregat di-backfill.
 - **Jangan** menyentuh data real tanpa backup (Hard Rule 12/13).
@@ -391,7 +410,7 @@ Suite penuh sesekali gagal 2–3 test di `AdminMasterDataTest` / `CryptoAuditLog
 - `GateController::sync` → fee per kode_gate (bukan `$products->first()`).
 
 ### Fase 8 — Verifikasi E2E + bersih-bersih
-**STOP:** alur nyata `top-up loket → tap gate → main → lapas lagi` lolos; **0 baris test** di tabel ticketing (Hard Rule 14); dump DB bersih.
+**STOP:** alur nyata `top-up loket → tap gate → main → tap lagi` lolos; **0 baris test** di tabel ticketing (Hard Rule 14); dump DB bersih.
 
 - E2E nyata di lokasi (butuh kabel LAN — **Fase 9**).
 - Hapus semua kartu/session/akun test.

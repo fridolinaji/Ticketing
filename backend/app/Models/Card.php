@@ -40,13 +40,26 @@ class Card extends Model
     public function transactions() { return $this->hasMany(CardTransaction::class); }
     public function histories()    { return $this->hasMany(CardHistory::class); }
     public function balances()     { return $this->hasOne(CardBalance::class); }
+    public function gateBalances() { return $this->hasMany(CardGateBalance::class); }
 
-    /** Saldo terakhir dari ledger (fallback ke cache). */
-    public function currentBalance(): int
+    /**
+     * Saldo terotorisasi untuk gate tertentu, atau agregat display jika null.
+     * Sebelum ada bucket per-gate, tetap kompatibel dengan ledger legacy.
+     */
+    public function currentBalance(?int $kodeGate = null): int
     {
-        $last = $this->transactions()->orderByDesc('id')->first();
+        if ($kodeGate !== null) {
+            return CardGateBalance::balanceOf((int) $this->id, $kodeGate);
+        }
 
-        return $last ? (int) $last->last_balance : (int) $this->balance_cached;
+        $gateBalances = CardGateBalance::query()->where('card_id', (int) $this->id);
+        if ($gateBalances->exists()) {
+            return (int) $gateBalances->sum('last_balance');
+        }
+
+        $last = $this->transactions()->orderByDesc('id')->value('last_balance');
+
+        return $last !== null ? (int) $last : (int) $this->balance_cached;
     }
 
     /** Ubah tanggal (Y-m-d / Y-m-d H:i:s) menjadi epoch detik sebagai String. */

@@ -6,6 +6,7 @@ use App\Models\Card;
 use App\Models\CardTransaction;
 use App\Models\Merchant;
 use App\Models\Terminal;
+use App\Services\Prepaid\CardLedger;
 use App\Support\Prepaid\TicketingCode;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
@@ -283,7 +284,11 @@ class LibraryInternalApiTest extends TestCase
 
     public function test_redeem_ticket_debits_and_records_kode_gate(): void
     {
-        $this->card->forceFill(['balance_cached' => 100000])->save();
+        app(CardLedger::class)->credit(
+            card: $this->card,
+            amount: 100000,
+            kodeGate: 3,
+        );
 
         $response = $this->callInternal('/redeem-ticket', [
             'card_uid'             => 'CARDUID0001',
@@ -318,7 +323,11 @@ class LibraryInternalApiTest extends TestCase
 
     public function test_redeem_ticket_amount_as_string_is_accepted(): void
     {
-        $this->card->forceFill(['balance_cached' => 100000])->save();
+        app(CardLedger::class)->credit(
+            card: $this->card,
+            amount: 100000,
+            kodeGate: 3,
+        );
 
         // ⭐ Kontrak existing: `amount` di CardRedeemTicketRequest = String.
         $response = $this->callInternal('/redeem-ticket', [
