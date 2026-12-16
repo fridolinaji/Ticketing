@@ -398,12 +398,28 @@ Butuh: kabel LAN gerbang (`eth0` NO-CARRIER) + runbook fail-closed +`), tanpa `k
 
 ## 10. Open Items (harus terjawab sebelum Fase 4)
 
-| # | Item | Usulan default | Status (Fase 0, 16 Des) |
+| # | Item | Keputusan | Status |
 |:--|:--|:--|:--|
-| **O1** | **7 Loket Topup** (generic) — top-up ke wahana mana? | Layar **pilih wahana** (kode_gate eksplisit). Tanpa itu → top-up generic ditolak. | ⬜ **BELUM terjawab** — blocking Fase 4 |
-| **O2** | **3 Gate masuk** — berbayar? | Terminal GATE wajib 1 kode_gate. Kalau free → `price=0` + mapping sendiri. Kalau tak relevan → **tolak fail-closed**. | ⬜ **BELUM terjawab** — blocking Fase 4 |
+| **O1** | **7 Loket Topup** (generic) — top-up ke wahana mana? | ✅ **Layar wajib PILIH wahana** → `kode_gate` eksplisit. Tanpa pilihan → **ditolak**. | ✅ **KEPUTUSAN Aji 16 Des** |
+| **O2** | **3 Gate masuk** — berbayar? | ✅ **Masing-masing 1 wahana "akses masuk" sendiri** (`kode_gate` sendiri per terminal, R2), `price` default **0** (free) sampai klien set. Mapping wajib; tanpa mapping → **tolak fail-closed** (sama dgn gate biasa). | ✅ **KEPUTUSAN Aji 16 Des** |
 | **O3** | Aturan `price_type` per hari | D6: default dulu. | ✅ **default** (DB hanya punya `default`) |
 | **O4** | Sisa bucket 0 (backfill tak teratribusi) | Layar alokasi manual admin. | ✅ **tak perlu** — 4 transaksi lama semuanya teratribusi ke `kode_gate` 1 (terminal 1). Layar tetap berguna utk data baru. |
+
+### 10.1 Aturan implementasi O1 & O2 (final)
+
+**O1 — Loket Topup generic (7 terminal)**
+- Layar top-up **wajib** menampilkan pemilih wahana; daftar = `product_sectors` aktif merchant.
+- Wahana dipilih → `kode_gate` dikirim ke server & **diikat saat inquiry** (2 fase).
+- **Tidak ada pilihan** ⇒ server **tolak** (bukan default ke gate mana pun).
+- Wajib konsisten dgn R1: 1 wahana = 1 `kode_gate` ⇒ 1 baris `product_sectors` = 1 opsi.
+
+**O2 — 3 Gate masuk**
+- Tiap terminal gate masuk ⇒ **1** `product_sector` dengan `kode_gate` sendiri + product "akses masuk".
+- `price` default **0** (free) — klien bisa set lewat admin Wahana.
+- Mapping wajib ada ⇒ tanpa mapping: **tolak fail-closed** (pesan sama gate biasa).
+- Fee 0 ⇒ ledger **tetap menulis** row bucket dengan saldo 0 (agar bucket tercatat),
+  **tanpa** mensyaratkan saldo > 0.
+- Wahana "akses masuk" **masuk daftar** pemilih O1 (bisa di-top-up dari Loket Topup generic).
 
 ---
 
