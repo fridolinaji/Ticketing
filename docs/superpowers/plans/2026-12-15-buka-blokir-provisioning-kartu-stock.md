@@ -59,6 +59,33 @@ tanpa-SW (`FFFF` = error library).
 
 ---
 
+## 📌 AMENDMENT 2 — 15 Des 2026 (temuan交叉 verifikasi dari laporan 7 Des & source)
+
+**Temuan yang mengubah EKSPEKTASI Gate 1:**
+
+| # | Temuan | Sumber | Dampak ke Gate 1 |
+|:--|:--|:--|:--|
+| B1 | **"ACCESS BITS DIBATALKAN"** — byte access `000070` ⇒ `C1C2C3=001` ⇒ write dengan **Key A diizinkan**; write tetap `FFFF` | `Laporan-Status-2026-12-07-Sesi-C-2H.md` §5.13.1 (bukti keras di kartu venue `CB77F59F`) | Hipotesis "write butuh Key B" **tidak berlaku** ⇒ Gate 1 harus menguji write dengan **Key A**, bukan menunggu Key B |
+| B2 | Trailer stock `CBD9049F` (B03/B07/B11/B15) identik `00000000000070FF0800...`; blok B04 & B06 **kosong** (semua nol) | `vendor/mdd/dumps/newcard-CBD9049F-0943.txt` | Kartu stock benar-benar **virgin** — belum ada hierarki key venue |
+| B3 | Decoder `MifareAccessBits` (offset access = trailer[4..6], Key B = trailer[12..15]) → untuk B07 semua blok `C1C2C3=000` ⇒ **write A\|B diizinkan** | `AccessBitsProbe.kt` (reimplementasi diverifikasi di Python) | Konfirmasi B1 — write **hanya** butuh auth yang benar, bukan izin khusus |
+| B4 | Driver native `m1Auth` (L227-253): `keyType = b2==65 ? 0 : 4`, `sector = b>>2`, tolak kunci bukan 6 byte | `dcard_d8_nDriver.java` | Probe auth sudah benar: `keyIndexForSector(sector)` + `KEY_TYPE_A=0` |
+| B5 | **Baca trailer via Key A me-mask byte kunci** (Key A byte 4-5, Key B byte 10-11 → `0x00`) | kontrak MIFARE Classic | ⛔ Menulis trailer dengan bacaan yang ter-mask **menghancurkan kunci sektor permanen**, dan backup 64 blok juga ter-mask ⇒ **tidak bisa dipulihkan** |
+
+**Perubahan probe (Task 1.1, revisi 2):**
+- ⛔ Write trailer (W5/W6) jadi **OPSIONAL**, default NONAKTIF, butuh intent extra
+  `allowTrailerWrite=true`. Alasannya B5.
+- Probe melaporkan **indikasi masking byte kunci trailer** (read-only) supaya
+  kita tahu apakah bacaan trailer aman ditulis balik.
+- Semua write blok **data** tetap byte-identik no-op.
+
+**Implikasi untuk Fase 2/3 (revisi expectations):**
+- Gate 1 `6300` **tidak** lagi berarti "access bits butuh Key B" — lebih mungkin
+  berarti auth gagal / write path salah.
+- Gate 1 `9000` di blok data ⇒ kartu stock **bisa** ditulis dengan Key A ⇒
+  provisioning **tidak perlu** material master sama sekali.
+
+---
+
 ## 🎯 Sebelum vs Sesudah
 
 | Aspek | Sebelum ❌ | Sesudah ✅ |

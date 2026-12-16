@@ -78,6 +78,33 @@ class RawApduWriteProbeTest {
         )
     }
 
+    @Test
+    fun `write trailer harus opsional dan butuh intent extra eksplisit`() {
+        // ⛔ Menulis trailer berarti menulis ulang byte kunci. Bila byte kunci
+        // hasil baca ter-mask (0x00), menulis balik menghapus kunci sektor
+        // secara permanen — dan backup 64 blok juga ter-mask, tak bisa restore.
+        val source = readSourceFile()
+        assertTrue(
+            "Write trailer harus opsional (default nonaktif)",
+            source.contains("EXTRA_ALLOW_TRAILER"),
+        )
+        assertTrue(
+            "Harus ada default false untuk trailer write",
+            source.contains("allowTrailerWrite: Boolean = false"),
+        )
+    }
+
+    @Test
+    fun `probe melaporkan indikasi masking byte kunci trailer`() {
+        // Kalau byte kunci hasil baca semua nol => bacaan trailer tidak aman
+        // ditulis balik; probe harus mendeteksi dan melaporkannya.
+        val source = readSourceFile()
+        assertTrue(
+            "Probe harus melaporkan indikasi masking byte kunci trailer",
+            source.contains("indikasi masking byte kunci trailer"),
+        )
+    }
+
     private fun readSourceFile(): String {
         val candidates = listOf(
             "src/main/java/id/mdd/ticketing/cardreadervendor/RawApduWriteProbe.kt",

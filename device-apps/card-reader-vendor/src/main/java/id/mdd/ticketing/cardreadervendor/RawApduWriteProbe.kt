@@ -63,16 +63,16 @@ class RawApduWriteProbe {
 
     private fun log(m: String) = Log.i(TAG, m)
 
-    fun run(context: Context) {
+    fun run(context: Context, allowTrailerWrite: Boolean = false) {
         try {
-            runInner(context)
+            runInner(context, allowTrailerWrite)
         } catch (t: Throwable) {
             Log.e(TAG, "probe: CRASH ${t.javaClass.simpleName}: ${t.message}")
         }
         log("probe: selesai")
     }
 
-    private fun runInner(context: Context) {
+    private fun runInner(context: Context, allowTrailerWrite: Boolean) {
         if (!BasicOper.loadLibrary()) {
             log("probe: library native GAGAL termuat"); return
         }
@@ -131,11 +131,34 @@ class RawApduWriteProbe {
                 log("probe: blok 4 tidak terbaca — W1..W4 dilewati")
             }
 
-            // ── W5/W6: TRAILER blok 7 — HANYA kalau semua write data gagal ─
+            // ── Indikasi MASKING byte kunci pada trailer (read-only) ──────
+            // MIFARE Classic membalas baca trailer dengan byte kunci di-mask
+            // (Key A byte 4-5, Key B byte 10-11 menjadi 0x00). Kalau byte kunci
+            // hasil baca seluruhnya nol ⇒ hasil baca tidak bisa dipakai untuk
+            // menulis balik trailer (akan menghapus kunci sektor).
+            backup[7]?.let { tr ->
+                val keyAreaAllZero = tr.copyOfRange(0, 6).all { it.toInt() == 0 } &&
+                    tr.copyOfRange(10, 16).all { it.toInt() == 0 }
+                log("probe: indikasi masking byte kunci trailer = $keyAreaAllZero " +
+                    "(true ⇒ bacaan trailer TIDAK aman ditulis balik)")
+            }
+
+            // ── W5/W6: TRAILER blok 7 — OPSIONAL, default NONAKTIF ────────
+            //
+            // ⛔ DIBATASI dengan sengaja. Menulis trailer berarti menulis ulang
+            // byte kunci. Bila byte kunci hasil baca ter-mask (nilai 0x00),
+            // menulis balik akan MENGHANCURKAN kunci sektor secara permanen —
+            // dan backup 64 blok juga ter-mask sehingga tidak bisa dipulihkan.
+            //
+            // Aktifkan HANYA lewat intent extra `allowTrailerWrite=true` dan
+            // HANYA pada kartu sacrificial.
+            val allowTrailer = allowTrailerWrite
             val block7 = backup[7]
             if (block7 != null) {
                 if (dataWriteOk) {
                     log("probe: W5/W6 (trailer) DILEWATI — write blok data sudah berhasil")
+                } else if (!allowTrailer) {
+                    log("probe: W5/W6 (trailer) DILEWATI — butuh intent extra allowTrailerWrite=true")
                 } else {
                     log("probe: W5 dc_write_hex TRAILER blok 7 no-op -> ${writeDc(7, block7)}")
                     log("probe: W6 pro_commandhex PCSC TRAILER blok 7 -> ${writeApdu(7, block7, pcsc = true)}")
@@ -306,6 +329,9 @@ class RawApduWriteProbe {
         /** Kartu stock sacrificial — satu-satunya yang boleh di-write. */
         private const val ALLOWED_UID = "CBD9049F"
 
+        /** Intent extra untuk mengizinkan write trailer (default: TIDAK). */
+        const val EXTRA_ALLOW_TRAILER = "allowTrailerWrite"
+
         /** SW kartu yang dikenal. */
         private val KNOWN_SW = listOf("9000", "6300", "6982", "6985", "6A80", "6A82", "6D00")
 
@@ -324,7 +350,10 @@ class RawApduWriteProbe {
      */
     class ProbeReceiver : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            Thread { RawApduWriteProbe().run(context.applicationContext) }.start()
+            val allowTrailer = intent?.getBooleanExtra(EXTRA_ALLOW_TRAILER, false) ?: false
+            Thread {
+                RawApduWriteProbe().run(context.applicationContext, allowTrailer)
+            }.start()
         }
     }
 }
