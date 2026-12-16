@@ -59,7 +59,7 @@ tanpa-SW (`FFFF` = error library).
 
 ---
 
-## 📌 AMENDMENT 2 — 15 Des 2026 (temuan交叉 verifikasi dari laporan 7 Des & source)
+## 📌 AMENDMENT 2 — 15 Des 2026 (temuansilang-verifikasi dari laporan 7 Des & source)
 
 **Temuan yang mengubah EKSPEKTASI Gate 1:**
 
