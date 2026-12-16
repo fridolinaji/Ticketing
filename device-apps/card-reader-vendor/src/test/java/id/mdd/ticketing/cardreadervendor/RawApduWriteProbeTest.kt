@@ -105,6 +105,59 @@ class RawApduWriteProbeTest {
         )
     }
 
+    @Test
+    fun `init reader memakai path eksplisit dan retry seperti probe proven`() {
+        // `StockProvisionProbe` (proven berhasil membaca kartu 14 Des 2026)
+        // memakai `dc_open("AUSB", ctx, "257b:a001:bulk:bulk", 0)` dengan retry.
+        // Path kosong pernah dipakai bridge produksi, tapi untuk probe yang
+        // harus membaca kartu, path eksplisit + retry adalah pola terbukti.
+        val source = readSourceFile()
+        assertTrue(
+            "Probe harus memakai reader path eksplisit 257b:a001:bulk:bulk",
+            source.contains("257b:a001:bulk:bulk"),
+        )
+        assertTrue(
+            "Probe harus retry membuka reader",
+            source.contains("OPEN_RETRY"),
+        )
+    }
+
+    @Test
+    fun `power cycle harus pakai dc_halt supaya counter auth reset`() {
+        val source = readSourceFile()
+        assertTrue(
+            "Power-cycle harus dc_halt + dc_reset + dc_config_card",
+            source.contains("dc_halt()") && source.contains("dc_config_card(0)"),
+        )
+    }
+
+    @Test
+    fun `setiap jalur write diuji di sesi reader terpisah`() {
+        // Percobaan yang gagal dapat melemahkan session kartu. Kalau semua
+        // jalur diuji dalam satu sesi, jalur berikutnya hanya mengukur sisa
+        // kerusakan — bukan jalurnya sendiri.
+        val source = readSourceFile()
+        assertTrue(
+            "Probe harus memakai freshSession() per percobaan write",
+            source.contains("freshSession()"),
+        )
+        assertTrue(
+            "Probe harus menguji jalur PCSC lengkap (load key + auth + write)",
+            source.contains("writePcscFull"),
+        )
+    }
+
+    @Test
+    fun `LIB-ERR tidak boleh dianggap penolakan kartu`() {
+        // `FFFF|Unknown Error` = error library, TIDAK ada SW kartu.
+        // Menimpanya sebagai "kartu menolak" = kesimpulan salah.
+        val source = readSourceFile()
+        assertTrue(
+            "Harus ada label OK-no-SW untuk balasan tanpa SW",
+            source.contains("OK-no-SW"),
+        )
+    }
+
     private fun readSourceFile(): String {
         val candidates = listOf(
             "src/main/java/id/mdd/ticketing/cardreadervendor/RawApduWriteProbe.kt",

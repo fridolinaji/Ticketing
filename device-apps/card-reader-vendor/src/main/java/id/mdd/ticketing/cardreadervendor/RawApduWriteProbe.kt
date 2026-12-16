@@ -77,9 +77,18 @@ class RawApduWriteProbe {
             log("probe: library native GAGAL termuat"); return
         }
         BasicOper.dc_setLanguageEnv(1)
-        val open = runCatching { BasicOper.dc_open(OPEN_MODE, context, READER_PATH, 0) }
-            .getOrElse { 0 }
-        log("probe: dc_open=$open")
+        // ⭐ Pola init PERSIS `StockProvisionProbe` (proven berhasil 14 Des 2026):
+        // reader path eksplisit + retry 3x + jeda 500 ms.
+        // Path kosong ("") pernah dipakai `DecardBasicOperReaderBridge`, tapi
+        // probe yang terbukti membaca kartu memakai path eksplisit.
+        var open = 0
+        for (attempt in 1..OPEN_RETRY) {
+            open = runCatching { BasicOper.dc_open(OPEN_MODE, context, READER_PATH, 0) }
+                .getOrElse { 0 }
+            log("probe: dc_open=$open (percobaan $attempt)")
+            if (open > 0) break
+            Thread.sleep(500)
+        }
         if (open <= 0) { log("probe: reader TIDAK bisa dibuka"); return }
 
         try {
@@ -113,23 +122,53 @@ class RawApduWriteProbe {
                 return
             }
 
-            // ── W1..W4: blok DATA 4 (aman — byte-identik) ─────────────────
+            // ── UJI WRITE: SATU-SATUNYA sesi per percobaan ────────────────
+            //
+            // ⭐ PERBAIKAN PENTING (15 Des, revisi 3):
+            // Percobaan pertama yang gagal MELEMAHKAN session kartu (read-back
+            // sesudahnya semua GAGAL). Kalau semua jalur diuji dalam satu sesi,
+            // jalur berikutnya hanya mengukur sisa dari kerusakan — bukan
+            // jalurnya sendiri. Maka: SETIAP jalur diuji di sesi BARU
+            // (power-cycle + poll + auth ulang) dengan read-back sendiri.
+            //
+            // Semua write = byte-identik no-op ⇒ kartu tidak berubah.
             val block4 = backup[4]
             var dataWriteOk = false
+
+            // ── Kontrol: baca-saja di sesi fresh (bukti read sehat) ──────
+            log("probe: KONTROL baca-saja -> ${readBlockFresh()?.let { "OK" } ?: "GAGAL"}")
+
             if (block4 != null) {
-                val w1 = writeDc(4, block4)
-                val w2 = writeApdu(4, block4, pcsc = true)
-                val w3 = writeApdu(4, block4, pcsc = false)
-                val w4 = writeApduInt(4, block4)
-                log("probe: W1 dc_write_hex blok 4 no-op -> $w1")
-                log("probe: W2 pro_commandhex PCSC(FFD6) blok 4 -> $w2")
-                log("probe: W3 pro_commandhex MIFARE(A2+CRC) blok 4 -> $w3")
-                log("probe: W4 procommandInt_hex PCSC blok 4 -> $w4")
-                dataWriteOk = listOf(w1, w2, w3, w4).any { it.contains("sw=9000") }
-                log("probe: write blok data sukses (sw=9000) = $dataWriteOk")
+                val attempts = listOf(
+                    "W1 dc_write_hex" to { writeDc(4, block4) },
+                    "W2 pro_commandhex PCSC(FFD6)" to { writeApdu(4, block4, pcsc = true) },
+                    "W3 pro_commandhex MIFARE(A2+CRC)" to { writeApdu(4, block4, pcsc = false) },
+                    "W4 procommandInt_hex PCSC" to { writeApduInt(4, block4) },
+                    "W7 procommandInt PCSC LENGKAP(load+auth+write)" to { writePcscFull(4, block4) },
+                    "W8 pro_command PCSC LENGKAP(load+auth+write)" to { writePcscFull2(4, block4) },
+                )
+                for ((label, action) in attempts) {
+                    // Sesi BARU per percobaan.
+                    val fresh = freshSession()
+                    if (!fresh) {
+                        log("probe: $label -> DILEWATI (kartu tidak terbaca di sesi baru)")
+                        continue
+                    }
+                    val status = action()
+                    log("probe: $label -> $status")
+                    val rb = readBlock(4)
+                    val verdict = when {
+                        rb == null -> "READ-BACK-GAGAL"
+                        rb.contentEquals(block4) -> "IDENTIK"
+                        else -> "BEDA"
+                    }
+                    log("probe: $label read-back blok 4 = $verdict")
+                    if (status.contains("sw=9000")) dataWriteOk = true
+                }
             } else {
-                log("probe: blok 4 tidak terbaca — W1..W4 dilewati")
+                log("probe: blok 4 tidak terbaca — uji write dilewati")
             }
+            log("probe: write blok data sukses (sw=9000) = $dataWriteOk")
 
             // ── Indikasi MASKING byte kunci pada trailer (read-only) ──────
             // MIFARE Classic membalas baca trailer dengan byte kunci di-mask
@@ -165,16 +204,6 @@ class RawApduWriteProbe {
                 }
             }
 
-            // ── READ-BACK + DIFF vs backup ────────────────────────────────
-            for (b in sortedKeys(backup)) {
-                val now = readBlock(b)
-                val verdict = when {
-                    now == null -> "READ-BACK-GAGAL"
-                    backup[b]!!.contentEquals(now) -> "IDENTIK"
-                    else -> "BEDA"
-                }
-                log("probe: read-back blok $b = $verdict")
-            }
         } finally {
             // ⛔ JANGAN `dc_exit()`.
             // Bukti lapangan 4 Des 2026 (log `scan-2b.log`): `dc_exit()` +
@@ -231,14 +260,109 @@ class RawApduWriteProbe {
      * SW kartu (`9000`/`6300`/`6982`) dicari di dalam payload — posisinya
      * tidak dijamin, jadi semua SW yang dikenal dideteksi.
      */
+    /**
+     * Terjemahkan balasan library.
+     *
+     * Kontrak DECARD (dari driver vendor `dcard_d8_nDriver`):
+     * - `"0000..."` = library OK; payload bisa memuat SW kartu
+     * - `"FFFF|Unknown Error"` = **error library** — TIDAK ada SW kartu
+     *
+     * PENTING: `LIB-ERR` berarti kita TIDAK tahu apa yang kartu katakan.
+     * Tidak boleh disimpulkan "kartu menolak" dari sini.
+     */
     private fun describe(raw: String): String {
         val clean = raw.trim()
         if (clean.isEmpty()) return "KOSONG"
-        if (!clean.startsWith(STATUS_OK)) return "LIB-ERR:$clean"
+        if (!clean.startsWith(STATUS_OK)) return "LIB-ERR:${clean.take(40)}"
         val payload = clean.substring(STATUS_OK.length)
         val hex = payload.filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }.uppercase()
         val sw = KNOWN_SW.firstOrNull { hex.contains(it) }
-        return "OK sw=${sw ?: "?"} payload=${payload.take(24)}"
+        return if (sw != null) {
+            "OK sw=$sw payload=${payload.take(24)}"
+        } else {
+            "OK-no-SW payload=${payload.take(24)}"
+        }
+    }
+
+
+    /**
+     * ⭐ Sesi reader BARU: power-cycle + poll kartu + auth sektor 1.
+     *
+     * Dipakai untuk setiap percobaan write secara terpisah, karena percobaan
+     * yang gagal dapat melemahkan session kartu — sehingga jalur berikutnya
+     * hanya akan mengukur sisa kerusakan, bukan jalurnya sendiri.
+     */
+    private fun freshSession(): Boolean {
+        val uid = pollForCard()
+        if (uid.isNullOrBlank()) {
+            log("probe: sesi baru: TIDAK ADA KARTU")
+            return false
+        }
+        if (uid != ALLOWED_UID) {
+            log("probe: sesi baru: STOP — uid $uid bukan $ALLOWED_UID")
+            return false
+        }
+        val auth = authSector(KEY_A_FF, DecardSectorAuth.KEY_TYPE_A, SECTOR_TEST)
+        log("probe: sesi baru: uid=$uid auth=$auth")
+        return auth
+    }
+
+    /** Baca satu blok di sesi saat ini (tanpa power-cycle). */
+    private fun readBlockFresh(): ByteArray? = readBlock(4)
+
+    /**
+     * ⭐ Jalur PCSC LENGKAP — meniru **persis** tool vendor.
+     *
+     * Vendor (`_D8UIDReader.py`) melakukan:
+     *   1. `MIFARE_LOAD_KEY` = `FF 82 00 00 06` + kunci 6 byte
+     *   2. `MIFARE_AUTH`    = `FF 86 00 00 05 01 00` + blok + tipekunci + `00`
+     *   3. `MIFARE_WRITE`   = `FF D6 00` + blok + `10` + 16 byte data
+     *
+     * Di PC tool vendor, (1) dan (2) lewat PCSC (`send_apdu`), (3) juga lewat
+     * PCSC. Di tablet, `dc_procommandInt_hex` adalah padanan `send_apdu`.
+     *
+     * Melewati (1)+(2) = kunci tidak pernah dimuat ⇒ write pasti ditolak.
+     */
+    private fun writePcscFull(block: Int, data: ByteArray): String {
+        val loadKey = MifareCrcA.buildPcscLoadKey(hexToBytes(KEY_A_FF))
+        val r1 = describe(runCatching { BasicOper.dc_procommandInt_hex(loadKey, TIMEOUT_INT) }
+            .getOrElse { return "EXCEPTION:${it.javaClass.simpleName}" })
+        if (!r1.contains("sw=9000")) return "loadKey gagal ($r1)"
+
+        val auth = MifareCrcA.buildPcscAuth(block, KEY_TYPE_PCSC_A)
+        val r2 = describe(runCatching { BasicOper.dc_procommandInt_hex(auth, TIMEOUT_INT) }
+            .getOrElse { return "EXCEPTION:${it.javaClass.simpleName}" })
+        if (!r2.contains("sw=9000")) return "auth gagal ($r2)"
+
+        val write = MifareCrcA.buildPcscWrite(block, data)
+        val r3 = describe(runCatching { BasicOper.dc_procommandInt_hex(write, TIMEOUT_INT) }
+            .getOrElse { return "EXCEPTION:${it.javaClass.simpleName}" })
+        return "load=$r1 auth=$r2 write=$r3"
+    }
+
+    /** Sama seperti [writePcscFull], tapi lewat `dc_pro_commandhex`. */
+    private fun writePcscFull2(block: Int, data: ByteArray): String {
+        val loadKey = MifareCrcA.buildPcscLoadKey(hexToBytes(KEY_A_FF))
+        val r1 = describe(runCatching { BasicOper.dc_pro_commandhex(loadKey, TIMEOUT_MS) }
+            .getOrElse { return "EXCEPTION:${it.javaClass.simpleName}" })
+        if (!r1.contains("sw=9000")) return "loadKey gagal ($r1)"
+
+        val auth = MifareCrcA.buildPcscAuth(block, KEY_TYPE_PCSC_A)
+        val r2 = describe(runCatching { BasicOper.dc_pro_commandhex(auth, TIMEOUT_MS) }
+            .getOrElse { return "EXCEPTION:${it.javaClass.simpleName}" })
+        if (!r2.contains("sw=9000")) return "auth gagal ($r2)"
+
+        val write = MifareCrcA.buildPcscWrite(block, data)
+        val r3 = describe(runCatching { BasicOper.dc_pro_commandhex(write, TIMEOUT_MS) }
+            .getOrElse { return "EXCEPTION:${it.javaClass.simpleName}" })
+        return "load=$r1 auth=$r2 write=$r3"
+    }
+
+    private fun hexToBytes(hex: String): ByteArray {
+        val clean = hex.filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }
+        return ByteArray(clean.length / 2) { i ->
+            clean.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+        }
     }
 
     // ── helper ─────────────────────────────────────────────────────────────
@@ -296,8 +420,13 @@ class RawApduWriteProbe {
     private fun sortedKeys(map: Map<Int, ByteArray>): List<Int> = map.keys.sorted()
 
     private fun pollForCard(): String? {
+        // ⭐ POWER-CYCLE (pola proven `StockProvisionProbe.powerCycle`):
+        // `dc_halt()` mematikan RF ⇒ kartu kehilangan daya ⇒ counter auth reset.
+        runCatching { BasicOper.dc_halt() }
         runCatching { BasicOper.dc_reset() }
+        Thread.sleep(1000)
         runCatching { BasicOper.dc_config_card(0) }
+        Thread.sleep(400)
         val deadline = System.currentTimeMillis() + 8000
         while (System.currentTimeMillis() < deadline) {
             val raw = runCatching { BasicOper.dc_card_n_hex(1) }.getOrElse { return null }
@@ -318,11 +447,18 @@ class RawApduWriteProbe {
     companion object {
         private const val TAG = "RawApduWrite"
         private const val OPEN_MODE = "AUSB"
-        private const val READER_PATH = ""
+        private const val READER_PATH = "257b:a001:bulk:bulk"
+        private const val OPEN_RETRY = 3
         private const val TIMEOUT_MS = 3000
 
         /** Timeout `dc_procommandInt_hex` — mengikuti driver vendor (`clSendApdu`). */
         private const val TIMEOUT_INT = 7
+
+        /** Tipe kunci pada APDU PCSC MIFARE: 0x60 = Key A, 0x61 = Key B. */
+        private const val KEY_TYPE_PCSC_A = 0x60
+
+        /** Sektor yang dipakai untuk uji write (blok 4). */
+        private const val SECTOR_TEST = 1
         private const val STATUS_OK = "0000"
         private const val KEY_A_FF = "FFFFFFFFFFFF"
 
