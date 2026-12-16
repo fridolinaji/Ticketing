@@ -282,10 +282,22 @@ class RawApduWriteProbe {
         /** SW kartu yang dikenal. */
         private val KNOWN_SW = listOf("9000", "6300", "6982", "6985", "6A80", "6A82", "6D00")
 
-        class ProbeReceiver : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                Thread { RawApduWriteProbe().run(context.applicationContext) }.start()
-            }
+    }
+
+    /**
+     * ⭐ PENTING: class ini HARUS langsung di body class, BUKAN di dalam
+     * `companion object`.
+     *
+     * Kalau diletakkan di dalam companion object, JVM memberi nama
+     * `RawApduWriteProbe$Companion$ProbeReceiver` — sedangkan manifest
+     * mereferensikan `RawApduWriteProbe$ProbeReceiver` ⇒ `ClassNotFoundException`
+     * saat broadcast (bukti: 15 Des 2026, log AndroidRuntime).
+     *
+     * Test penjaga: `RawApduWriteProbeTest`.
+     */
+    class ProbeReceiver : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            Thread { RawApduWriteProbe().run(context.applicationContext) }.start()
         }
     }
 }
