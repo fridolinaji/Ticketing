@@ -28,6 +28,37 @@
 
 ---
 
+## 📌 AMENDMENT 1 — 15 Des 2026 (setelah Task 1.1, sebelum Gate 1 dieksekusi)
+
+**Premis plan yang TERBUKTI KELIRU dan dikoreksi** — koreksi ini berdasarkan
+pembacaan source, bukan asumsi:
+
+| # | Premis lama di plan | Fakta dari source | Dampak |
+|:--|:--|:--|:--|
+| A1 | "native `libmdd-lib.so` menulis dengan jalur APDU yang **sama**" ⇒ raw APDU akan berhasil | `dcard_d8_nDriver.m1WriteBlock` (jalur tulis native) memanggil `BasicOper.dc_write_hex` — **API yang sama**, bukan raw APDU | Hipotesis utama Fase 1 harus diuji, **tidak boleh diasumsikan** |
+| A2 | "`FFFF` adalah artefak API DECARD" | Script PC `d8_matrix_write.py` memakai APDU `FF D6 00 <blk> 10 <data>` dan menghasilkan SW **kartu asli** `6300` di semua blok ⇒ `6300` = kartu menolak; `FFFF` = error library (tanpa SW) | `FFFF` **tidak** bisa dipakai sebagai bukti penolakan kartu |
+| A3 | "Jalur tulis yang **tidak pernah dicoba**: `dc_pro_commandhex`" | Driver vendor memakai `dc_procommandInt_hex` (bukan `dc_pro_commandhex`) di `clSendApdu`; source vendor PC memakai `send_apdu` (PCSC) | Probe harus menguji **4 jalur** (lihat Task 1.1) dan melaporkan SW masing-masing |
+| A4 | "Trailer/sector-auth belum pernah diuji" | Benar — `matrix_out.txt` (PC) **tidak pernah** menguji blok trailer B03/B07/B11/B15 | Celah uji yang nyata; tetapi **tidak boleh** dilakukan sebelum write blok data menghasilkan SW eksplisit |
+| A5 | "tulis trailer dengan `0xA2`" | Kontrak MIFARE: `0xA2` menulis blok **data**; **trailer** ditulis dengan `0xA2` pada blok trailer *hanya* bila Key A diizinkan (pabrik) | Trailer = W5/W6, **setelah** W1..W4 gagal, supaya kartu sacrificial tetap berguna |
+
+**Tambahan baru di Fase 1 (hasil Task 1.1):**
+- `MifareCrcA.kt` — CRC-A + pembentuk frame/PDU, **dengan 12 unit test** (RED
+  terbukti: `Unresolved reference 'MifareCrcA'` ⇒ GREEN 12/12). Tanpa ini, CRC-A
+  salah ⇒ kartu balas `6982` dan kita salah menyimpulkan "kartu menolak".
+- `RawApduWriteProbeTest.kt` — 4 test penjaga nama kelas receiver.
+  Bug nyata tertangkap: `ProbeReceiver` di dalam `companion object` ⇒ JVM
+  memberi nama `...$Companion$ProbeReceiver`, sedangkan manifest memakai
+  `...$ProbeReceiver` ⇒ `ClassNotFoundException` saat broadcast.
+- Backup 64 blok on-device (file `files/backup/`) SEBELUM write apa pun.
+- Guard UID di kode: hanya `CBD9049F` boleh di-write.
+
+**Gate 1 tetap sama tujuannya** — menghasilkan SW eksplisit — tapibedanya
+sekarang: **4 jalur tulis diuji, masing-masing dengan SW sendiri**, dan
+`6982` (CRC salah) dipisahkan dari `6300` (kartu menolak) dan dari
+tanpa-SW (`FFFF` = error library).
+
+---
+
 ## 🎯 Sebelum vs Sesudah
 
 | Aspek | Sebelum ❌ | Sesudah ✅ |

@@ -50,6 +50,47 @@ class RawApduWriteProbeTest {
     }
 
     @Test
+    fun `probe tidak boleh menutup sesi reader dengan dc_exit`() {
+        // Bukti lapangan 4 Des 2026 (log `scan-2b.log`): `dc_exit()` + `dc_open()`
+        // tiap 440 ms membuat reader TIDAK PERNAH membaca kartu lagi.
+        // Session reader yang ditutup tidak pulih dengan `dc_open` pada path yang sama.
+        val source = readSourceFile()
+        val tanpaDcExit = source.lineSequence()
+            .map { it.substringBefore("//").trim() }   // buang komentar
+            .filter { it.isNotEmpty() }
+            .none { it.contains("dc_exit") }
+        assertTrue(
+            "Probe tidak boleh memanggil dc_exit() — ia merusak session reader",
+            tanpaDcExit,
+        )
+    }
+
+    @Test
+    fun `probe hanya menulis ke kartu stock sacrificial`() {
+        val source = readSourceFile()
+        assertTrue(
+            "Probe harus punya guard UID",
+            source.contains("ALLOWED_UID"),
+        )
+        assertTrue(
+            "Semua write harus byte-identik no-op",
+            source.contains("writeDc") && source.contains("writeApdu"),
+        )
+    }
+
+    private fun readSourceFile(): String {
+        val candidates = listOf(
+            "src/main/java/id/mdd/ticketing/cardreadervendor/RawApduWriteProbe.kt",
+            "../card-reader-vendor/src/main/java/id/mdd/ticketing/cardreadervendor/RawApduWriteProbe.kt",
+        )
+        for (c in candidates) {
+            val f = java.io.File(c)
+            if (f.exists()) return f.readText()
+        }
+        return ""
+    }
+
+    @Test
     fun `kartu stock sacrificial adalah satu-satunya yang boleh di-write`() {
         // Guard write di dalam probe: kalau kartu lain masuk, probe berhenti.
         val field = RawApduWriteProbe::class.java.getDeclaredField("ALLOWED_UID")

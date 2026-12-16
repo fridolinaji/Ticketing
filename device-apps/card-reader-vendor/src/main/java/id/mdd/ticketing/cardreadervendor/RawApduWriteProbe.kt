@@ -49,6 +49,15 @@ import java.io.File
  *  - `6300` → kartu menolak (auth/izin/access bits)
  *  - `6982` → frame/CRC salah (BUKAN penolakan write)
  *  - tanpa SW → library/path error (tidak ada SW kartu)
+ *
+ * ⭐ CATATAN PENTING (temuan source, 15 Des):
+ * Driver native `dcard_d8_nDriver.m1WriteBlock` hanya memeriksa
+ * `dc_write_hex(...).startsWith("0000")` — jadi native pun TIDAK mengambil
+ * SW kartu. Artinya `dc_write_hex` (jalur native) tidak bisa jadi bukti
+ * penolakan kartu; jalur yang membawa SW adalah APDU (`FF D6` / `A2`).
+ * Konstanta APDU vendor (`_D8UIDReader.py`) PERSIS sama dengan yang dipakai
+ * probe ini: write `FF D6 00`, read `FF B0 00`, auth `FF 86 00 00 05 01 00`,
+ * load key `FF 82 00 00 06`.
  */
 class RawApduWriteProbe {
 
@@ -144,7 +153,17 @@ class RawApduWriteProbe {
                 log("probe: read-back blok $b = $verdict")
             }
         } finally {
-            runCatching { BasicOper.dc_exit() }
+            // ⛔ JANGAN `dc_exit()`.
+            // Bukti lapangan 4 Des 2026 (log `scan-2b.log`): `dc_exit()` +
+            // `dc_open()` tiap 440 ms membuat reader TIDAK PERNAH membaca kartu
+            // lagi (sebelumnya kartu terbaca 85 polling berturut-turut).
+            // Session reader yang ditutup tidak pulih dengan `dc_open` pada
+            // path yang sama ⇒ jangan pernah menutup sesi reader selama app hidup.
+            //
+            // Recovery aman: `dc_halt()` + `dc_reset()` + `dc_config_card(0)`.
+            runCatching { BasicOper.dc_halt() }
+            runCatching { BasicOper.dc_reset() }
+            runCatching { BasicOper.dc_config_card(0) }
         }
     }
 
@@ -169,10 +188,15 @@ class RawApduWriteProbe {
         return describe(raw)
     }
 
-    /** Jalur 4: APDU via `dc_procommandInt_hex` (dipakai driver `clSendApdu`). */
+    /**
+     * Jalur 4: APDU via `dc_procommandInt_hex`.
+     *
+     * Timeout = 7, mengikuti driver vendor `dcard_d8_nDriver.clSendApdu`
+     * (`BasicOper.dc_procommandInt_hex(hex, 7)`).
+     */
     private fun writeApduInt(block: Int, data: ByteArray): String {
         val cmd = MifareCrcA.buildPcscWrite(block, data)
-        val raw = runCatching { BasicOper.dc_procommandInt_hex(cmd, TIMEOUT_MS) }
+        val raw = runCatching { BasicOper.dc_procommandInt_hex(cmd, TIMEOUT_INT) }
             .getOrElse { return "EXCEPTION:${it.javaClass.simpleName}" }
         return describe(raw)
     }
@@ -273,6 +297,9 @@ class RawApduWriteProbe {
         private const val OPEN_MODE = "AUSB"
         private const val READER_PATH = ""
         private const val TIMEOUT_MS = 3000
+
+        /** Timeout `dc_procommandInt_hex` — mengikuti driver vendor (`clSendApdu`). */
+        private const val TIMEOUT_INT = 7
         private const val STATUS_OK = "0000"
         private const val KEY_A_FF = "FFFFFFFFFFFF"
 
