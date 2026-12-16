@@ -288,6 +288,19 @@
             </intent-filter>
         </receiver>
 
+        <!-- ⭐⭐⭐ Probe WRITE + SW EKSPLISIT (15 Des 2026, Fase 1).
+             Menentukan apakah write kartu stock ditolak KARTU (SW 6300) atau
+             ditolak JALUR API (tanpa SW). Semua write = byte-identik no-op.
+             Backup 64 blok on-device ditulis sebelum write apa pun.
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.RAW_APDU_WRITE_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.RawApduWriteProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.RAW_APDU_WRITE_PROBE" />
+            </intent-filter>
+        </receiver>
+
 
         <!-- ⭐⭐⭐ Probe AUTH KUNCI TURUNAN (10 Des 2026).
              Menguji apakah kartu persona personalisasi di level trailer:
