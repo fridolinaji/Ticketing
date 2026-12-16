@@ -102,6 +102,32 @@ class GateCardCoordinator(
             )
         }
 
+        // ── ⭐⭐⭐ LANGKAH 0b: HARGA GATE BELUM DIKETAHUI ─────────────
+        //
+        // `feeProvider()` mengembalikan `GateFeeCache.fee`. Nilai 0 berarti
+        // **"harga belum diketahui"** — BUKAN "gratis" (lihat `GateFeeCache`).
+        //
+        // Kenapa wajib fail-closed:
+        // - Kalau diteruskan, `require(amount > 0)` di `MifareCardSession`
+        //   melempar exception generik ("Nominal potong harus > 0") —
+        //   tidak informatif untuk operator.
+        // - Kalau filter itu dihapus, saldo TIDAK berkurang tapi palang
+        //   tetap terbuka ⇒ pelanggan masuk gratis & pendapatan hilang.
+        //
+        // Dicek **SEBELUM kartu disentuh** — sama seperti penjaga kunci
+        // perangkat di atas. Harga tidak diketahui ⇒ tidak ada transaksi.
+        if (fee <= 0) {
+            return TapOutcome(
+                state = CardGateState.Error(
+                    code = TicketingCode.GATE_FEE_NOT_READY,
+                    message = "Harga gerbang belum diketahui — gerbang menolak tap. " +
+                        "Sync master gagal atau belum pernah dijalankan.",
+                    stage = CardStage.READ,
+                ),
+                fee = fee,
+            )
+        }
+
         // ── Langkah 2: baca kartu ──────────────────────────────────
         val read = try {
             cardService.read(expectedUidHex = expectedUidHex, timeoutMs = timeoutMs)

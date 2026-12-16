@@ -356,6 +356,53 @@ class GateCardCoordinatorTest {
     }
 
     /**
+     * ⭐⭐⭐ HARGA GERBANG BELUM DIKETAHUI ⇒ TAP DITOLAK.
+     *
+     * `GateFeeCache.fee` = 0 berarti **"harga belum diketahui"** — bukan
+     * "gratis". Kalau gerbang tetap memotong, yang terjadi:
+     * - `require(amount > 0)` di `MifareCardSession` ⇒ exception generik
+     *   ("Nominal potong harus > 0") — tidak informatif untuk operator.
+     * - Kalau filter itu dihapus ⇒ saldo tidak berkurang tapi palang
+     *   terbuka ⇒ pelanggan masuk **gratis** dan pendapatan hilang.
+     *
+     * Jadi harga 0 harus **fail-closed**: tap ditolak, kartu TIDAK boleh
+     * disentuh, palang TIDAK boleh dibuka.
+     */
+    @Test
+    fun `harga gerbang belum diketahui - tap ditolak, kartu TIDAK disentuh`() {
+        val reader = FakeCardReader()
+        var barrierOpened = false
+
+        val coordinator = GateCardCoordinator(
+            deviceReady = { true },
+            cardService = CardService(reader = reader, keys = CardKeys()),
+            feeProvider = { 0 },
+            openBarrier = { barrierOpened = true; true },
+        )
+
+        val outcome = coordinator.processTap()
+
+        val error = outcome.state as CardGateState.Error
+        assertEquals(
+            "kode harus menandai harga belum diketahui",
+            TicketingCode.GATE_FEE_NOT_READY,
+            error.code,
+        )
+        assertTrue(
+            "pesan harus menyebut harga gerbang",
+            error.message.contains("Harga gerbang"),
+        )
+
+        // ⭐ Yang paling penting: kartu TIDAK boleh disentuh sama sekali.
+        assertTrue("⭐ reader tidak boleh dipanggil sama sekali", reader.calls.isEmpty())
+        assertFalse("⭐ palang TIDAK boleh dibuka", barrierOpened)
+        assertEquals("tidak ada saldo sebelum", null, outcome.balanceBefore)
+        assertEquals("tidak ada saldo sesudah", null, outcome.balanceAfter)
+        assertEquals("tidak ada UID", null, outcome.uidHex)
+        assertEquals("fee tetap 0", 0, outcome.fee)
+    }
+
+    /**
      * ⭐⭐⭐ Fail-closed berlaku **berkas** — bukan cuma saat kunci kosong.
      *
      * Setelah kunci terverifikasi, tap berikutnya boleh jalan normal

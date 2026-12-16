@@ -14,6 +14,7 @@ import id.mdd.ticketing.gate.domain.Operation
 import id.mdd.ticketing.shared.api.TicketingCode
 import id.mdd.ticketing.shared.device.DeviceSettings
 import id.mdd.ticketing.shared.gate.DeviceKeyReadiness
+import id.mdd.ticketing.shared.gate.GateSyncRequest
 import id.mdd.ticketing.shared.gate.KeyReadinessState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -66,6 +67,16 @@ class GateViewModel(
      * Mengembalikan `null` kalau device belum diprovisioning.
      */
     private val deviceSettingsProvider: () -> DeviceSettings? = { null },
+    /**
+     * ⭐⭐⭐ PENYIMPAN HARGA GATE — cache lokal device.
+     *
+     * Harga gerbang diambil dari master server (`gate/sync`) lalu
+     * disimpan supaya gerbang **tetap bisa menolak/memotong offline**.
+     *
+     * Default `{}` ⇒ tidak menyimpan apa pun (aman untuk unit test &
+     * mode tiket-QR-only).
+     */
+    private val feeSaver: (Int) -> Unit = {},
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<GateState>(GateState.Idle)
@@ -102,6 +113,35 @@ class GateViewModel(
     fun refreshKeyReadiness() {
         viewModelScope.launch {
             ensureKeyReady()
+        }
+    }
+
+    /**
+     * ⭐⭐⭐ SINKRON HARGA GATE DARI MASTER SERVER.
+     *
+     * Tanpa ini, `GateFeeCache.fee` = 0 forever ⇒ coordinator menolak
+     * semua tap (fail-closed fee-0, lihat `GateCardCoordinator`).
+     *
+     * Aturan:
+     * - Harga **> 0** ⇒ disimpan ke cache device.
+     * - Harga **0** / server gagal ⇒ **cache lama dipertahankan**
+     *   (jangan timpa 0 — harga "belum diketahui" ≠ "gratis").
+     *
+     * Kegagalan tidak melempar — gerbang tetap jalan dengan harga cache.
+     */
+    fun refreshMasterFee() {
+        viewModelScope.launch {
+            when (val result = repository.sync(GateSyncRequest(terminal = terminal))) {
+                is GateResult.Success -> {
+                    val price = result.data.productPrice
+                    if (price > 0) {
+                        feeSaver(price)
+                    }
+                }
+                is GateResult.Failure -> {
+                    // Biarkan harga lama — harga 0 akan menolak semua tap.
+                }
+            }
         }
     }
 

@@ -87,6 +87,11 @@ class MainActivity : ComponentActivity() {
                         // fail-closed kalau belum terverifikasi.
                         LaunchedEffect(Unit) { vm.refreshKeyReadiness() }
 
+                        // ⭐⭐⭐ Sinkron HARGA GATE dari master server saat app
+                        // dibuka. Tanpa ini, harga di cache = 0 forever ⇒
+                        // gerbang menolak semua tap (fail-closed fee-0).
+                        LaunchedEffect(Unit) { vm.refreshMasterFee() }
+
                         GateScreen(
                             state = state,
                             keyState = keyState,
@@ -214,6 +219,11 @@ private class GateViewModelFactory(
             deductSync = deductSync,
             keyReadiness = keyReadiness,
             deviceSettingsProvider = { settings },
+            // ⭐⭐⭐ Simpan harga gate dari master ke cache lokal device,
+            // supaya gerbang tetap punya harga yang benar walau offline.
+            feeSaver = { price ->
+                context?.applicationContext?.let { ctx -> GateFeeCache.save(ctx, price) }
+            },
         ) as T
     }
 }

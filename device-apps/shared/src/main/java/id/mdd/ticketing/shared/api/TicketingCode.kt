@@ -57,6 +57,18 @@ object TicketingCode {
      */
     const val DEVICE_KEY_NOT_READY = 20490
 
+    /**
+     * ⭐⭐⭐ Harga gerbang belum diketahui (fail-closed).
+     *
+     * ⭐ Kesalahan **lokal** — tidak pernah dikirim ke server. Dipakai
+     * gerbang untuk menolak tap saat harga gate belum diketahui
+     * (`GateFeeCache.fee == 0` ⇒ "harga belum diketahui", BUKAN "gratis").
+     *
+     * ⭐ Tanpa penjaga ini: potong 0 ⇒ saldo tidak berkurang tapi palang
+     * tetap terbuka ⇒ pelanggan masuk gratis & pendapatan hilang.
+     */
+    const val GATE_FEE_NOT_READY = 20491
+
     private val MESSAGES: Map<Int, String> = mapOf(
         NO_ERROR to "OK",
         ERROR_INVALID_CARD to "Invalid card",
