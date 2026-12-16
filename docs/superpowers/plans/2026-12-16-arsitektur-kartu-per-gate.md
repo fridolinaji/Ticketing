@@ -1,0 +1,466 @@
+# Plan — Arsitektur Kartu Server-Side, Saldo per-Gate
+
+> **STATUS: Disetujui Aji (16 Des 2026) — siap dieksekusi.**
+> Keputusan D1–D6 + aturan R1–R2 sudah dikunci Aji. Plan ini menggantikan
+> Fase 2 (native deduct) pada `Plan-Fungsi-Deduct-Gate-2026-12-16.md`.
+> Belum ada kode produk ditulis untuk plan ini — implementasi dimulai setelah
+> file plan ini di-review.
+
+**Tanggal:** 16 Des 2026 · **Sesi:** 78 · **Milik:** Hermes · **Untuk:** Aji
+**Baseline Fase 0 (terukur):** `Baseline-Fase-0-Arsitektur-Kartu-Per-Gate-2026-12-16.md`
+— backend **630 passed / 2451 assertion / 0 fail** · device **1144 tests / 0 fail** · census DB 14 tabel.
+**Source of truth:** plan ini (Obsidian) + mirror repo
+`ticketing-wahana/docs/superpowers/plans/2026-12-16-arsitektur-kartu-per-gate.md`
+
+---
+
+## 0. Ringkasan Eksekutif
+
+**Kartu jadi token UID.** Saldo otoritatif pindah ke ledger server lokal,
+**di-scope per `kode_gate`**. Satu kartu punya **satu bucket rupiah per gate**:
+kredit di Loket Wahana X hanya bisa dipakai di Gate Wahana X.
+
+**Bukan proyek baru.** `CardLedger` + `CardGateService` (F8.4) sudah embody
+atomicity, lock, idempotency, inquiry→deduct→buka palang→rollback, dan sudah
+E2E terbukti di browser. Plan ini **menyalakan kembali jalur `kodeGate` yang
+sudah tersambung** (`LibraryCardService` sudah mengirim `kodeGate` ke ledger,
+tapi `CardLedger` mengabaikannya saat hitung saldo) dan **memindahkan** fight
+MIFARE (`dc_write_hex` → `FFFF` di semua kartu) keluar dari critical path.
+
+---
+
+## 1. Keputusan Terkunci (Aji, 16 Des 2026)
+
+| # | Keputusan | Nilai |
+|:--|:--|:--|
+| **D1** | Unit saldo per gate | **Rupiah** (integer exact). Bukan counter kuota ride. Kuota = turunan `floor(saldo_bucket / harga_gate)`. |
+| **D2** | Struktur tabel | **Tabel baru** `card_gate_balances` (additive). `card_balances` PK `card_id` tidak diubah. |
+| **D3** | `cards.balance_cached` | **Agregat display** (sum semua bucket). DILARANG dipakai untuk otorisasi saldo. |
+| **D4** | `kode_gate` kosong saat sync offline | **Tolak/quarantine**, jangan default. Salah default = saldo masuk bucket salah = uang hilang. |
+| **D5** | Backfill saldo lama | Atribusi otomatis via `terminal_id` → `gate_sectors` → `kode_gate`. Sisa yang tak bisa diatribusi → **alokasi manual**, jangan ditebak. |
+| **D6** | Harga per musim (`price_type`) | Fase ini **hanya** `price_type='default'`. Season pricing = task terpisah + **blokir go-live** bila klien mau high_season aktif bersamaan. |
+| **D7** | Native deduct / offline | **Dump dari plan inti.** `mddTicketingDeductJNI` tidak wajib; native cukup READ untuk seed. |
+| **R1** | 1 wahana → 1 `kode_gate` | **DILARANG.** `product_sectors` mengizinkan (`UNIQUE (product_id, kode_gate)`), tapi bikin 2 bucket → saldo "hilang". Ditegakkan di layer admin, tanpa ubah DDL. |
+| **R2** | 1 terminal GATE → 1 `kode_gate` | **DILARANG.** Terminal gate yang melayani >1 wahana bikin fee ambigu (`->first()` diam-diam ambil satu). Multi-wahana tetap boleh di loket & paket. |
+
+---
+
+## 2. Bukti (PROVEN — dari kode, tidak asumsi)
+
+### 2.1 Ledger server-side sudah ada & teruji
+| Fakta | Sumber |
+|:--|:--|
+| `mutate()` = `DB::transaction` + `lockForUpdate()` pada baris kartu; tulis 4 tempat serempak: `card_transactions` + `card_balances` + `cards.balance_cached` + `card_histories`; rupiah integer; `idempotency_key` UNIQUE per merchant | `backend/app/Services/Prepaid/CardLedger.php:60-145` |
+| Ordo inquiry → deduct → buka palang → rollback; docblock: *"sumber kebenaran saldo adalah ledger server, bukan value block MIFARE"* | `backend/app/Services/Card/CardGateService.php:1-60` |
+| Endpoint web + bridge ada: `/card/register`, `/card/topup/inquiry`, `/card/topup/confirm`, `/card/deduct`; bridge `/card/read`, `/card/topup`, `/card/deduct` | `backend/routes/web.php:90-92,117` · `device-apps/bridge/.../BridgeRoutes.kt:52,94,147` |
+| E2E browser: registrasi → top-up 2 fase → gate potong+buka → saldo kurang → rollback ✅ data uji dibersihkan | `Index.md` / `Hasil-F8-4` |
+
+### 2.2 `kodeGate` sudah tersambung di service layer
+`LibraryCardService` **sudah mengirim** `kodeGate:` ke ledger pada `topupTickets` & `redeemTicket`
+(`backend/app/Services/Library/LibraryCardService.php:100-180`, `296-366`).
+`CardLedger` mengabaikannya saat balance calculation → **ini titik sambungnya, bukan fitur baru.**
+
+### 2.3 Skema per-gate sudah ada di DB
+| Bukti | Sumber |
+|:--|:--|
+| `card_transactions.kode_gate INTEGER` — nullable, **semua row existing NULL** | `0001_01_01_000004_create_card.php:81` · `tools/live_schema.sql` |
+| `topup_amount_items` — `kode_gate INTEGER NOT NULL`, `amount BIGINT`, `quota_after`, `product_sector_id`. **0 baris, 0 writer di seluruh app** | `0001_01_01_000005_create_topup_refund.php` |
+| `product_sectors` — `kode_gate INTEGER NOT NULL`, `quota_number` (kuota master), `UNIQUE (merchant_id, kode_gate)`, `UNIQUE (product_id, kode_gate)` | `0001_01_01_000002_create_master_product.php:48-60` |
+| `gate_sectors` — `terminal_id → product_sector_id`, `UNIQUE (terminal_id, product_sector_id)`, **tanpa** unique di `product_sector_id` → **1 wahana bisa punya BANYAK terminal** | `0001_01_01_000003_create_terminal.php:55-63` |
+| `card_balances` — `PRIMARY KEY (card_id)`, 1 row/kartu = global | `0001_01_01_000004_create_card.php:47` |
+| `cards.balance_cached` + komentar *"KARTU = SUMBER KEBENARAN SALDO. Kolom di bawah hanya CACHE."* | `0001_01_01_000004_create_card.php:47` (blok `cards`) |
+| `product_prices.price_type` CHECK `('default','weekday','weekend','high_season','special')` + `effective_from/to`, `UNIQUE (product_id, price_type, effective_from)` | `0001_01_01_000002_create_master_product.php:62-73` |
+| `card_sessions.gate_id` — kolom gate sudah ada | `0001_01_01_000004_create_card.php` |
+
+### 2.4 Yang struggle HANYA karena saldo di kartu
+`dc_write_hex` → **`FFFF` di SEMUA kartu** · top-up native `0x9000` ×2 ✅ ·
+`mddTicketingDeductJNI` ter-wrap tapi **tak pernah dipanggil produksi** ·
+triple kunci `MASTER/WORKING/MAC` belum ada di server · `GateFeeCache.save()` **nol call-site** ·
+antrean offline **hanya `Log.w`**.
+→ `Plan-Fungsi-Deduct-Gate-2026-12-16.md` Fase 0 + Amendemen 1/2.
+
+### 2.5 Gate existing di lapangan sudah client-server
+Tablet gate DECARD, IP statis `192.168.2.165/24`, gateway `192.168.2.1`,
+server lokal `192.168.2.50`; `eth0` = `NO-CARRIER` (**kabel LAN belum tersambung**).
+Gate APK vendor punya `baseUrl http://192.168.7.8:49190` + 6 endpoint `dolan/v1/*`
+termasuk **`gate/transaction`** (push `CardTransaction`).
+→ `Recon-Tablet-Gate-Existing.md` §2 & §4 · `Kontrak-Device.md`.
+
+### 2.6 Negative findings (tidak ada kode yang melakukan ini)
+| Temuan | Bukti |
+|:--|:--|
+| **Tidak ada writer `gate_sectors`** — hanya 2 reader: `AdminTerminalController.php:53` (display), `CardGateService.php:299` (baca) | grep seluruh `backend/app` |
+| **Tidak ada writer `topup_amount_items`** — tabel master, 0 baris | grep seluruh `backend/app` |
+| **`Card::balances()` menunjuk `CardBalance::class` yang filenya tidak ada** di `app/Models/` | `backend/app/Models/Card.php` + `ls app/Models/` |
+| **`feeForTerminal()` mengabaikan `price_type`** — `orderByDesc(effective_from)->first()` | `CardGateService.php` |
+| **`feeForTerminal()` & `GateController::sync()` ambil gate_sector PERTAMA** (`->orderBy('id')->first()` / `$products->first()`) → fee ambigu saat 1 terminal >1 wahana | `CardGateService.php` · `GateController.php:39-56` |
+| **`CardMode.kt` tidak ada** (asumsi lama keliru) | `find device-apps -name 'CardMode*.kt'` → kosong |
+
+---
+
+## 3. 💡 Konsep
+
+### 3.1 Dua dimensi, dua sumber
+| Dimensi | Arti | Sumber kebenaran | Perilaku di plan ini |
+|:--|:--|:--|:--|
+| **Saldo (money)** | rupiah, untuk bayar | value block → **ledger server** | **Bucket per `(card_id, kode_gate)`** |
+| **Kuota (ride count)** | sisa jatah main per wahana | master di server (`GateName.quantity`) | master tetap master; "sisa kuota" = **turunan** `floor(saldo_bucket / harga_gate)` |
+
+**Tidak ada dua tabel saldo.** Satu ledger rupiah per gate. Kuota tidak jadi counter kedua
+→ Hard Rule 15 (uang = integer exact) tetap aman.
+
+### 3.2 Invarian yang dikunci
+> Gate memotong saldo **`kode_gate` yang sama**, bukan saldo global.
+> (`Fitur-dan-Alur-Bisnis-Client.md:150` + koreksi 7 Nov 2026:
+> *"kuota master per wahana ada di server; kartu menyimpan sisanya"*)
+
+### 3.3 Alur target
+```
+[Loket Wahana X]  top-up 2 fase (server confirm)  → credit bucket (card, kode_gate=X)
+        ↓
+[Gate Wahana X]    inquiry → cek bucket X ≥ fee(X) → deduct bucket X → buka palang
+        ↓
+[Gate Wahana Y]    tap kartu yang sama → bucket Y ≠ bucket X → INSUFFICIENT (ditolak)
+```
+**Bucket key = `kode_gate`, bukan `terminal_id`.** 1 wahana dengan 3 gate fisik
+(3 terminal → 1 `product_sector`) = **1 bucket** ⇒ top-up di Loket Wahana X bisa
+dipakai tap di gate mana pun milik Wahana X.
+
+### 3.4 Batas-yang-tidak-dil-cross
+- Bucket X **tidak** bisa dipakai di gate Y (sesuai invarian).
+- Bucket X **tidak** dipakai untuk top-up di loket Y.
+- Saldo global = **agregat display** saja (D3), banned untuk otorisasi.
+
+---
+
+## 4. 🎯 Sebelum vs Sesudah
+
+| Aspek | Sebelum | Sesudah |
+|:--|:--|:--|
+| Sumber saldo | `card_balances` 1 row/kartu (global) + `cards.balance_cached` | **`card_gate_balances` `(card_id, kode_gate)` = otoritatif** |
+| Scope saldo | Global — top-up Loket 1 bisa tap Gate 7 | Isolasi per gate |
+| `card_transactions.kode_gate` | Kolom ada, **semua NULL** | **Selalu terisi** (topup & deduct) |
+| Balance calc | `prev` dari transaksi **terakhir overall** | `prev` dari bucket `(card_id, kode_gate)` di bawah `lockForUpdate` |
+| `topup_amount_items` | Tabel ada, 0 baris, 0 writer | **Writer dipakai** — catat credit per gate |
+| Mapping terminal→wahana | `gate_sectors` 0 writer | **Punya writer admin** (Fase 5) |
+| `cards.balance_cached` | Saldo global | **Agregat display** (D3) |
+| `card_balances` | Saldo global | **Agregat display** (sama seperti `balance_cached`) |
+| Laporan "pendapatan per wahana" | = penjualan di loket wahana | = **penjualan + terpakai**, grouped `kode_gate` |
+| `SyncBatchService` | Tulis saldo global | Tulis bucket per gate; `kode_gate` kosong → **ditolak** (D4) |
+| `LibraryCardService` | Kirim `kodeGate`, ledger abaikan | **Dihormati** (sambungan yang sudah ada) |
+| `Card::balances()` | Menunjuk class tidak ada → **fatal bila dipanggil** | **Diperbaiki** (Fase 3) |
+| Gate offline | `NO-CARRIER` | Butuh LAN — **Fase 9 terpisah**, di luar plan inti |
+
+---
+
+## 5. 🗃️ Database
+
+**Strategi: ADDITIVE.** Tabel & kolom baru. Tidak ada perubahan PK tabel existing
+→ rollback = drop objek baru, data lama utuh.
+
+### 5.1 Migration baru
+
+**File:** `backend/database/migrations/2026_12_16_000001_create_card_gate_balances.php`
+(nomor berikutnya setelah `2026_11_24_000001_widen_device_secret_column.php`)
+
+```sql
+CREATE TABLE card_gate_balances (
+    id            BIGSERIAL PRIMARY KEY,
+    merchant_id   BIGINT NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
+    card_id       BIGINT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+    kode_gate     INTEGER NOT NULL,             -- scope bucket; 0 = belum dialokasikan
+    prev_balance  BIGINT NOT NULL DEFAULT 0,     -- rupiah, integer exact
+    last_balance  BIGINT NOT NULL DEFAULT 0,     -- rupiah, integer exact
+    diff          BIGINT NOT NULL DEFAULT 0,
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (card_id, kode_gate)
+);
+CREATE INDEX ix_card_gate_bal_card ON card_gate_balances (card_id, kode_gate);
+```
+
+**`kode_gate = 0` = "belum dialokasikan"** — dipakai hanya untuk row hasil backfill yang
+tidak bisa diatribusi (D5). Bucket 0 **tidak boleh** dipakai untuk deduct di gate mana pun.
+
+### 5.2 Relasi ke tabel existing (tanpa mengubah DDL-nya)
+
+| Tabel | Perubahan | Alasan |
+|:--|:--|:--|
+| `card_transactions` | **DDL tak berubah.** `kode_gate` (sudah ada) diisi writer | Kolom sudah ada di migration **dan** `tools/live_schema.sql` → kontrak vendor preserved |
+| `cards.balance_cached` | Semantik → **agregat display**. Kolom tak berubah | Semua reader existing (report, card-validation, 3 fixture test) jalan tanpa edit |
+| `card_balances` | Tetap ada; writer lama **dialihkan** jadi agregat sum | Reader existing aman; tabel tak dibongkar |
+| `topup_amount_items` | **Writer baru** — isi `kode_gate`, `amount`, `quota_after`, `product_sector_id` | Tabel sudah ada di schema + live schema; tinggal diisi |
+| `topup_intents` | **Kolom baru `kode_gate INTEGER`** (nullable) | Top-up 2 fase: `kode_gate` diikat saat **inquiry**, divalidasi ulang saat **confirm** |
+| `card_histories` | Tidak diubah | Audit trail global, bukan ledger per-gate |
+| `card_sessions` | Tidak diubah | `gate_id` sudah ada |
+
+### 5.3 Yang TIDAK diubah
+`cards` · `product_sectors` · `product_prices` · `products` · `terminals` ·
+`terminal_types` · `gate_sectors` · `topup_transactions` · device contract `dolan/v1/*`.
+
+### 5.4 Backfill (Fase 6 — butuh backup, JAUH dari fase lain)
+1. Backup DB → **verifikasi file ada & tidak kosong** (Hard Rule 12).
+2. Iterasi `card_transactions` lama yang `kode_gate IS NULL`:
+   - resolve `terminal_id` → `gate_sectors` → `product_sectors.kode_gate` → **atribusi**
+   - tidak resolve → **bucket 0** + masuk daftar "perlu alokasi manual"
+3. Tulis `card_transactions.kode_gate` hasil atribusi (nullable → nullable, aman).
+4. Bangun `card_gate_balances` dari agregasi transaksi per `(card_id, kode_gate)`.
+5. `cards.balance_cached` & `card_balances` ← sum bucket.
+6. **Selisih rupiah = 0** atau plan dianggap gagal.
+
+---
+
+## 6. 🖥️ Tampilan
+
+| Layar | Perubahan |
+|:--|:--|
+| **Admin Wahana** (`admin/wahana`) | Tambah field `kode_gate` saat edit (R1: 1 wahana = 1 kode_gate, **tolak** duplikat). `price_type` **tidak** dibuka (D6). |
+| **Admin Terminal ↔ Wahana** (BARU, Fase 5) | Layar mapping `gate_sectors`: pilih Terminal → pilih Wahana. Tolak >1 wahana untuk terminal tipe GATE (R2). |
+| **Loket top-up** (`loket/card/topup`) | Tambah **pilihan wahana** → `kode_gate` terkirim ke server. Tampil "Saldo gate ini". Saldo global tetap tampil (backward-compat) sebagai total. |
+| **Gate inquiry/deduct** | Inquiry: saldo **bucket gate ini** + "sisa kuota" turunan. Deduct: menolak bila bucket gate ini kurang **walaupun bucket lain cukup**. |
+| **Card validation** | Payload lama tetap; **tambah** `gate_balances[]` (array per gate). Field lama = agregat. |
+| **Report kartu** | Tambah kolom/filter `kode_gate`. Laporan "pendapatan per wahana" = penjualan + terpakai. |
+| **Device gate** | Tampil `kode_gate` hasil resolusi (biar kasir bisa verifikasi salah mapping). `GateFeeCache` jadi per-`kode_gate` (bukan global) → 2 device wahana sama tidak saling timpa harga. |
+
+---
+
+## 7. 📂 File yang Kena
+
+### BARU
+```
+backend/database/migrations/2026_12_16_000001_create_card_gate_balances.php
+backend/app/Models/CardGateBalance.php
+backend/app/Models/CardBalance.php                     # fix relasi Card::balances() yg menunjuk class tak ada
+backend/app/Services/Card/CardGateBalanceService.php   # lock + read/write bucket per (card, kode_gate)
+backend/app/Http/Controllers/Admin/AdminGateSectorController.php
+backend/resources/views/admin/gate-sector.blade.php
+```
+
+### UBAH — backend
+```
+backend/app/Services/Prepaid/CardLedger.php            # mutate() gaining kodeGate; prev dari bucket
+backend/app/Services/Card/CardGateService.php           # deduct per-gate; fee per gate; hapus ->first() ambigu
+backend/app/Services/Prepaid/TopupService.php           # top-up 2 fase membawa + validasi kode_gate
+backend/app/Services/Library/LibraryCardService.php     # kodeGate SUDAH dikirim — kini dihormati
+backend/app/Services/Sync/SyncBatchService.php           # recordLedger: global → per-gate; kode_gate kosong DITOLAK (D4)
+backend/app/Models/Card.php                             # currentBalance() + toValidationPayload() + balances()
+backend/app/Http/Controllers/Api/Prepaid/PrepaidController.php   # cardValidation + topupAmounts
+backend/app/Http/Controllers/Api/Loket/LoketWebController.php    # top-up payload + display gate
+backend/app/Http/Controllers/Api/Gate/GateWebController.php      # inquiry/deduct response
+backend/app/Http/Controllers/Api/Gate/GateController.php          # sync: fee per kode_gate, bukan first()
+backend/app/Http/Controllers/Api/Report/CardController.php       # + kolom kode_gate
+backend/app/Support/Report/ReportRegistry.php
+backend/app/Http/Controllers/Admin/AdminWahanaController.php    # validasi R1 (kode_gate unik per wahana)
+backend/database/migrations/..._create_topup_refund.php  # + kolom kode_gate di topup_intents (atau migration baru)
+```
+
+### UBAH — frontend & device
+```
+backend/resources/views/loket/card/topup.blade.php
+backend/resources/views/admin/wahana.blade.php
+backend/resources/js/card-api.js
+backend/resources/js/card-gate-flow.js
+device-apps/shared/src/main/java/id/mdd/ticketing/shared/gate/GateDtos.kt   # sync fee per kode_gate
+device-apps/gate/src/main/java/id/mdd/ticketing/gate/domain/GateFeeCache.kt # per-kode_gate
+device-apps/gate/src/main/java/id/mdd/ticketing/gate/ui/GateViewModel.kt
+device-apps/shared/src/main/java/id/mdd/ticketing/shared/api/PrepaidDtos.kt # topup inquiry/confirm + kode_gate
+```
+
+### DOKUMEN
+```
+D:\Obsidian-Hermes\Projects\Ticketing Wahana\Plan-Arsitektur-Server-Side-Kartu-Per-Gate-2026-12-16.md  (file ini)
+D:\Obsidian-Hermes\Projects\Ticketing Wahana\Proposal-Arsitektur-Server-Side-Kartu-2026-12-16.md   (status → disetujui)
+D:\Obsidian-Hermes\Projects\Ticketing Wahana\Plan-Fungsi-Deduct-Gate-2026-12-16.md                      (Fase 2 → superseded)
+D:\Obsidian-Hermes\Projects\Ticketing Wahana\Discussion-Log.md                                          (append Sesi 78)
+D:\Obsidian-Hermes\Projects\Ticketing Wahana\Index.md                                                  (+ entri plan)
+D:\Obsidian-Hermes\Projects\Ticketing Wahana\Design-Doc-Ticketing-Wahana.md                            (K4/K9/K10 dicabut)
+ticketing-wahana/docs/superpowers/plans/2026-12-16-arsitektur-kartu-per-gate.md                         (mirror repo)
+```
+
+---
+
+## 8. 📋 Urutan Eksekusi
+
+> Tiap fase punya **STOP CONDITION** — tidak lanjut kalau gagal.
+> TDD: **RED → GREEN → REFACTOR**. Test dulu, kode depois.
+>-git: commit per fase, pesan jelas. **Cek `git status` dulu — repo mungkin dirty
+> karena sesi paralel.** Jangan commit file milik sesi lain.
+
+### Fase 0 — Baseline & verifikasi (READ-ONLY, tanpa ubah kode)
+**STOP:** baseline tercatat, D1–D7 + R1–R2 tertulis (sudah di §1), open items terjawab.
+
+```bash
+cd /home/hype_amd/workspace/ticketing-wahana
+git branch --show-current && git status --porcelain
+cd backend && php artisan test 2>&1 | tail -30
+cd ../device-apps && ./gradlew test 2>&1 | tail -30
+```
+- Catat **angka pass/fail aktual** — angka dari plan lain **TIDAK** dipakai.
+- Verifikasi path: `ls backend/database/migrations/` (nomor berikutnya), `ls backend/app/Models/` (konfirmasi `CardBalance.php` memang tidak ada).
+- Cek `product_prices.price_type` distinct di DB, dan isi `settings.key='prepaid.topup_amounts'`.
+- ⚠️ **Tooling (wajib):** `device-apps/` **tidak punya `gradlew`** ⇒ pakai gradle global
+  `/home/hype_amd/gradle-8.13/bin/gradle` + `JAVA_HOME=/home/hype_amd/jdk17`
+  + `ANDROID_HOME=/home/hype_amd/android-sdk`. Tanpa itu: `bash: ./gradlew: No such file`.
+  Cek `mtime` XML hasil run — file lama bisa lebih tua dari run terakhir.
+- **Open items yang harus terjawab sebelum Fase 4** (lihat §10).
+
+### Fase 1 — Dokumen & proposal
+**STOP:** file plan ada di Obsidian + mirror repo, proposal ter-update, Discussion-Log ter-append, `Index.md` ter-update, `Plan-Fungsi-Deduct-Gate` Fase 2 ditandai superseded.
+- Tidak ada kode produk.
+
+### Fase 2 — Skema ledger per-gate
+**STOP:** migration jalan di DB **test**, tabel terbentuk, **rollback diuji** (drop → app lama masih jalan).
+
+- **RED:** test `card_gate_balances` belum ada → gagal.
+- **GREEN:** migration + model `CardGateBalance` + index.
+- **REFACTOR:** `CardBalance` model (fix relasi `Card::balances()`).
+- `kode_gate = 0` didokumentasikan sebagai bucket "belum dialokasikan".
+
+### Fase 3 — Ledger per-gate (`CardLedger`)
+**STOP:** test 2-gate isolation hijau; double-scan hanya 1 deduct; concurrency tidak menghasilkan saldo negatif.
+
+- **RED:** test "credit 100.000 di gate 1 → gate 2 masih 0" gagal.
+- **GREEN:**
+  - `CardLedger::mutate()` terima `kodeGate`; `prev`/`last` dari bucket `(card_id, kode_gate)`.
+  - `lockForUpdate()` **pada baris bucket** (bukan hanya kartu) ⇒ 2 gate berbeda tak saling mengunci, 1 gate yang sama tetap serial.
+  - Tulis `card_transactions.kode_gate`.
+  - `idempotency_key` path gate **ikut kan `kode_gate`** (reff_no bisa sama antar gate).
+  - Update agregat `cards.balance_cached` + `card_balances` = **sum bucket**.
+- **Test wajib:**
+  1. Isolation: credit gate 1 ≠ gate 2.
+  2. Double-scan: 2 deduct pada gate sama dalam window idempotency → 1 efek.
+  3. Concurrency: 2 deduct paralel gate sama → saldo tidak negatif.
+  4. Regressi: saldo global existing **tetap utuh** sebagai agregat.
+
+### Fase 4 — Alur gate & top-up
+**STOP:** E2E browser — top-up Loket Wahana 1 → tap Gate 1 **sukses** → tap Gate 7 dengan kartu sama **GAGAL insufficient** → double-scan Gate 1 **GAGAL**.
+
+- `CardGateService::deduct` → bucket = `kode_gate` hasil resolusi; fee dari bucket itu.
+- `feeForTerminal()` → **hapus `->first()`**; 1 terminal >1 wahana ⇒ **tolak dengan pesan jelas** (R2), bukan ambil yang pertama.
+- `TopupService` inquiry/confirm → terima + simpan + **validasi ulang** `kode_gate` saat confirm (2 fase).
+- `topup_amount_items` → **writer pertama** (isi 4 kolom).
+- `SyncBatchService::recordLedger` → per-gate; `kode_gate` kosong → **tolak** (D4).
+- `LibraryCardService` → verifikasi `kodeGate` kini dihormati.
+- `PrepaidController::cardValidation` → tambah `gate_balances[]`.
+- Gate inquiry/deduct response → saldo bucket gate + sisa kuota turunan.
+
+### Fase 5 — Mapping admin `gate_sectors` (writer)
+**STOP:** Terminal Loket Wahana N & Gate N resolve ke `kode_gate` **sama**, terbukti test.
+
+- Controller + view + validasi.
+- **R2 ditegakkan:** terminal tipe GATE → max 1 wahana.
+- **R1 ditegakkan:** 1 wahana → max 1 `kode_gate` (tolak duplikat di `AdminWahanaController`).
+- Seed/mapping 99 terminal existing = **butuh input klien** (jadwal terpisah, bukan fase ini).
+
+### Fase 6 — Backfill data live ⚠️
+**STOP:** backup terverifikasi **ada & tidak kosong** sebelum apa pun; selisih rupiah **= 0**.
+
+- Backup → verifikasi → **kbaru** mutate.
+- Atribusi via `terminal_id` (D5); sisanya → bucket 0 + daftar alokasi manual.
+- Tulis `card_transactions.kode_gate`; bangun `card_gate_balances`; agregat di-backfill.
+- **Jangan** menyentuh data real tanpa backup (Hard Rule 12/13).
+
+### Fase 7 — Laporan, tampilan, device contract
+**STOP:** laporan "pendapatan per wahana" cocok dengan penjumlahan bucket; DTO device ter-sync; struk menyebut gate.
+
+- Report `+ kode_gate`; "pendapatan per wahana" = penjualan + terpakai.
+- Blade loket: pilih wahana + saldo gate; struk sebut gate.
+- Admin: validasi R1; mapping gate_sectors.
+- Device: `GateFeeCache` per-`kode_gate`; `GateSyncData` fee per `kode_gate`; tampil `kode_gate` di UI.
+- `GateController::sync` → fee per kode_gate (bukan `$products->first()`).
+
+### Fase 8 — Verifikasi E2E + bersih-bersih
+**STOP:** alur nyata `top-up loket → tap gate → main → lapas lagi` lolos; **0 baris test** di tabel ticketing (Hard Rule 14); dump DB bersih.
+
+- E2E nyata di lokasi (butuh kabel LAN — **Fase 9**).
+- Hapus semua kartu/session/akun test.
+- Update dokumen Obsidian (Index, Design-Doc K4/K9/K10, Diskusi-Log).
+
+### Fase 9 — Native / offline (OPSIONAL, TERPISAH — di luar plan inti)
+Server ledger = otoritatif ⇒ `mddTicketingDeductJNI` **tidak wajib**.
+Native cukup **READ** value block untuk seed/migrasi + write persona saat aktivasi (write ini sudah terbukti `0x9000`).
+Butuh: kabel LAN gerbang (`eth0` NO-CARRIER) + runbook fail-closed +`), tanpa `kode_gate` kosong → D4.
+
+---
+
+## 9. Batas Scope (di luar plan ini)
+
+| Item | Alasan |
+|:--|:--|
+| Season pricing (`price_type` ≠ default) | D6 — butuh form admin + filter `feeForTerminal()`. **Blokir go-live** bila klien minta high_season aktif bersamaan. |
+| Native deduct MIFARE | D7 — tidak wajib; ledger server otoritatif. |
+| Deduct offline / antrean offline | Butuh durable server queue + reservasi. Fase 9. |
+| Kabel LAN 99 terminal | Field work klien. |
+| Mapping 99 terminal existing | Butuh input klien (kode terminal ↔ wahana). |
+| Migrasi 24 produk `REDEEM <wahana>` | Terpisah. |
+| `delta_floating_money` (D13) | Butuh model attendance (scan masuk/keluar) — **bukan** ledger saldo. Terpisah. |
+
+---
+
+## 10. Open Items (harus terjawab sebelum Fase 4)
+
+| # | Item | Usulan default | Status (Fase 0, 16 Des) |
+|:--|:--|:--|:--|
+| **O1** | **7 Loket Topup** (generic) — top-up ke wahana mana? | Layar **pilih wahana** (kode_gate eksplisit). Tanpa itu → top-up generic ditolak. | ⬜ **BELUM terjawab** — blocking Fase 4 |
+| **O2** | **3 Gate masuk** — berbayar? | Terminal GATE wajib 1 kode_gate. Kalau free → `price=0` + mapping sendiri. Kalau tak relevan → **tolak fail-closed**. | ⬜ **BELUM terjawab** — blocking Fase 4 |
+| **O3** | Aturan `price_type` per hari | D6: default dulu. | ✅ **default** (DB hanya punya `default`) |
+| **O4** | Sisa bucket 0 (backfill tak teratribusi) | Layar alokasi manual admin. | ✅ **tak perlu** — 4 transaksi lama semuanya teratribusi ke `kode_gate` 1 (terminal 1). Layar tetap berguna utk data baru. |
+
+---
+
+## 11. Rollback
+
+| Fase | Rollback |
+|:--|:--|
+| 2 | `DROP TABLE card_gate_balances` — app lama (belum pakai) tetap jalan |
+| 3–4 | Revert commit. `card_transactions.kode_gate` nullable → aman. `cards.balance_cached` = agregat, kolom tak berubah |
+| 5 | Revert commit — `gate_sectors` data tetap ada (tabel tak diubah) |
+| 6 | **Restore dari backup** (Hard Rule 12). Backfill = tulis, bukan destructive drop |
+| 7–8 | Revert commit |
+
+**Invarian:** tidak ada fase yang mengubah PK/DDL tabel existing ⇒ rollback tidak butuh
+pulih data, kecuali Fase 6 yang wajib restore dari backup.
+
+---
+
+## 12. Self-Check Plan
+
+- [ ] Semua path file **diverifikasi ada** (atau ditandai BARU)
+- [ ] Semua nama kolom **salin-paste dari DDL**, bukan karangan
+- [ ] Tidak ada angka baseline yang tidak diukur (Fase 0 mengukurnya)
+- [ ] Tiap fase punya STOP CONDITION terukur
+- [ ] Tidak ada credential/secret dalam plan ini
+- [ ] D1–D7 + R1–R2 eksplisit, tanpa opsi terbuka tersembunyi
+- [ ] 3 gate + 3 gate masuk + 7 loket topup dibahas di O1/O2
+- [ ] Tidak ada foreign-script corruption (dicek setelah tulis)
+- [ ] Negative findings dicatat (§2.6) — plan ini **tidak** mengklaim fitur yang tidak ada
+
+---
+
+## 13. Verifikasi Manual yang Wajib Dijalankan (Hard Rule 16)
+
+Sebelum mengklaim Fase selesai, jalankan dan **tunjukkan output**:
+
+```bash
+cd /home/hype_amd/workspace/ticketing-wahana/backend
+php artisan test --filter=CardGateBalance
+php artisan test --filter=Topup
+php artisan test --filter=Sync
+php artisan test --filter=Report
+cd ../device-apps && ./gradlew test
+```
+Lalu E2E manual di browser:
+1. Top-up Loket Wahana 1 → saldo bucket 1 bertambah, bucket 7 tetap 0.
+2. Tap Gate 1 → bucket 1 berkurang, palang buka.
+3. Tap Gate 7 dengan kartu sama → **ditolak insufficient** (bucket 7 = 0).
+4. Scan ulang Gate 1 → **ditolak double-scan**.
+5. Laporan "pendapatan per wahana" cocok penjumlahan bucket.
+
+**Tidak ada klaim sukses tanpa output nyata di atas.**
+
+---
+
+*Sesi 78 · 16 Des 2026 · Plan disetujui Aji (D1–D7, R1–R2) · analisis berbasis kode nyata
+(`backend/app/Services/{Prepaid/CardLedger,Card/CardGateService,Prepaid/TopupService,Library/LibraryCardService,Sync/SyncBatchService}.php`,
+`backend/app/Models/{Card,ProductPrice}.php`, `backend/app/Http/Controllers/{Api/Prepaid/PrepaidController,Api/Loket/LoketWebController,Api/Gate/GateWebController,Api/Gate/GateController,Api/Report/CardController,Admin/AdminWahanaController,Admin/AdminTerminalController}.php`,
+`backend/database/migrations/0001_01_01_00000{2,3,4,5}_*.php`, `device-apps/{gate,shared}/src/main/java/**`,
+`Plan-Fungsi-Deduct-Gate-2026-12-16.md`, `Recon-Tablet-Gate-Existing.md`, `Kontrak-Device.md`, `Fitur-dan-Alur-Bisnis-Client.md`).*
