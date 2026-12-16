@@ -303,17 +303,39 @@ cd ../device-apps && ./gradlew test 2>&1 | tail -30
   Cek `mtime` XML hasil run — file lama bisa lebih tua dari run terakhir.
 - **Open items yang harus terjawab sebelum Fase 4** (lihat §10).
 
-### Fase 1 — Dokumen & proposal
+### Fase 1 — Dokumen & proposal ✅ **SELESAI (16 Des 2026)**
 **STOP:** file plan ada di Obsidian + mirror repo, proposal ter-update, Discussion-Log ter-append, `Index.md` ter-update, `Plan-Fungsi-Deduct-Gate` Fase 2 ditandai superseded.
-- Tidak ada kode produk.
+- Tidak ada kode produk. Commit `ef87635` (O1/O2 final).
 
-### Fase 2 — Skema ledger per-gate
+### Fase 2 — Skema ledger per-gate ✅ **SELESAI (16 Des 2026)**
 **STOP:** migration jalan di DB **test**, tabel terbentuk, **rollback diuji** (drop → app lama masih jalan).
 
-- **RED:** test `card_gate_balances` belum ada → gagal.
-- **GREEN:** migration + model `CardGateBalance` + index.
-- **REFACTOR:** `CardBalance` model (fix relasi `Card::balances()`).
-- `kode_gate = 0` didokumentasikan sebagai bucket "belum dialokasikan".
+- **RED:** `tests/Feature/Card/CardGateBalanceSchemaTest.php` → 6 failed ("Class CardGateBalance not found").
+- **GREEN:** migration `2026_12_16_000001_create_card_gate_balances.php` + model `CardGateBalance` + model `CardBalance` (fix relasi `Card::balances()` yang menunjuk class tak ada) → **7 passed / 19 assertion**.
+- **Rollback dibuktikan:** `migrate:rollback --path=...card_gate_balances.php` → tabel Pending, **migrasi lain tetap Ran**; `migrate` lagi → kembali Ran; `route:list` & `artisan about` normal ⇒ app lama tetap jalan.
+- Tabel existing **tidak diubah** (dicek di test: `card_balances` tetap PK `card_id`, `card_transactions.kode_gate` tetap ada).
+- File baru: `database/migrations/2026_12_16_000001_create_card_gate_balances.php` ·
+  `app/Models/CardGateBalance.php` · `app/Models/CardBalance.php` ·
+  `tests/Feature/Card/CardGateBalanceSchemaTest.php`
+- **Regresi:** `php artisan test` → **637 passed / 2472 assertion / 0 fail** (630 baseline + 7 test baru).
+
+### ⚠️ Temuan flaky (reported, BUKAN regresi — sudah ada precedent di plan lama)
+
+Suite penuh sesekali gagal 2–3 test di `AdminMasterDataTest` / `CryptoAuditLogTest`
+(`UniqueConstraintViolationException` di `ReferenceDataSeeder` → `$role->permissions()->sync($ids)`).
+
+**Bukti bahwa ini bukan efek Fase 2:**
+1. Baseline (file Fase 2 dikeluarkan) → `630 passed / 0 fail`.
+2. Migration + 2 model **tanpa** test file → `630 passed / 0 fail`.
+3. Migration + 2 model **dengan** test file → `637 passed / 0 fail` (run 3), `637 passed / 0 fail` (run 4).
+4. Run 1 & 2 gagal ⇒ **nondeterministik** (jumlah failed bervariasi 2 → 3).
+5. 3 kelas itu **lolos** kalau dijalankan berdua (`--filter='CardGateBalanceSchemaTest|AdminMasterDataTest|CryptoAuditLogTest'` → 41 passed).
+6. Error terjadi di **seeder** (`role_permissions` pivot, PK `(role_id, permission_id)`), bukan di kode Fase 2.
+
+⇒ Test interdependence yang **sudah ada sebelum Fase 2** (juga tercatat di
+`Plan-Fungsi-Deduct-Gate-2026-12-16.md` §"Temuan flaky"). **Reported, TIDAK diperbaiki di Fase 2**
+— di luar scope plan ini (menyentuh seeder global = risiko lintas fitur).
+**Mitigasi sementara:** kalau run penuh gagal, jalankan ulang — atau `--filter` per kelas.
 
 ### Fase 3 — Ledger per-gate (`CardLedger`)
 **STOP:** test 2-gate isolation hijau; double-scan hanya 1 deduct; concurrency tidak menghasilkan saldo negatif.
