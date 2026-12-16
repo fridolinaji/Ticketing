@@ -626,6 +626,51 @@ git commit -m "test(gate): bukti field deduct native + rekonsiliasi saldo"
 
 ---
 
+## 📌 AMENDMENT 1 — 16 Des 2026 (hasil eksekusi Fase 0)
+
+**Fase 0 SELESAI.** Semua langkah dijalankan, semua verdict sudah punya konsekuensi.
+
+### Baseline terukur (wajib — pembanding Fase 5)
+
+| Suite | Angka | Status |
+|:--|:--|:--|
+| `device-apps` — `shared` | **178** test, 0 failure | ✅ hijau |
+| `device-apps` — `loket` | **57** test, 0 failure | ✅ hijau |
+| `device-apps` — `card-reader-vendor` | **138** test, 0 failure | ✅ hijau |
+| `device-apps` — `gate` | **65** test, 0 failure | ✅ hijau |
+| `device-apps` — `bridge` | **91** test, 0 failure | ✅ hijau |
+| **TOTAL device-apps (unik)** | **529** test | ✅ `BUILD SUCCESSFUL in 4m 39s` |
+| `backend` | **630 passed (2451 assertions)** | ✅ hijau, 324.09s |
+
+> ⚠️ Angka device-apps dihitung **per variant** (debug + release jalan dua kali). Angka unik = 529. Kalau nanti dihitung total mentah, hasilnya **1058** (= 529 x 2) — itu duplikasi, **bukan** addition.
+
+### Verdict Fase 0
+
+| Gerbang | Verdict | Konsekuensi yang dijalankan |
+|:--|:--|:--|
+| Semua test hijau | ✅ Ya | Lanjut Fase 1 |
+| Test gagal sebelum perubahan | ✅ Tidak ada | — |
+| `PrepaidContext` dari payload | ⚠️ **YA — temuan keamanan terkonfirmasi** | **Task 4.3 AKTIF** (lihat bawah) |
+| Working tree dirty | ⚠️ Ya — **dari sesi provisioning** (`RawApduWriteProbe.kt` + testnya) | File #1 (`MddNativeEngine.kt`) **bersih** ⇒ Fase 2 aman jalan. Yang dirty **tidak boleh** di-commit oleh sesi ini |
+
+### Temuan keamanan terkonfirmasi (Task 4.3 menjadi WAJIB, bukan opsional)
+
+`backend/app/Services/Prepaid/PrepaidContext.php:26-63` — `fromRequest()` **membaca `mid` dari payload** (`$payload['mid'] ?? $payload['bid']`), lalu mencari merchant berdasarkan kode itu. `backend/routes/prepaid.php:21` — `Route::post('/deduct', ...)` **tidak** memakai middleware `device.auth` (bandingkan `/card/register` & `/key-ceremony` yang memakainya, baris 31-37).
+
+Artinya: siapa pun yang bisa memanggil `POST /api/v1/deduct` dengan `mid` milik tenant lain bisa memotong saldo kartu tenant itu. `AuthenticateDevice` (yang ada di `bootstrap/app.php:70`) sudah mendukung `tid` dari body (`resolveTerminalCode` baris 253: `['terminal','gate_id','terminal_code','tid']`) **dan** header `X-Terminal`, dan `ApiClientFactory.DeviceHeaderInterceptor` sudah mengirim `X-Device-Token`. Device gate sudah mengirim `tid` di body `DeductPrepaidRequest` ⇒ **menambah `device.auth` ke `/deduct` tidak breaking device** — header token sudah dikirim, dan `tid` sudah ada di body.
+
+> Catatan: `require_device_token` default `true` (`config('gate.require_device_token', true)`). Device yang belum punya token tertoken hash akan ditolak — harus dicek device gate sungguhan saat eksekusi Task 4.3 (bagian Fase 5).
+
+### Koreksi minor terhadap isi plan (hasil baca kode langsung)
+
+1. **`GateCardCoordinatorTest` tidak punya `FakeCardService`** — test memakai `FakeCardReader` (fake `CardReader` + `CardService` nyata di atasnya). Test fail-closed fee-0 harus dibuat dengan pola `FakeCardReader`, bukan `FakeCardService`. Cara asserting "kartu tidak disentuh" = `FakeCardReader` tidak merekam panggilan tulis.
+2. **`CardGateState.Error(code, message, stage)`** — signature-nya `stage: CardStage`, bukan `operation`. `CardStage` punya: `READ`, `DEDUCT`, `BARRIER`, `RECORD`, `ROLLBACK`. Untuk guard fee-0 dipakai `CardStage.READ` (tap ditolak sebelum menyentuh kartu).
+3. **`GateRepository.sync()` mengembalikan `GateResult<GateSyncData>`** (`GateResult.Success(data)` / `GateResult.Failure(code, message)`), bukan `Result.Success`. Penyesuaian di Task 1.2.
+4. **`GateViewModel` sudah punya `terminal: String`** sebagai constructor param ⇒ `GateSyncRequest(terminal = terminal)` tidak perlu param baru.
+5. **`GateFeeCache.load(applicationContext)`** dipanggil di `MainActivity:60` — pola untuk `save` sudah ada di file yang sama.
+
+---
+
 ## 🛡️ Aturan Pelaksanaan
 
 1. **Jangan melebar** -- hanya file #1-#11 yang boleh disentuh. Temuan baru di tengah jalan dicatat di plan, tidak dieksekusi diam-diam.
