@@ -39,3 +39,6 @@ device-apps/release/*.jks
 # python cache
 __pycache__/
 *.pyc
+
+# Ledger/brief eksekusi plan (superpowers SDD workspace)
+.superpowers/
