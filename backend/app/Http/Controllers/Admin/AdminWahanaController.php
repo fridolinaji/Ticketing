@@ -9,6 +9,7 @@ use App\Models\ProductPrice;
 use App\Models\ProductSector;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 /**
@@ -61,7 +62,15 @@ class AdminWahanaController extends Controller
             'category_id'  => ['nullable', 'integer', 'exists:product_categories,id'],
             'duration_minutes' => ['nullable', 'integer', 'min:0', 'max:1440'],
             'rental_deposit'   => ['nullable', 'integer', 'min:0'],
-            'kode_gate'    => ['required', 'integer', 'min:1', 'max:255'],
+            // ⭐ R1 — 1 wahana = 1 `kode_gate`. `product_sectors` punya UNIQUE
+            //   `(merchant_id, kode_gate)`, jadi DB sudah menolak; validasi ini
+            //   memberi pesan JELAS (bukan 500) + menutup celah sebelum insert.
+            'kode_gate'    => [
+                'required', 'integer', 'min:1', 'max:255',
+                Rule::unique('product_sectors', 'kode_gate')
+                    ->where('merchant_id', $merchantId)
+                    ->where('active', true),
+            ],
             'sector_name'  => ['required', 'string', 'max:150'],
             'quota_number' => ['nullable', 'integer', 'min:0'],
             'price'        => ['required', 'integer', 'min:0'],

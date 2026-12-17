@@ -76,15 +76,53 @@
                                 </span>
                             </td>
                             <td class="py-2 pr-3 text-xs text-slate-600">
-                                @php $sectors = $gateSectors->get($terminal->id, collect()); @endphp
-                                @if ($sectors->isEmpty())
+                                @php $mapped = $gateSectors->get($terminal->id, collect()); @endphp
+                                @if ($mapped->isEmpty())
                                     <span class="text-slate-400">—</span>
                                 @else
-                                    @foreach ($sectors as $gs)
-                                        <span class="mr-1 rounded bg-sky-50 px-1.5 py-0.5 text-[11px] text-sky-700">
-                                            sektor #{{ $gs->product_sector_id }}
-                                        </span>
+                                    @foreach ($mapped as $gs)
+                                        @php $sector = $sectors->firstWhere('id', $gs->product_sector_id); @endphp
+                                        <div class="mb-1 flex items-center gap-1">
+                                            <span class="rounded bg-sky-50 px-1.5 py-0.5 text-[11px] text-sky-700">
+                                                {{ $sector ? ('gate '.$sector->kode_gate.' · '.($sector->sector_name ?: $sector->product_name)) : ('sektor #'.$gs->product_sector_id) }}
+                                            </span>
+                                            @if ($sector)
+                                                <span class="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">
+                                                    kuota {{ $gs->quota_number }}
+                                                </span>
+                                            @endif
+                                            <form method="POST" class="inline"
+                                                  action="{{ route('admin.terminal.gate-sector.destroy', [$terminal->id, $gs->id]) }}"
+                                                  onsubmit="return confirm('Hapus mapping wahana ini dari {{ $terminal->terminal_code }}?')">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="rounded bg-rose-50 px-1.5 py-0.5 text-[11px] text-rose-700 hover:bg-rose-100">
+                                                    hapus
+                                                </button>
+                                            </form>
+                                        </div>
                                     @endforeach
+                                @endif
+
+                                @if ($sectors->isNotEmpty())
+                                    <form method="POST" action="{{ route('admin.terminal.gate-sector.store', $terminal->id) }}"
+                                          class="mt-1 flex items-center gap-1">
+                                        @csrf
+                                        <select name="product_sector_id" required
+                                                class="rounded border border-slate-300 px-1.5 py-0.5 text-[11px]">
+                                            <option value="">— pilih wahana —</option>
+                                            @foreach ($sectors as $s)
+                                                <option value="{{ $s->id }}">
+                                                    gate {{ $s->kode_gate }} · {{ $s->sector_name ?: $s->product_name }}
+                                                </option>
+                                            @endforeach
+                                        </select>
+                                        <input type="number" name="quota_number" min="0" placeholder="kuota"
+                                               class="w-16 rounded border border-slate-300 px-1.5 py-0.5 text-[11px]">
+                                        <button type="submit" class="rounded bg-slate-800 px-1.5 py-0.5 text-[11px] font-semibold text-white hover:bg-slate-700">
+                                            petakan
+                                        </button>
+                                    </form>
                                 @endif
                             </td>
                             <td class="py-2 pr-3 font-mono text-[11px] text-slate-500">

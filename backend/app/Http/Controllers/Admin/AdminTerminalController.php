@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\GateSector;
+use App\Models\ProductSector;
 use App\Models\Terminal;
 use App\Models\TerminalType;
 use Illuminate\Http\RedirectResponse;
@@ -56,10 +57,28 @@ class AdminTerminalController extends Controller
             ->get()
             ->groupBy('terminal_id');
 
+        // ⭐ FASE 5 — daftar sektor (wahana) untuk form mapping terminal → wahana.
+        //   Sektor = 1 `kode_gate`; 1 wahana = 1 bucket (R1/D1).
+        $sectors = ProductSector::query()
+            // ⭐ Kolom WAJIB qualify — `merchant_id` & `active` ada di
+            //   `products` DAN `product_sectors` ⇒ tanpa qualify ⇒ SQL ambigu.
+            ->where('product_sectors.merchant_id', $merchantId)
+            ->where('product_sectors.active', true)
+            ->join('products as p', 'p.id', '=', 'product_sectors.product_id')
+            ->orderBy('product_sectors.kode_gate')
+            ->get([
+                'product_sectors.id',
+                'product_sectors.kode_gate',
+                'product_sectors.sector_name',
+                'product_sectors.quota_number',
+                'p.name as product_name',
+            ]);
+
         return view('admin.terminal', [
             'terminals'   => $terminals,
             'types'       => $types,
             'gateSectors' => $gateSectors,
+            'sectors'     => $sectors,
             'typeFilter'  => $typeName,
             'userName'    => (string) ($user->name ?: $user->username),
             'roleName'    => (string) ($user->role_name ?? ''),
@@ -148,5 +167,112 @@ class AdminTerminalController extends Controller
         ]);
 
         return back()->with('status', 'Terminal berhasil diperbarui.');
+    }
+
+    /**
+     * ⭐ FASE 5 — Writer mapping `gate_sectors` (terminal → wahana).
+     *
+     *Selama ini `gate_sectors` **hanya dibaca**. Tanpa writer, admin tak
+     * punya cara memetakan gerbang ke wahana ⇒ `GateScopeResolver` selalu
+     * fail-closed dan gate tak pernah bisa dipakai.
+     *
+     * ⭐ **R2 ditegakkan:** terminal bertipe `Gate` → **maks 1 wahana**.
+     * Mapping kedua ke terminal Gate yang sama **ditolak** (bukan
+     * ditimpa diam-diam) — supaya 1 terminal tak jadi milik 2 wahana.
+     *
+     * ⭐ **R1 ditegakkan** (tak di DB): `product_sectors` punya UNIQUE
+     * `(merchant_id, kode_gate)` ⇒ 1 wahana = 1 `kode_gate` sudah dijamin
+     * skema. Di sini cukup dijaga supaya penolakan R1 (di
+     * `AdminWahanaController`) errornya jelas, bukan 500.
+     *
+     * Tenant dari SESI — terminal/sektor tenant lain ⇒ **404**.
+     */
+    public function storeGateSector(Request $request, int $terminal): RedirectResponse
+    {
+        $user = $request->user();
+        $merchantId = (int) $user->merchant_id;
+
+        $model = Terminal::query()
+            ->where('merchant_id', $merchantId)
+            ->findOrFail($terminal);
+
+        $data = $request->validate([
+            'product_sector_id' => ['required', 'integer', 'exists:product_sectors,id'],
+            'quota_number'      => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        // ⭐ Se sektor harus milik tenant yang sama.
+        $sector = ProductSector::query()
+            ->where('merchant_id', $merchantId)
+            ->findOrFail((int) $data['product_sector_id']);
+
+        // ⭐ R2 — terminal bertipe GATE hanya boleh punya SATU wahana.
+        $isGate = $this->isGateTerminal($model);
+
+        if ($isGate) {
+            $existing = GateSector::query()
+                ->where('merchant_id', $merchantId)
+                ->where('terminal_id', $model->id)
+                ->where('product_sector_id', '!=', $sector->id)
+                ->count();
+
+            if ($existing > 0) {
+                // ⭐ Gagal ⇒ pesan JELAS (R2), bukan diam-diam menimpa.
+                return back()
+                    ->withInput()
+                    ->withErrors([
+                        'product_sector_id' => 'Terminal tipe Gate hanya boleh dipetakan ke SATU wahana '
+                            .'(R2). Hapus mapping lama dulu kalau mau ganti wahana.',
+                    ]);
+            }
+        }
+
+        GateSector::updateOrCreate(
+            [
+                'merchant_id'       => $merchantId,
+                'terminal_id'       => (int) $model->id,
+                'product_sector_id' => (int) $sector->id,
+            ],
+            ['quota_number' => (int) ($data['quota_number'] ?? $sector->quota_number)],
+        );
+
+        return back()->with('status', 'Mapping gerbang → wahana tersimpan.');
+    }
+
+    /**
+     * ⭐ FASE 5 — Hapus satu mapping `gate_sectors` (perbaiki salah map).
+     */
+    public function destroyGateSector(Request $request, int $terminal, int $mapping): RedirectResponse
+    {
+        $user = $request->user();
+        $merchantId = (int) $user->merchant_id;
+
+        Terminal::query()
+            ->where('merchant_id', $merchantId)
+            ->findOrFail($terminal);
+
+        $row = GateSector::query()
+            ->where('merchant_id', $merchantId)
+            ->where('terminal_id', $terminal)
+            ->findOrFail($mapping);
+
+        $row->delete();
+
+        return back()->with('status', 'Mapping gerbang → wahana dihapus.');
+    }
+
+    /**
+     * ⭐ Terminal ini bertipe `Gate`? (wire contract existing: `code` = ANGKA,
+     * `Gate` = '2'; nama human-readable ada di kolom `name`.)
+     */
+    private function isGateTerminal(Terminal $terminal): bool
+    {
+        $type = TerminalType::query()->find($terminal->terminal_type_id);
+
+        if (! $type) {
+            return false;
+        }
+
+        return strtolower((string) $type->name) === 'gate' || (string) $type->code === '2';
     }
 }

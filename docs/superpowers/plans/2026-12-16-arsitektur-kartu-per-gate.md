@@ -491,13 +491,36 @@ request confirm dari device berbeda tidak mengkreditkan bucket salah.
 - **Commit Fase 4: `ba6d54f`** (`feat(card): Fase 4 - alur gate & top-up per-gate`) — 23 file
   (22 `backend/` + 1 mirror plan). `device-apps/` **tidak** di-stage (sesi paralel).
 
-### Fase 5 — Mapping admin `gate_sectors` (writer)
+### Fase 5 — Mapping admin `gate_sectors` (writer) ✅ SELESAI
 **STOP:** Terminal Loket Wahana N & Gate N resolve ke `kode_gate` **sama**, terbukti test.
 
 - Controller + view + validasi.
 - **R2 ditegakkan:** terminal tipe GATE → max 1 wahana.
 - **R1 ditegakkan:** 1 wahana → max 1 `kode_gate` (tolak duplikat di `AdminWahanaController`).
 - Seed/mapping 99 terminal existing = **butuh input klien** (jadwal terpisah, bukan fase ini).
+
+**Hasil implementasi Fase 5 (2026-12-17):**
+
+| Item | Detail |
+|:--|:--|
+| Writer | `AdminTerminalController::storeGateSector()` + `destroyGateSector()` |
+| Route | `POST /admin/terminal/{terminal}/gate-sectors` · `DELETE /admin/terminal/{terminal}/gate-sectors/{mapping}` |
+| View | `resources/views/admin/terminal.blade.php` — badge "gate N · sektor" + form "petakan" + tombol "hapus" |
+| Permission | `permission:master.terminal,master.gate` (OR) — form tampil di halaman Terminal **dan** Gate, jadi user gate-only tak terkunci 403 |
+| Tenant isolation | Terminal & sektor dari tenant lain ⇒ **404** (bukan 403/500); tenant diambil dari SESI |
+| **R2** | Terminal tipe `Gate` → mapping wahana kedua **DITOLAK** dengan pesan jelas; terminal non-Gate boleh banyak |
+| **R1** | `product_sectors` punya UNIQUE `(merchant_id, kode_gate)` ⇒ 1 wahana = 1 `kode_gate` dijamin skema; `AdminWahanaController` tambah validasi `Rule::unique` scoped tenant ⇒ error **JELAS**, bukan 500 |
+| ⭐ STOP | `AdminGateSectorMappingTest::test_loket_dan_gate_wahana_yang_sama_resolve_ke_kode_gate_sama` — 2 terminal (Loket + Gate) dipetakan ke sektor sama ⇒ **`GateScopeResolver` resolve `kode_gate` IDENTIK** ⇒ 1 bucket (D1) |
+| Test | `backend/tests/Feature/Admin/AdminGateSectorMappingTest.php` — **11 test / 35 assertions** (writer, R2, R1, tenant isolation, validasi, auth, permission, view) |
+| Suite penuh | ✅ **690 passed / 2657 assertions / 0 failed / 0 errors** (exit 0) · JS ✅ **60 passed / 0 failed** |
+
+**Bug nyata yang ditemukan & diperbaiki di fase ini:**
+- Query daftar sektor di `AdminTerminalController::index` → `merchant_id` & `active` **ambigu**
+  (ada di `products` DAN `product_sectors`) ⇒ HTTP **500** di halaman Terminal/Gate.
+  Fix: qualify `product_sectors.merchant_id` & `product_sectors.active`.
+- Route mapping awalnya hanya di bawah `permission:master.terminal`, padahal form-nya tampil
+  di halaman Gate (`master.gate`) ⇒ user gate-only dapat **403** saat menyimpan.
+  Fix: `permission:master.terminal,master.gate` (middleware sudah mendukung OR).
 
 ### Fase 6 — Backfill data live ⚠️
 **STOP:** backup terverifikasi **ada & tidak kosong** sebelum apa pun; selisih rupiah **= 0**.

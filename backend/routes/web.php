@@ -166,6 +166,19 @@ Route::middleware('auth')->group(function () {
             ->name('admin.terminal.update');
     });
 
+    // ⭐ FASE 5 — writer mapping `gate_sectors` (terminal → wahana).
+    //
+    // ⭐ Permission: **salah satu** dari `master.terminal` / `master.gate`.
+    //   Form mapping tampil di halaman Terminal **dan** Gate (view sama),
+    //   jadi user yang cuma punya `master.gate` tak boleh terkunci 403 saat
+    //   menyimpan dari halaman Gate.
+    Route::middleware(['license', 'permission:master.terminal,master.gate'])->group(function () {
+        Route::post('/admin/terminal/{terminal}/gate-sectors', [AdminTerminalController::class, 'storeGateSector'])
+            ->name('admin.terminal.gate-sector.store');
+        Route::delete('/admin/terminal/{terminal}/gate-sectors/{mapping}', [AdminTerminalController::class, 'destroyGateSector'])
+            ->name('admin.terminal.gate-sector.destroy');
+    });
+
     // ── Gate (filter preset Terminal bertipe Gate) ────────────────────
     Route::middleware(['license', 'permission:master.gate'])->group(function () {
         Route::get('/admin/gate', [AdminTerminalController::class, 'gateIndex'])
