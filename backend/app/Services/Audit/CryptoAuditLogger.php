@@ -46,6 +46,23 @@ class CryptoAuditLogger
     public const ACTION_DEVICE_KEY_IMPORTED = 'crypto.device_key_imported';
 
     /**
+     * ⭐ Pairing device (Opsi A) — kode pairing DITERBITKAN oleh admin.
+     *
+     * ⚠️ Kode pairing TIDAK ikut — hanya metadata (terminal, gate, sn).
+     */
+    public const ACTION_PAIRING_ISSUED = 'device.pairing.issued';
+
+    /**
+     * ⭐ Pairing device (Opsi A) — kode pairing DITUKAR jadi kredensial.
+     */
+    public const ACTION_PAIRING_CONSUMED = 'device.pairing.consumed';
+
+    /**
+     * ⭐ Pairing device (Opsi A) — percobaan pairing GAGAL.
+     */
+    public const ACTION_PAIRING_FAILED = 'device.pairing.failed';
+
+    /**
      * ⭐ Mutasi kartu (topup / deduct / refund / redeem / void / postPerso).
      *
      * Bukan operasi kripto murni, TAPI menyentuh saldo kartu → harus ada

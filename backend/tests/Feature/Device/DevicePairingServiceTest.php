@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Device;
 
+use App\Exceptions\DevicePairingException;
 use App\Models\DeviceCredential;
 use App\Models\DevicePairingCode;
 use App\Models\GateSector;
@@ -97,7 +98,7 @@ class DevicePairingServiceTest extends TestCase
 
     public function test_terbitkan_kode_gagal_bila_terminal_tidak_ada(): void
     {
-        $this->expectException(\InvalidArgumentException::class);
+        $this->expectException(DevicePairingException::class);
 
         $this->service->issue(999999, (int) $this->merchant->id, 103, null);
     }
@@ -115,7 +116,7 @@ class DevicePairingServiceTest extends TestCase
             ]
         );
 
-        $this->expectException(\InvalidArgumentException::class);
+        $this->expectException(DevicePairingException::class);
 
         $this->service->issue($terminal->id, (int) $this->merchant->id, 103, null);
     }
@@ -124,7 +125,7 @@ class DevicePairingServiceTest extends TestCase
     {
         $terminal = $this->gateTerminal('gate-pair-issue-unmapped');
 
-        $this->expectException(\InvalidArgumentException::class);
+        $this->expectException(DevicePairingException::class);
         $this->expectExceptionMessage('belum dipetakan');
 
         $this->service->issue($terminal->id, (int) $this->merchant->id, 104, null);
@@ -137,7 +138,7 @@ class DevicePairingServiceTest extends TestCase
 
         // ⭐ Admin mengetik kode gate yang salah ⇒ pairing DITOLAK (device akan
         //   scan dengan kode yang salah dan tidak akan pernah bisa redeem).
-        $this->expectException(\InvalidArgumentException::class);
+        $this->expectException(DevicePairingException::class);
         $this->expectExceptionMessage('bukan');
 
         $this->service->issue($terminal->id, (int) $this->merchant->id, 999, null);
@@ -150,7 +151,7 @@ class DevicePairingServiceTest extends TestCase
         $this->mapToGate($terminal, 107);
 
         // ⭐ 1 terminal → 2 gate ⇒ fail-closed.
-        $this->expectException(\InvalidArgumentException::class);
+        $this->expectException(DevicePairingException::class);
         $this->expectExceptionMessage('lebih dari satu');
 
         $this->service->issue($terminal->id, (int) $this->merchant->id, 106, null);
@@ -216,7 +217,7 @@ class DevicePairingServiceTest extends TestCase
         $this->service->redeem(114, $issued['code'], 'SN-TEST-003');
 
         // ⭐ Sekali pakai — kode yang sama DITOLAK.
-        $this->expectException(\InvalidArgumentException::class);
+        $this->expectException(DevicePairingException::class);
         $this->service->redeem(114, $issued['code'], 'SN-TEST-003');
     }
 
@@ -227,7 +228,7 @@ class DevicePairingServiceTest extends TestCase
 
         $this->service->issue($terminal->id, (int) $this->merchant->id, 115, null);
 
-        $this->expectException(\InvalidArgumentException::class);
+        $this->expectException(DevicePairingException::class);
         $this->service->redeem(115, '000000', 'SN-TEST-004');
     }
 
@@ -242,7 +243,7 @@ class DevicePairingServiceTest extends TestCase
         DevicePairingCode::where('terminal_id', $terminal->id)
             ->update(['expires_at' => now()->subMinute()]);
 
-        $this->expectException(\InvalidArgumentException::class);
+        $this->expectException(DevicePairingException::class);
         $this->service->redeem(116, $issued['code'], 'SN-TEST-005');
     }
 
@@ -256,7 +257,7 @@ class DevicePairingServiceTest extends TestCase
         $issued = $this->service->issue($terminalA->id, (int) $this->merchant->id, 117, null);
 
         // ⭐ Kode terminal A dipakai device yang menycan gate B ⇒ DITOLAK.
-        $this->expectException(\InvalidArgumentException::class);
+        $this->expectException(DevicePairingException::class);
         $this->service->redeem(118, $issued['code'], 'SN-TEST-006');
     }
 

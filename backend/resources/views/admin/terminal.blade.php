@@ -42,6 +42,25 @@
         </div>
     </div>
 
+    {{-- ══ Kode pairing device (Opsi A) — tampil SEKALI ═══════════════ --}}
+    @if (session('pairing_code'))
+        <div class="rounded-lg border-2 border-indigo-300 bg-indigo-50 p-5">
+            <h2 class="text-base font-semibold text-indigo-900">Kode pairing device</h2>
+            <p class="mt-1 text-sm text-indigo-800">
+                Masukkan kode ini di tablet gerbang (layar Setup Device → "Kode pairing").
+                Berlaku sampai <span class="font-semibold">{{ session('pairing_expires_at') }}</span> WIB
+                dan <span class="font-semibold">hanya bisa dipakai sekali</span>.
+            </p>
+            <p class="mt-4 font-mono text-4xl font-bold tracking-[0.3em] text-indigo-900">
+                {{ session('pairing_code') }}
+            </p>
+            <p class="mt-3 text-xs text-indigo-700">
+                ⭐ Kode ini <span class="font-semibold">tidak bisa dilihat lagi</span> setelah halaman ini
+                ditutup — server hanya menyimpan hash-nya. Kalau hilang, buat kode baru.
+            </p>
+        </div>
+    @endif
+
     {{-- ══ Daftar terminal ═══════════════════════════════════════════ --}}
     <div class="rounded-lg border border-slate-200 bg-white p-5">
         <h2 class="text-base font-semibold text-slate-800">Daftar Terminal</h2>
@@ -191,6 +210,20 @@
                                         </button>
                                     </form>
                                 </details>
+
+                                {{-- ⭐ FASE 4 (Opsi A) — kode pairing device.
+                                     Hanya untuk terminal bertipe Gate. Kode 6 digit,
+                                     berlaku 15 menit, SEKALI PAKAI. --}}
+                                @if (strtolower((string) ($terminal->terminalType?->name ?? '')) === 'gate')
+                                    <form method="POST" class="mt-1"
+                                          action="{{ route('admin.terminal.pairing-code', $terminal->id) }}">
+                                        @csrf
+                                        <button type="submit"
+                                                class="w-full rounded border border-indigo-300 px-2 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-50">
+                                            Kode pairing
+                                        </button>
+                                    </form>
+                                @endif
                             </td>
                         </tr>
                     @empty

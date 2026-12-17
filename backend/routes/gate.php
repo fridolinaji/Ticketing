@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\Device\DevicePairingController;
 use App\Http\Controllers\Api\Gate\GateController;
 use App\Http\Controllers\Api\Gate\TicketController;
 use Illuminate\Support\Facades\Route;
@@ -18,6 +19,16 @@ use Illuminate\Support\Facades\Route;
 |   POST dolan/v1/key-ceremony     body { debug_token, sn, enable_mdd_card }
 |   POST gate/transaction          body { CardTransaction }
 */
+
+// ⭐⭐⭐ PAIRING (Opsi A — provisioning gerbang sederhana).
+//   TERPISAH dari group `device.auth` di bawah: device BELUM punya token
+//   saat pairing ⇒ kalau lewat device.auth akan 401 dan pairing mustahil.
+//
+//   `throttle:pairing` = 5 percobaan/menit per IP. Kode pairing cuma 6 digit
+//   ⇒ tanpa limiter, kodenya bisa ditebak. JANGAN reuse `throttle:device`
+//   (120/menit per terminal) — terlalu longgar untuk endpoint ini.
+Route::post('/dolan/v1/device/pairing', [DevicePairingController::class, 'pair'])
+    ->middleware('throttle:pairing');
 
 Route::middleware(['device.auth', 'throttle:device'])->group(function () {
     Route::post('/dolan/v1/ticket/inquiry', [TicketController::class, 'inquiry']);

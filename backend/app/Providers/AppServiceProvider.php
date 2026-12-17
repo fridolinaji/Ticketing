@@ -33,6 +33,15 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(120)->by($key);
         });
 
+        // ⭐ Provisioning gerbang (Opsi A) — pairing device.
+        //   5 percobaan/menit per IP: kode pairing cuma 6 digit ⇒ tanpa
+        //   limiter, kodenya bisa ditebak (1 juta kombinasi).
+        //   ⭐ JANGAN reuse `throttle:device` (120/menit per terminal) —
+        //   itu terlalu longgar untuk endpoint ini.
+        RateLimiter::for('pairing', function (Request $request) {
+            return Limit::perMinute(5)->by('pairing:'.$request->ip());
+        });
+
         // ⭐ P0-6 — AUDIT KEAMANAN: route login TIDAK punya rate limit
         //   ⇒ brute force password tak terbatas. Batasi 5 percobaan/menit
         //   per (IP + username) ✓.

@@ -2,11 +2,14 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Exceptions\DevicePairingException;
 use App\Http\Controllers\Controller;
 use App\Models\GateSector;
 use App\Models\ProductSector;
 use App\Models\Terminal;
 use App\Models\TerminalType;
+use App\Services\Audit\CryptoAuditLogger;
+use App\Services\Device\DevicePairingService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -237,6 +240,101 @@ class AdminTerminalController extends Controller
         );
 
         return back()->with('status', 'Mapping gerbang → wahana tersimpan.');
+    }
+
+    /**
+     * ⭐ FASE 4 (Opsi A) — Terbitkan KODE PAIRING untuk satu terminal Gate.
+     *
+     * Admin/teknisi klik "Kode pairing" di halaman Terminal ⇒ server membuat
+     * kode 6 digit yang berlaku 15 menit & hanya bisa dipakai SEKALI.
+     *
+     * ⭐ Kode ditampilkan **SEKALI** (flash message) — setelah itu tidak bisa
+     *   dibaca lagi, karena di DB hanya tersimpan HASH (bcrypt).
+     *
+     * ⭐ Panel admin TIDAK PERNAH menampilkan device token / shared key —
+     *   itu hanya dikirim ke device lewat endpoint pairing.
+     */
+    public function pairingCode(Request $request, int $terminal): RedirectResponse
+    {
+        $user = $request->user();
+        $merchantId = (int) $user->merchant_id;
+
+        // ⭐ Tenant isolation — terminal tenant lain ⇒ 404 (bukan 403).
+        $model = Terminal::query()
+            ->where('merchant_id', $merchantId)
+            ->findOrFail($terminal);
+
+        if (! $this->isGateTerminal($model)) {
+            return back()->withErrors([
+                'terminal' => 'Kode pairing hanya untuk terminal bertipe Gate.',
+            ]);
+        }
+
+        // ⭐ `kode_gate` diambil dari mapping terminal (bukan dari input user)
+        //   ⇒ tidak mungkin admin mengetik kode gate yang salah.
+        $kodeGate = $this->gateCodeOf($model, $merchantId);
+
+        if ($kodeGate === null) {
+            return back()->withErrors([
+                'terminal' => 'Terminal ini belum dipetakan ke wahana. '
+                    .'Petakan dulu di kolom "Wahana (gate)" pada baris ini.',
+            ]);
+        }
+
+        try {
+            $issued = app(DevicePairingService::class)->issue(
+                (int) $model->id,
+                $merchantId,
+                $kodeGate,
+                (int) $user->id,
+            );
+        } catch (DevicePairingException $e) {
+            return back()->withErrors(['terminal' => $e->getMessage()]);
+        }
+
+        app(CryptoAuditLogger::class)->log(
+            CryptoAuditLogger::ACTION_PAIRING_ISSUED,
+            [
+                'reason'        => 'issued',
+                'terminal_code' => (string) $model->terminal_code,
+                'source'        => 'admin',
+            ],
+            $merchantId,
+            (int) $user->id,
+            'user',
+            $request->ip(),
+        );
+
+        // ⭐ Kode hanya SEKALI di flash. Tidak ada token/shared key di sini.
+        return back()
+            ->with('status', 'Kode pairing untuk '.$model->terminal_code.' berhasil dibuat (berlaku 15 menit, sekali pakai).')
+            ->with('pairing_code', $issued['code'])
+            ->with('pairing_expires_at', $issued['expires_at']->format('Y-m-d H:i:s'));
+    }
+
+    /**
+     * ⭐ `kode_gate` milik terminal (dari `gate_sectors` → `product_sectors`).
+     *
+     * @return int|null null = belum dipetakan
+     */
+    private function gateCodeOf(Terminal $terminal, int $merchantId): ?int
+    {
+        $gates = ProductSector::query()
+            ->join('gate_sectors', 'gate_sectors.product_sector_id', '=', 'product_sectors.id')
+            ->where('product_sectors.merchant_id', $merchantId)
+            ->where('gate_sectors.merchant_id', $merchantId)
+            ->where('gate_sectors.terminal_id', $terminal->id)
+            ->distinct()
+            ->pluck('product_sectors.kode_gate')
+            ->map(fn ($g) => (int) $g)
+            ->all();
+
+        // ⭐ Ambigu (1 terminal → >1 gate) ⇒ fail-closed.
+        if (count($gates) !== 1) {
+            return null;
+        }
+
+        return $gates[0];
     }
 
     /**

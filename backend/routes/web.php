@@ -177,6 +177,12 @@ Route::middleware('auth')->group(function () {
             ->name('admin.terminal.gate-sector.store');
         Route::delete('/admin/terminal/{terminal}/gate-sectors/{mapping}', [AdminTerminalController::class, 'destroyGateSector'])
             ->name('admin.terminal.gate-sector.destroy');
+
+        // ⭐ FASE 4 (Opsi A) — terbitkan KODE PAIRING device (6 digit).
+        //   Kode berlaku 15 menit & SEKALI PAKAI. Tampil sekali di halaman
+        //   (flash) lalu hilang — di DB hanya hash-nya.
+        Route::post('/admin/terminal/{terminal}/pairing-code', [AdminTerminalController::class, 'pairingCode'])
+            ->name('admin.terminal.pairing-code');
     });
 
     // ── Gate (filter preset Terminal bertipe Gate) ────────────────────
