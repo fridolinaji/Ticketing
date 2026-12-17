@@ -599,12 +599,30 @@ dipeisah ke per-gate tanpa tebakan. `diff` bucket = `last_balance − prev_balan
   tapi item mutasi **tanpa** `kode_gate` akan ditolak server (D4) — sama seperti
   perilaku server yang sudah berjalan sejak Fase 3.
 
-### Fase 8 — Verifikasi E2E + bersih-bersih
+### Fase 8 — Verifikasi E2E + bersih-bersih ✅ SELESAI (2026-12-17)
 **STOP:** alur nyata `top-up loket → tap gate → main → tap lagi` lolos; **0 baris test** di tabel ticketing (Hard Rule 14); dump DB bersih.
 
 - E2E nyata di lokasi (butuh kabel LAN — **Fase 9**).
 - Hapus semua kartu/session/akun test.
 - Update dokumen Obsidian (Index, Design-Doc K4/K9/K10, Diskusi-Log).
+
+**Hasil terukur:**
+| Item | Angka |
+|:--|:--|
+| E2E alur nyata (script `e2e_fase8.py`, DB terisolasi `ticketing_e2e`) | ✅ **61 assertion lulus / 0 gagal** |
+| Cakupan | login · daftar wahana (2 gate) · registrasi 2 kartu · top-up 2 fase (gate 1 & gate 7) · tap gate 1 (potong + palang) · **tap kedua ditolak** (tanpa potong saldo) · **gate 7 insufficient → 4099** · laporan per wahana cocok bucket · gate sync `gate_fees[]` + `kode_gate` |
+| Baris test di DB live `ticketing` | ✅ **0** (cards · sessions · gate_balances · transactions · topup_intents) |
+| DB live utuh | ✅ 2 kartu · 4 transaksi asli · 2 bucket · 0 transaksi `kode_gate IS NULL` |
+| Dump DB bersih | ✅ `ticketing_post_fase8_clean_20261217_094022.sql` — **223.725 bytes** |
+| DB E2E | ✅ 0 baris di 7 tabel → **DROP** database `ticketing_e2e` (+ 6 DB test leftover) |
+| Dokumen | ✅ Design-Doc **K4 / K9 / K10 direvisi** + §4.4 (float & reporting) · Index · Project-Map · Diskusi-Log Sesi 88 · Laporan-Fase-8 |
+
+**⭐ Revisi Konsekuensi (hasil E2E, bukan asumsi):**
+- **K4** — gate **tidak bisa** 100% offline tanpa **antrean offline durable** ⇒ **blokir go-live**.
+- **K9** — gate masuk/keluar **butuh** jalur server saat deduct.
+- **K10** — asumsi "server tak pernah tahu saldo terpakai" **tidak berlaku lagi**: ledger
+  server-side ⇒ `card_transactions` tipe `deduct` per `kode_gate` ⇒ **float bisa dihitung**
+  (topup − deduct) & laporan "pendapatan per wahana" jadi satu sumber angka.
 
 ### Fase 9 — Native / offline (OPSIONAL, TERPISAH — di luar plan inti)
 Server ledger = otoritatif ⇒ `mddTicketingDeductJNI` **tidak wajib**.
