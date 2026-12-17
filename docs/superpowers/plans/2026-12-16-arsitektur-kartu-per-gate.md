@@ -488,6 +488,8 @@ request confirm dari device berbeda tidak mengkreditkan bucket salah.
   di-drop; DB live `ticketing` diverifikasi utuh (2 kartu · 4 `card_transactions` · 0 `card_sessions`
   · 0 `card_gate_balances` · 0 `topup_amount_items` · 0 kartu `E2E-%`).
 - Detail lengkap: `Laporan-Fase-4-2026-12-16.md`.
+- **Commit Fase 4: `ba6d54f`** (`feat(card): Fase 4 - alur gate & top-up per-gate`) — 23 file
+  (22 `backend/` + 1 mirror plan). `device-apps/` **tidak** di-stage (sesi paralel).
 
 ### Fase 5 — Mapping admin `gate_sectors` (writer)
 **STOP:** Terminal Loket Wahana N & Gate N resolve ke `kode_gate` **sama**, terbukti test.
