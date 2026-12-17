@@ -1,11 +1,15 @@
 # Design Doc — Arsitektur Kartu Token UID (Server-Authoritative, Nol Write Kartu)
 
-> **STATUS: MENGAJUKAN PERSETUJUAN Aji — belum ada kode produk ditulis.**
+> **STATUS: KEPUTUSAN K-A/K-B/K-C SUDAH DIJAWAB Aji (17 Des 2026) — menunggu persetujuan
+> atas design doc ini sebelum plan implementasi ditulis. Belum ada kode produk ditulis.**
 > Keputusan arsitektur besar: **Opsi 1 disetujui Aji (17 Des 2026)** —
 > *"semuanya pencatatan tersimpan di server, kartu hanya membawa identitas UID
 > sebagai pengenal di server, tidak ada aktivitas write apapun di kartu."*
 > Sumber keputusan induk: `Proposal-Arsitektur-Server-Side-Kartu-2026-12-16.md`
 > (D1–D7 + R1–R2 terkunci 16 Des 2026).
+>
+> **Keputusan final 17 Des 2026 (§6):** K-A = **fail-closed total** · K-B = **kartu lama
+> hangus, top-up ulang** · K-C = **tanpa aktivasi kartu** (nol write sepenuhnya).
 
 **Tanggal:** 17 Des 2026 · **Sesi:** lanjutan trial emulator · **Milik:** Hermes · **Untuk:** Aji
 **Source of truth:** dokumen ini (Obsidian) + mirror repo
@@ -125,7 +129,7 @@ Device jadi **HTTP client tipis**: baca UID → server doing semua kerja.
 | **Device Loket** | `writeTopUpToCard()` **dihapus**. `confirmTopup()` → `POST /topup-confirm` saja. Registrasi kartu: `POST /card/register` (sudah device-auth) dengan UID. |
 | **Reader** | Tetap dipakai **hanya** untuk `findCard` (UID). `dc_card_n_hex` proven (26 Nov 2026). Tidak butuh `activateLibrary` untuk baca UID → **native vendor tetap** untuk buka reader, tapi operasi kartu jadi read-only. |
 | **Anti-double-tap** | Server: `idempotency_key` (sudah ada) + `card_sessions` (sudah ada) + gate window "tap kedua < N detik ⇒ tolak". |
-| **Kartu legacy** | Seed-on-first-touch (default §5.3 proposal): baca saldo value block **sekali** saat aktivasi, seed ke ledger server, lalu kartu jadi UID-only. ⭐ Ini **satu-satunya** write yang boleh terjadi — dan opsional, hanya untuk migrasi kartu lama. |
+| **Kartu legacy** | ⭐ **TIDAK ADA migrasi** (K-B3, 17 Des 2026). Kartu yang saldonya hanya di value block ⇒ saldo **hangus**, pelanggan top-up ulang. Kartu yang saldonya **sudah ada di server** (hasil backfill Fase 6) tetap utuh. |
 
 **Plus:** | Komponen | Perubahan |
 |:--|:--|
@@ -212,44 +216,104 @@ backend/app/Services/Card/GateScopeResolver.php      # fail-closed — dipakai a
 
 ---
 
-## 6. ❓ Keputusan yang Memerlukan Konfirmasi Aji (STOP — jangan dieksekusi dulu)
+## 6. ✅ KEPUTUSAN Aji (17 Des 2026) — SUDAH DIJAWAB
 
-### K-A. Perilaku gerbang saat server tak terjangkau
+### K-A. Perilaku gerbang saat server tak terjangkau → **K-A1 (fail-closed total)**
 
-Opsi A ⇒ gerbang **wajib online**. Kalau server mati ⇒ tap ditolak, palang tidak buka
-(fail-closed, I4). Konsekuensi: **antrean menumpuk di gerbang**.
+Gerbang **wajib online** ke server lokal. Server mati ⇒ tap **ditolak**, palang **TIDAK** buka,
+pesan jujur "server tidak terjangkau". Tidak ada buffer/jatah offline, tidak ada jalur
+potong-lokal-saat-offline.
 
-| # | Opsi | Dampak |
-|:--|:--|:--|
-| **K-A1** ⭐ | **Fail-closed total** (usulan proposal §5.1) | Aman untuk uang. Gerbang macet saat server mati. Butuh LAN 100% + runbook + supervisor. |
-| **K-A2** | Fail-closed **+** jatah offline (buffer) | Gate boleh potong sampai buffer habis saat server mati. Butuh durable queue + reservasi anti-dobel antar gerbang. Jauh lebih kompleks. |
-| **K-A3** | Fail-closed + **jalur manual** (petugas buka palang manual, catat di log) | Kompromise. Butuh prosedur operasional + audit. |
+**Implikasi operasional (harusCLIENT-side & field work):**
+- 99 terminal gerbang butuh **LAN** tersambung ke server lokal (`192.168.2.50`).
+- Perlu **runbook fail-closed** + **supervisor** (restart server otomatis) + restore drill.
+- Konsekuensi jujur: gerbang macet saat server mati. Ini konsekuensi yang **disengaja**
+  demi keamanan uang — saldo tak pernah keluar tanpa ledger server yang sah.
 
-### K-B. Kartu lama yang masih ada saldonya di value block
+### K-B. Kartu lama yang saldonya masih di value block → **K-B3 (hangus, top-up ulang)**
 
-Ada kartu circulating dengan saldo di kartu. Tanpa write, saldo itu tidak terbaca.
+**Tidak ada** seed-on-first-touch, **tidak ada** migrasi massal. Kartu lama yang saldonya
+hanya ada di value block ⇒ saldo itu **tidak** dimigrasikan ke server. Pelanggan **top-up
+ulang** lewat loket (saldo server mulai dari 0).
 
-| # | Opsi | Dampak |
-|:--|:--|:--|
-| **K-B1** ⭐ | **Seed-on-first-touch** (default proposal §5.3) | Saat kartu pertama kali di-loket, **baca** saldo lama (native READ proven) → seed ke ledger server → kartu jadi UID-only. Butuh 1 write opsional (aktivasi), lalu selesai. |
-| **K-B2** | Migrasi massal offline (baca semua kartu via batch reader) | Perlu perangkat & jadwal. Hanya kalau klien minta. |
-| **K-B3** | Kartu lama = hangus, pelanggan top-up ulang | Paling sederhana, tapi ada risiko reputasi ke pelanggan. |
+**Dampak pada data live saat ini (verified 17 Des 15:2x WIB):**
 
-### K-C. Registrasi kartu di Loket — masih perlu aktivasi native?
+| Kartu | `balance_cached` | Bucket server (`card_gate_balances`) | Efek K-B3 |
+|:--|:--|:--|:--|
+| `CB77F59F` | 75.000 | kode_gate 1 → 75.000 | Saldo **tetap** (sudah ada di server) |
+| `54082C39` | 100.000 | kode_gate 1 → 100.000 | Saldo **tetap** (sudah ada di server) |
 
-Aktivasi native (`mddTicketingActivate`) = **WRITE** ke kartu. Kalau Aji mau **nol write
-absolut**, aktivasi harus dilewati ⇒ kartu baru **tidak punya** value block valid ⇒
-`readBalance` (MAC verify) tidak bisa dipakai, dan persona (`reg_db`/`card_type`/
-`card_expirity`) tidak bisa dibaca dari kartu.
+⭐ **Penting & jujur:** kedua kartu yang ada **tidak terpengaruh** K-B3, karena saldonya
+**sudah ada di server** (hasil backfill Fase 6 — selisih rupiah 0, terverifikasi independen
+via SQL). K-B3 hanya berlaku untuk kartu **lain** yang circulate dengan saldo di value
+block tapi belum pernah masuk ledger server.
 
-| # | Opsi | Dampak |
-|:--|:--|:--|
-| **K-C1** ⭐ | **Aktivasi tetap, tapi HANYA saat registrasi** (1x seumur kartu) | Kartu yang sudah aktivasi tetap punya persona & value block valid. Sesudah itu **tidak pernah** write lagi. Ini "nol write setelah registrasi", bukan "nol write absolut". |
-| **K-C2** | Aktivasi dihapus total | Benar-benar nol write. Tapi persona/expiry tak terbaca → server pakai default ⇒ proteksi expiry melemah. |
+⚠️ **Tapi ada satu hal yang harus jujur:** dengan K-B3, saldo **di value block fisik**
+kartu `CB77F59F` & `54082C39` (hasil top-up native 2× di 14 Des) **tetap ada** di kartu
+—even though server sudah punya saldo yang sama. Setelah go-live, **value block fisik
+menjadi tidak otoritatif & tidak pernah dibaca** ⇒ angka "di kartu" ≠ angka "di server"
+sejak sekarang. Ini **aman** (server yang pegang kebenaran) tapi **harus dijelaskan ke
+operator & pelanggan**: yang berlaku adalah saldo server.
 
-> **Rekomendasi K-C: K-C1** — karena `cards.card_expirity` dipakai `assertUsable()` untuk
-> proteksi expiry (server-side), dan nilainya hanya bisa didapat dari read-back kartu.
-> Ini **tetap 1 write**, di luar jalur transaksi harian.
+### K-C. Aktivasi kartu → **TIDAK PERLU**
+
+⭐⭐⭐ **Keputusan inti Aji (17 Des 2026), diterjemahkan:**
+
+> *"tidak perlu aktivasi kartu sayang, yang penting UID/ID kartu terbaca, kemudian catat
+> UID kartunya di server dan data dari kartu itu disimpan di server berdasarkan UID kartu
+> itu. Jadi segala aktivitas top-up dan deduct-nya disimpan di server berdasarkan UID
+> kartunya."*
+
+**Arti teknis (saya sudah verifikasi di kode):**
+
+| Aspek | Implementasi |
+|:--|:--|
+| **Reader** | Tetap dipakai — tapi **HANYA** untuk `findCard` → `dc_reset` + `dc_config_card(0)` + `dc_card_n_hex(1)` → UID hex. **Tanpa autentikasi sektor, tanpa aktivasi.** (proven 26 Nov 2026: `dc_card_n_hex` balas `"0000"\|<uid hex>`) |
+| **Kunci perangkat** | **Tetap perlu** — `ensureReaderOpen()` butuh `libnative-lib.so` + `libdc_mobile_mate.so` termuat, dan `mddTicketingActiveLibrary()` dipanggil di `activateLibrary()`. Ini **bukan** write ke kartu — ini memuat library & membuka reader. **Tidak ada write ke kartu.** |
+| **Persona / expiry** | **Tidak lagi** diambil dari kartu. `reg_db`/`card_type`/`card_expirity` diisi dari sisi server / input kasir. Konsekuensi: `assertUsable()` hanya mengecek expiry **kalau `card_expirity` tidak kosong** ⇒ server **wajib** mengisi `card_expirity` saat registrasi, atau proteksi expiry tidak aktif. |
+| **Registrasi kartu** | `POST /card/register` (sudah `device.auth`) dengan `card_uid` = UID hex terbaca. `card_uid` NOT NULL di DB ⇒ **wajib**. `card_number` boleh kosong (kartu tak tercetak nomor). |
+| **Top-up** | `POST /topup-inquiry` → `POST /topup-confirm`. **Tiada** tulis value block. Saldo naik di `card_gate_balances` (bucket per `kode_gate`). |
+| **Deduct** | `POST /dolan/v1/card/deduct` (baru, `device.auth`). `kode_gate` dari mapping `gate_sectors` server-side. Saldo turun di bucket server. |
+| **Anti-double-tap** | ⭐ **Pindah ke server.** Lihat catatan di bawah — ini poin yang paling rawan. |
+| **Nilai yang disimpan server** | `card_uid` (kunci utama), `card_number`, `member_id`, `card_expirity`, `status`, `is_block`, + bucket saldo per gate + `card_transactions` + `card_sessions`. |
+
+#### ⚠️ CATATAN RISIKO K-C yang wajib diperbaiki saat implementasi
+
+**1. Anti-double-tap (Hard Rule 11) — WAJIB DIPERBAIKI.**
+Dulu MIFARE **counter** di kartu yang mencegah tap ganda. Dengan K-C, counter itu hilang
+(­kartu tak pernah ditulis). Yang tersisa di server:
+- `idempotency_key` = `cardgate:{reff_no}` scoped per gate ⇒ **replay dengan `reff_no` SAMA**
+  aman (E2E Fase 4 #4 sudah terbukti: `tx_reff_E2E-STEP4 = 1`, `may_open_barrier=false`).
+- **TAPI** `reff_no` BERBEDA (mis. kartu tertinggal di reader, atau pelanggan tap 2× dalam
+  1 detik) ⇒ **terpotong 2×**. Saya sudah grep backend: **tidak ada** guard jendela waktu
+  (`double_tap`/`recent_tap`/`tap_window` = **kosong**).
+- Device juga belum mengirim `session_id` (grep = **kosong**), padahal `card_sessions`
+  sudah punya kolom `session_id` UNIQUE per merchant.
+
+⇒ **Wajib ditambahkan:** (a) device kirim `session_id` per tap; (b) server tolak tap
+kedua kartu sama di gate sama dalam window waktu (mis. 5 detik) — atau session id sama.
+
+**2. `card_expirity` wajib diisi server.**
+Tanpa aktivasi, expiry tidak terbaca dari kartu. Kalau `card_expirity` kosong ⇒
+`assertUsable()` **melewati** cek expiry ⇒ kartu kedaluwarsa masih bisa dipakai.
+Server harus mengisi expiry saat registrasi (mis. 1 tahun dari tanggal daftar).
+
+**3. Kartu di luar daftar server = saldo 0.**
+Kartu yang UID-nya belum terdaftar di server ⇒ `findCard` ⇒ "Card not found" ⇒ **ditolak**.
+Ini benar (fail-closed), tapi operator harus tahu pesan errornya.
+
+**4. `card_type` jadi 0.**
+`LibraryTicket` mengirim `cardType = (int)($card->card_type ?? 0)`. Tanpa aktivasi, `card_type`
+tak terbaca ⇒ `0`. Perlu dicek apakah ada konsumen yang bereaksi pada `cardType != 3/4`.
+
+### K-C ringkas — apa yang berubah & apa yang tetap
+
+```
+SEBELUM (K-C):  kartu ──[tulis value block]──> saldo di kartu = kebenaran
+SETELAH (K-C):  kartu ──[baca UID saja]──────> saldo di SERVER = kebenaran
+                                              (card_gate_balances + card_transactions)
+```
+**Nol write ke kartu. Sepenuhnya.**
 
 ---
 
@@ -262,7 +326,7 @@ absolut**, aktivasi harus dilewati ⇒ kartu baru **tidak punya** value block va
 | R3 | **UID bisa dikloning** (kartu = bearer token) | `block` kartu + `customer_id` + log device + audit `card_sessions` (proposal §5.4) |
 | R4 | **`api/v1/*` tanpa `device.auth`** (temuan §1.3) | Tutup dalam scope ini — `device.auth` pada semua endpoint mutasi |
 | R5 | **APK vendor existing di lapangan** masih `gate/transaction` raw_data | coexistence plan: rekonsiliasi, lalu matikan |
-| R6 | **Kartu lama tanpa device ID** | Seed-on-first-touch (K-B1) |
+| R6 | **Kartu lama tanpa saldo server** | K-B3: saldo hangus, pelanggan top-up ulang (belum ada di server) |
 | R7 | **Regresi 23 file test device** yg bergantung tulis kartu | TDD: tulis test baru (server-authoritative) **sebelum** hapus jalur lama (RED→GREEN) |
 
 ---
@@ -288,6 +352,23 @@ absolut**, aktivasi harus dilewati ⇒ kartu baru **tidak punya** value block va
 - [x] Bukti empiris untuk setiap temuan negatif (curl output, grep output)
 - [x] 3 pendekatan + trade-off; 1 rekomendasi dengan alasan
 - [x] Invarian I1–I6 tertulis & bisa diuji
-- [x] Keputusan yang butuh konfirmasi Aji dipisah eksplisit (K-A, K-B, K-C)
+- [x] Keputusan K-A / K-B / K-C **sudah dijawab Aji (17 Des 2026)** ⇒ §6 diubah jadi keputusan final
+- [x] Konsekuensi tiap keputusan diverifikasi ke kode & DB live (bukan asumsi)
+- [x] Risiko residual tiap keputusan ditulis eksplisit + cara mitigasinya
 - [x] Tidak ada kode produk ditulis sebelum disetujui
-- [ ] ⛔ Menunggu persetujuan Aji + jawaban K-A / K-B / K-C
+
+### 9.1 Status persetujuan
+
+> ⏳ **Menunggu persetujuan Aji atas design doc ini** — khususnya §6 (isi keputusan K-A/K-B/K-C)
+> + catatan risiko (anti-double-tap, `card_expirity`, `card_type`).
+> Setelah disetujui ⇒ tulis plan implementasi (task kecil-kecil + TDD red/green) di
+> `docs/superpowers/plans/2026-12-17-kartu-token-uid-server-authoritative.md`.
+
+### 9.2 Ringkasan keputusan yang sudah terkunci
+
+| # | Keputusan | Nilai | Efek utama |
+|:--|:--|:--|:--|
+| K-A | Gerbang saat server mati | **Fail-closed total** | Gerbang wajib online ⇒ 99 terminal butuh LAN + runbook + supervisor |
+| K-B | Kartu lama | **Hangus, top-up ulang** | Tidak ada migrasi. Kartu yang saldonya sudah di server tetap utuh |
+| K-C | Aktivasi kartu | **Tidak perlu** | Nol write ke kartu sepenuhnya. Reader hanya untuk baca UID |
+| Arsitektur | Opsi A | **Device = HTTP client tipis** | Backend sudah server-side; yang di-rewrite hanya device APK + 2 endpoint baru |
