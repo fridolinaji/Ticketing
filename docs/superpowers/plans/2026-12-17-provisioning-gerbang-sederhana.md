@@ -1,12 +1,12 @@
 # Plan — Provisioning Gerbang Sederhana (Opsi A: Base URL + Kode Gate + Kode Pairing)
 
 **Tanggal:** 2026-12-17
-**Status:** MENUNGGU PERSETUJUAN
+**Status:** DISETUJUI — Fase 0–5 selesai; Fase 6: backend 754/2868, JS 66/66, E2E 15/15 lulus dan DB live identik; review independen + regresi perangkat/build APK dari snapshot bersih masih berjalan
 **Catatan koreksi (hasil verifikasi kode, 17 Des 2026):** `DolanResponse::RC_OK = 200`
 (bukan 0) ⇒ device hanya parse body bila HTTP 200 dan `response.code = 200`.
 `Str::password(40)` tersedia (`Illuminate\Support\Str::password`) dan sudah dipakai
 di `ReferenceDataSeeder`. `throttle:device` = 120/menit per terminal ⇒ **terlalu longgar
-untuk pairing** ⇒ butuh limiter baru `throttle:pairing` (5/menit per IP).
+untuk pairing** ⇒ limiter baru `throttle:pairing` (5/menit per IP) sudah ditambahkan.
 **Repo:** `/home/hype_amd/workspace/ticketing-wahana` · branch `main`
 **Mirror plan:** `docs/superpowers/plans/2026-12-17-provisioning-gerbang-sederhana.md`
 
@@ -18,7 +18,7 @@ Gerbang saat ini minta **7 field** yang diketik teknisi manual (`baseUrl`, `mid`
 `deviceToken` 40 char, `sn`, `sharedKeyHex` 48 hex, `deviceId`). Itu sumber kesalahan
 terbesar saat pemasangan di lapangan: 88 karakter hex diketik manual + token 40 karakter.
 
-**Opsi A**_replace 7 field itu dengan **3 field**:
+**Opsi A** mengganti 7 field itu dengan **3 field**:
 
 | Field | Siapa isi | Kapan |
 |:--|:--|:--|
@@ -26,11 +26,11 @@ terbesar saat pemasangan di lapangan: 88 karakter hex diketik manual + token 40 
 | `Kode Gate` | Teknisi (dari panel admin) | Sekali |
 | `Kode Pairing` (6 digit) | Admin terbitkan di panel | Sekali, berlaku 15 menit |
 
-Server lalu **kirim otomatis** 4 hal yang sebelumnya diketik manual:
-`terminal_code` · `device token` · `shared key` · `sn`.
+Server lalu **kirim otomatis** 5 nilai yang sebelumnya diketik manual/diperoleh dari setup:
+`mid` · `terminal_code` (maps ke `tid`) · `device token` · `shared key` · `sn`.
 
 ⭐ **Yang TIDAK boleh hilang: device token.** Tanpa token, `device.auth` middleware tidak
-bisa memastikanREQUEST berasal dari gerbang yang terdaftar ⇒ siapa pun yang tahu
+bisa memastikan request berasal dari gerbang yang terdaftar ⇒ siapa pun yang tahu
 `baseUrl` + `kode_gate` bisa meniru gerbang dan memotong saldo palsu. Kode pairing
 menggantikan "token diketik manual", bukan "token ada".
 
@@ -43,8 +43,9 @@ menggantikan "token diketik manual", bukan "token ada".
 | Field yang diketik teknisi | 7 field (88 char hex + 40 char token) | **3 field** (URL + angka + 6 digit) |
 | `deviceToken` | diketik manual dari `.env` | **dikirim server** saat pairing |
 | `sharedKeyHex` | diketik manual dari `artisan` | **dikirim server** saat pairing |
-| `tid` | diketik manual | **diturunkan server** dari `kode_gate` |
-| `sn` | diketik manual | **diturunkan server** dari `device_credentials` |
+| `tid` | diketik manual | `terminal_code` dari terminal yang terikat pada kode pairing |
+| `mid` | diketik manual | merchant code dikirim otomatis lewat response pairing |
+| `sn` | Android ID dikirim device | disimpan dan dikirim kembali saat pairing |
 | Otorisasi device | token statis (selalu aktif) | token + **pairing window 15 menit, sekali pakai** |
 | Pairing code | — | **6 digit**, 15 menit, sekali pakai, hancur setelah dipakai |
 | Alur admin | `php artisan gate:device-key export` (terminal) | **Tombol "Terbitkan Kode Pairing"** di halaman Terminal |
@@ -180,21 +181,23 @@ tidak pernah perlu menyalin string panjang.
 |:-:|:-----|:----------|
 | 1 | 🗃️ `backend/database/migrations/2026_12_17_000003_create_device_pairing_codes_table.php` | Tabel `device_pairing_codes` |
 | 2 | 🗃️ `backend/app/Models/DevicePairingCode.php` | Model Eloquent + scope `active()` |
-| 3 | ⚙️ `backend/app/Services/Device/DevicePairingService.php` | Terbitkan kode (hash), verifikasi, tukar kode → kredensial |
-| 4 | 🔌 `backend/app/Http/Controllers/Api/Device/DevicePairingController.php` | `POST /dolan/v1/device/pairing` (device) + `POST /admin/terminal/{t}/pairing-code` (admin) |
+| 3 | ⚙️ `backend/app/Services/Device/DevicePairingService.php` | Terbitkan kode bcrypt; redeem mengunci pairing row + terminal dalam DB transaction, generate token baru, provision shared key, tandai `consumed_at`; kegagalan me-rollback seluruh operasi; response menyertakan merchant code `mid` |
+| 4 | 🔌 `backend/app/Http/Controllers/Api/Device/DevicePairingController.php` | `POST /dolan/v1/device/pairing`; `mid` dikirim, `merchant_id` internal dibuang |
 | 5 | 🔌 `backend/routes/gate.php` | Route device pairing (middleware: **TIDAK** `device.auth` — device belum punya token!) |
 | 5b | ⚙️ `backend/app/Providers/AppServiceProvider.php` | Rate limiter baru `pairing` (5/menit per IP) |
 | 6 | 🔌 `backend/routes/web.php` | Route admin terbitkan pairing code |
 | 7 | 🎨 `backend/resources/views/admin/terminal.blade.php` | Tombol "Pairing" + panel kode |
-| 8 | 🔧 `backend/app/Http/Controllers/Admin/AdminTerminalController.php` | Method `issuePairingCode()` |
-| 9 | 🧪 `backend/tests/Feature/Device/DevicePairingTest.php` | **BARU** — test endpoint device |
-| 10 | 🧪 `backend/tests/Feature/Admin/AdminPairingCodeTest.php` | **BARU** — test endpoint admin |
-| 11 | 📱 `device-apps/shared/src/main/java/id/mdd/ticketing/shared/device/DevicePairingApi.kt` | **BARU** — Retrofit API + DTO pairing |
-| 12 | 📱 `device-apps/shared/src/main/java/id/mdd/ticketing/shared/device/DeviceSetupScreen.kt` | Ubah jadi 3 field + tombol pairing |
-| 13 | 📱 `device-apps/shared/src/main/java/id/mdd/ticketing/shared/device/DeviceConfig.kt` | Tambah `pairingCode` + `kodeGate` (transien, tidak wajib disimpan) |
-| 14 | 📱 `device-apps/gate/src/main/java/id/mdd/ticketing/gate/MainActivity.kt` | Panggil pairing, simpan hasil, lanjut |
-| 15 | 📱 `device-apps/loket/src/main/java/id/mdd/ticketing/loket/MainActivity.kt` | Sama (loket juga pakai layar ini) |
-| 16 | 🧪 `device-apps/shared/src/test/java/id/mdd/ticketing/shared/device/DevicePairingTest.kt` | **BARU** — test logika pairing device |
+| 8 | 🔧 `backend/app/Http/Controllers/Admin/AdminTerminalController.php` | Method `pairingCode()` |
+| 9 | 🧪 `backend/tests/Feature/Device/DevicePairingTest.php` | Test tabel + model pairing |
+| 10 | 🧪 `backend/tests/Feature/Device/DevicePairingServiceTest.php` | Test issue/redeem, gate binding, rollback atomik |
+| 11 | 🧪 `backend/tests/Feature/Device/DevicePairingApiTest.php` | Test endpoint, error bisnis, auth token, `mid` |
+| 12 | 🧪 `backend/tests/Feature/Admin/AdminDevicePairingTest.php` | Test endpoint admin, tenant isolation, permission |
+| 13 | 📱 `device-apps/shared/src/main/java/id/mdd/ticketing/shared/device/DevicePairingApi.kt` | Retrofit API, DTO pairing (`mid` termasuk), client + validasi respons |
+| 14 | 📱 `device-apps/shared/src/main/java/id/mdd/ticketing/shared/device/DevicePairingSetupScreen.kt` | Setup Gate: Base URL + Kode Gate + Kode Pairing |
+| 15 | 📱 `device-apps/shared/src/main/java/id/mdd/ticketing/shared/device/DeviceSetupScreen.kt` | Layar setup manual lama dipertahankan sebagai `LegacyDeviceSetupScreen` untuk Loket |
+| 16 | 📱 `device-apps/gate/src/main/java/id/mdd/ticketing/gate/MainActivity.kt` | Panggil pairing; SN otomatis dari Android ID; simpan hasil dan lanjut |
+| 17 | 📱 `device-apps/loket/src/main/java/id/mdd/ticketing/loket/MainActivity.kt` | Tetap memakai layar setup manual lama; endpoint pairing khusus Gate |
+| 18 | 🧪 `device-apps/shared/src/test/java/id/mdd/ticketing/shared/device/DevicePairingTest.kt` | Test client, error, base URL, transport, dan mapping settings |
 
 ---
 
@@ -270,17 +273,19 @@ git commit -m "feat(device): tabel device_pairing_codes + model (pairing gerbang
 
 ### Fase 2 — Service pairing (terbitkan & verifikasi kode)
 
-**Step 1. Tulis test RED** — di `DevicePairingTest.php`:
-- `test_terbitkan_kode_menyimpan_hash_bukan_plaintext` — setelah terbitkan, DB tidak
-  boleh berisi kode plaintext; `code_hash` harus bcrypt (`Hash::check` true).
-- `test_kode_kedaluwarsa_ditolak` — `expires_at` di masa lalu ⇒ gagal.
-- `test_kode_sudah_dipakai_ditolak` — `consumed_at` terisi ⇒ gagal.
+**Step 1. Tulis test RED** — `DevicePairingServiceTest.php`:
+- kode tersimpan bcrypt (plaintext tidak masuk DB), expiry 15 menit, terminal Gate aktif,
+  tenant & gate mapping wajib cocok, serta pairing code sekali pakai.
+- redeem mengauto-provision credential bila belum ada; shared key dikirim dari
+  `DeviceKeyService`; token lama ditolak setelah token baru dipasang.
+- tes rollback: bila ekspor shared key gagal, transaksi harus membatalkan token/credential
+  dan `consumed_at` tetap NULL.
 
 **Step 2. Implementasi** `backend/app/Services/Device/DevicePairingService.php`:
 ```php
 public function issue(int $terminalId, int $merchantId, int $kodeGate, ?int $createdBy): array
 {
-    // 1. Pastikan terminal aktif & punya device credential
+    // 1. Pastikan terminal aktif; credential device belum harus ada
     // 2. Generate kode 6 digit acak (random_int 100000..999999)
     // 3. Simpan code_hash = Hash::make($code), expires_at = now()->addMinutes(15)
     // 4. Return ['code' => $code, 'expires_at' => ..., 'terminal_code' => ...]
@@ -288,15 +293,9 @@ public function issue(int $terminalId, int $merchantId, int $kodeGate, ?int $cre
 
 public function redeem(int $kodeGate, string $code, string $sn): array
 {
-    // 1. Cari pairing aktif untuk kode_gate + Hash::check(code)
-    // 2. Kalau tidak ketemu / hash tidak cocok / expired → throw
-    // 3. Tandai consumed_at = now(), consumed_by_sn = $sn (sekali pakai)
-    // 4. Generate device token BARU (Str::password(40)) → hash ke device_credentials.token_hash
-    // 5. Ambil shared key via DeviceKeyService::exportHex()
-    // 6. Return [
-    //      'terminal_code' => ..., 'device_token' => $token,
-    //      'shared_key_hex' => $hex, 'sn' => $sn, 'kode_gate' => $kodeGate
-    //    ]
+    // Dalam satu DB transaction: lock pairing row + terminal; verify kode; provision token/key;
+    // tandai consumed. Kegagalan di langkah mana pun me-rollback seluruh perubahan.
+    // Response berisi terminal_code, device_token, shared_key_hex, sn, kode_gate, dan merchant mid.
 }
 ```
 ⭐ **Password token = `Str::password(40)`** (bukan `Str::random`, yang bisa menghasilkan karakter
@@ -317,21 +316,19 @@ git commit -m "feat(device): DevicePairingService - terbitkan & tukar kode pairi
 
 ### Fase 3 — Endpoint device `POST /dolan/v1/device/pairing`
 
-**Step 1. Tulis test RED** — di `DevicePairingTest.php`:
+**Step 1. Tulis test RED** — `DevicePairingApiTest.php`:
 | Test | Ekspektasi |
 |:--|:--|
-| `test_pairing_sukses_mengembalikan_kredensial` | `response.code = 200` (`DolanResponse::RC_OK`), `data.terminal_code`, `data.device_token`, `data.shared_key_hex` (48 hex), `data.sn` |
-| `test_pairing_kode_salah_ditolak` | `response.code` ≠ 200 + pesan jelas |
-| `test_pairing_kedaluwarsa_ditolak` | `response.code` ≠ 200 |
-| `test_pairing_kode_sudah_dipakai_ditolak` | `response.code` ≠ 200 |
-| `test_pairing_gate_ tanpa_terminal_ditolak` | pesan "belum dipetakan" |
-| `test_pairing_token_baru_berfungsi` | token hasil pairing **lolos** `device.auth` (panggil `/dolan/v1/gate/sync` dengan `X-Device-Token`) |
-| `test_pairing_audit_tercatat` | ada baris `audit_logs` untuk aksi pairing |
+| `test_pairing_sukses_mengembalikan_kredensial` | HTTP 200, `response.code = 200`, data berisi `terminal_code`, token, shared key, `sn`, `kode_gate`, `mid`; tidak ada `merchant_id` internal |
+| kode salah / kedaluwarsa / sudah dipakai / gate tidak cocok | HTTP 200 dengan `response.code != 200` |
+| token hasil pairing | token baru lolos `device.auth` pada `/dolan/v1/gate/sync` |
+| kode gate sama lintas tenant pada kegagalan | audit tidak ditebakkan ke merchant pertama; tenant tidak diketahui ⇒ persistent audit row dilewati |
 
 **Step 2. Route** — di `backend/routes/gate.php`, **TERPISAH dari group `device.auth`**:
 ```php
 // ⭐ Pairing = saat device BELUM punya token ⇒ TIDAK boleh lewat device.auth
-Route::post('/dolan/v1/device/pairing', [DevicePairingController::class, 'pair']);
+Route::post('/dolan/v1/device/pairing', [DevicePairingController::class, 'pair'])
+    ->middleware('throttle:pairing');
 ```
 ⚠️ **JANGAN** taruh route ini di dalam `Route::middleware(['device.auth', ...])` —
 device belum punya token saat pairing ⇒ 401.
@@ -354,13 +351,13 @@ public function pair(Request $request): JsonResponse
 {
     $data = $request->validate([
         'base_url'  => ['nullable','string','max:255'],
-        'kode_gate' => ['required','integer','min:1','max:255'],
+        'kode_gate' => ['required','integer','min:1','max:100000'],
         'code'      => ['required','string','size:6'],
         'sn'        => ['required','string','max:64'],
     ]);
     try {
         $result = $this->pairing->redeem((int)$data['kode_gate'], $data['code'], $data['sn']);
-    } catch (PrepaidBusinessException $e) { ... }
+    } catch (DevicePairingException $e) { ... }
     // ⭐ Device HANYA parse body bila HTTP 200 ⇒ error bisnis juga HTTP 200.
     return DolanResponse::make(DolanResponse::RC_OK, 'OK', $result);
 }
@@ -383,31 +380,30 @@ git commit -m "feat(device): endpoint POST /dolan/v1/device/pairing"
 
 ### Fase 4 — Panel admin: terbitkan kode pairing
 
-**Step 1. Tulis test RED** — `backend/tests/Feature/Admin/AdminPairingCodeTest.php`:
+**Step 1. Tulis test RED** — `backend/tests/Feature/Admin/AdminDevicePairingTest.php`:
 | Test | Ekspektasi |
 |:--|:--|
-| `test_admin_bisa_terbitkan_kode_pairing` | 200/302, response berisi kode 6 digit |
-| `test_pairing_code_tidak_menampilkan_token_device` | response **tidak** berisi `device_token`/`shared_key` |
-| `test_admin_tanpa_permission_ditolak` | 403 |
-| `test_admin_tenant_lain_ditolak` | 404/403 (tenant isolation) |
-| `test_kode_hanya_satu_terminal` | kode memetakan 1 terminal saja |
+| admin menerbitkan pairing | redirect sukses, row pairing terikat ke terminal dan gate mapping |
+| kode flash sekali | kode 6 digit hanya tersedia pada flash response pertama |
+| token/shared key | tidak pernah ada di flash/admin response |
+| tenant lain / guest / terminal non-Gate / mapping kosong | 404, login redirect, atau error validasi; tanpa row pairing |
 
-**Step 2. Controller** — `AdminTerminalController::issuePairingCode(int $terminal)`:
-- Validasi permission `master.terminal` (atau `master.gate`).
+**Step 2. Controller** — `AdminTerminalController::pairingCode(Request $request, int $terminal)`:
+- Route berada di group permission terminal/gate yang ada.
 - Ambil `kode_gate` dari `gate_sectors` → `product_sectors` (WAJIB ada; kalau tidak,
   error jelas "terminal ini belum dipetakan ke wahana").
-- `DevicePairingService::issue(...)`.
-- Return JSON `{ code, expires_at, terminal_code }`.
+- Panggil `DevicePairingService::issue(...)` dengan tenant, terminal, gate hasil mapping, dan actor.
+- Return redirect dengan kode dan expiry pada flash session; kode tidak bisa dibaca ulang dari DB.
 
 **Step 3. Route** — di `backend/routes/web.php`, di dalam group admin:
 ```php
-Route::post('/admin/terminal/{terminal}/pairing-code', [AdminTerminalController::class,'issuePairingCode'])
+Route::post('/admin/terminal/{terminal}/pairing-code', [AdminTerminalController::class,'pairingCode'])
     ->name('admin.terminal.pairing-code');
 ```
 
 **Step 4. View** — `resources/views/admin/terminal.blade.php`:
 - Tombol **"Pairing"** per baris (form POST ke route di atas).
-- Panel hasil menampilkan kode 6 digit (font besar) + waktu berlaku + tombol "Salin".
+- Panel hasil menampilkan kode 6 digit (font besar) + expiry + peringatan sekali pakai.
 - ⚠️ **Jangan** tampilkan `device_token`/`shared_key` di halaman ini.
 
 **Step 5. Jalankan test** → **PASS**.
@@ -426,75 +422,43 @@ git commit -m "feat(admin): terbitkan kode pairing gerbang dari halaman Terminal
 
 ### Fase 5 — Device: pairing 3 field
 
-**Step 1. Tulis test RED** — `device-apps/shared/src/test/java/id/mdd/ticketing/shared/device/DevicePairingTest.kt`:
+**Step 1. Test TDD** — `device-apps/shared/src/test/java/id/mdd/ticketing/shared/device/DevicePairingTest.kt`:
 | Test | Ekspektasi |
 |:--|:--|
-| `test_berhasil_pairing_menyimpan_semua_kredensial` | `baseUrl`, `tid`, `deviceToken`, `sharedKeyHex` (48), `sn` terisi |
-| `test_kode_salah_menampilkan_pesan_jelas` | pesan "salah atau kedaluwarsa" |
-| `test_base_url_tanpa_slash_ditolak` | validasi sebelum request |
-| `test_server_tidak_terjangkau_menampilkan_pesan` | pesan "Tidak bisa menghubungi server" |
+| `berhasil pairing menghasilkan konfigurasi lengkap termasuk mid` | `mid` dipetakan ke `DeviceSettings`; kredensial lengkap; `deviceId`/`bridgePort` lokal tetap |
+| `kode pairing salah menampilkan pesan server` | error bisnis HTTP 200 (`response.code != 200`) menampilkan pesan server |
+| `base url tanpa slash ditolak sebelum request` | API factory tidak dipanggil |
+| `server tidak terjangkau menampilkan pesan jelas` | `IOException` menjadi pesan koneksi yang jelas |
+| `response gate tidak cocok ditolak` | response gate berbeda dari input tidak disimpan |
 
-**Step 2. API client** — `device-apps/shared/src/main/java/id/mdd/ticketing/shared/device/DevicePairingApi.kt`:
-```kotlin
-data class PairingRequest(
-    @SerialName("base_url") val baseUrl: String,
-    @SerialName("kode_gate") val kodeGate: Int,
-    @SerialName("code") val code: String,
-    @SerialName("sn") val sn: String,
-)
-data class PairingResult(
-    @SerialName("terminal_code") val terminalCode: String,
-    @SerialName("device_token") val deviceToken: String,
-    @SerialName("shared_key_hex") val sharedKeyHex: String,
-    @SerialName("sn") val sn: String,
-    @SerialName("kode_gate") val kodeGate: Int,
-)
-interface DevicePairingApi {
-    @POST("dolan/v1/device/pairing")
-    suspend fun pair(@Body body: PairingRequest): ApiEnvelope<PairingResult>
-}
-```
-⚠️ Path **tanpa** prefix `/api` — device Retrofit memakai `baseUrl` langsung
-(lihat `routes/gate.php` yang juga tanpa prefix).
+**Step 2. API client** — `DevicePairingApi.kt` mengirim `base_url`, `kode_gate`, `code`, `sn`;
+membaca `terminal_code`, `device_token`, `shared_key_hex`, `sn`, `kode_gate`, dan merchant code
+`mid`. Client memakai envelope `ApiEnvelope` yang ada, tidak mengirim device token saat pairing,
+memvalidasi gate dan kelengkapan/format kredensial. Path endpoint tanpa prefix `/api`.
 
-⭐ Bentuk envelope **harus** persis `ApiEnvelope` yang sudah ada
-(`device-apps/shared/src/main/java/id/mdd/ticketing/shared/api/ApiEnvelope.kt`):
-`{ "data": T, "response": { "code", "message", "host_timestamp", "ip", "latency" }, "errors": [] }`
-⇒ **server WAJIB balas HTTP 200** untuk error bisnis juga (device hanya parse body
-kalau HTTP 200).
+**Step 3. Setup Gate** — `DevicePairingSetupScreen.kt` berisi Base URL (diakhiri `/`), Kode Gate
+(integer positif), Kode Pairing (6 digit), dan tombol **"Pairing & Mulai"**. Hasil sukses digabung
+ke `DeviceSettings` lama; field `tid`, `deviceToken`, `sn`, `sharedKeyHex` dan `isConfigured`
+tidak diubah, jadi konfigurasi APK lama tetap dapat dibaca.
 
-**Step 3. `DeviceSetupScreen`** — ubah jadi 3 field:
-- `baseUrl` (wajib, ending `/`)
-- `kodeGate` (Int, wajib ≥1)
-- `pairingCode` (6 digit, wajib)
-- Tombol **"Pairing & Mulai"** → memanggil API → sukses ⇒ `onSave(DeviceSettings(...))`
-  dengan semua field terisi otomatis.
-- **Field lama (`tid`, `deviceToken`, `sn`, `sharedKeyHex`) TIDAK dihapus dari
-  `DeviceSettings`** — hanya disembunyikan di layar ini ⇒ **APK/tabel lama tetap jalan**
-  (settings lama yang sudah tersimpan tetap valid).
+**Step 4. State dan identity** — kode pairing hanya berada di state UI sementara, tidak ditulis
+ke `DeviceConfig`/DataStore. SN berasal dari Android ID. Merchant code `mid` berasal dari response
+server karena diperlukan request transaksi device.
 
-**Step 4. `DeviceConfig`** — tambah 2 key transient: `KODE_GATE`, `PAIRING_CODE`.
-`isConfigured` **tidak** diubah (tetap `baseUrl` + `tid`) ⇒ device lama tidak rusak.
+**Step 5. Integrasi aplikasi** — Gate memakai layar pairing baru saat belum terkonfigurasi.
+Loket tetap memakai `LegacyDeviceSetupScreen` (setup manual lama); pairing endpoint khusus Gate.
 
-**Step 5. `MainActivity` (gate & loket)** — saat `!settings.isConfigured`, tampilkan
-`DeviceSetupScreen`; tombol pairing memanggil API pairing.
-
-**Step 6. Jalankan test device**
+**Step 6. Verifikasi device**
 ```bash
-cd device-apps && gradle :shared:test --offline
+cd device-apps && gradle :shared:test :gate:test :loket:test --offline
 ```
-Ekspektasi: **PASS**, dan **tidak ada** test lama yang gagal (regresi).
+Hasil aktual: **321 test methods per variant** (shared 189, gate 75, loket 57), 0 failures/errors
+pada debug dan release unit-test variants.
 
-**Step 7. Commit**
-```bash
-git add device-apps/shared/src/main/java/id/mdd/ticketing/shared/device/ \
-        device-apps/shared/src/test/java/id/mdd/ticketing/shared/device/ \
-        device-apps/gate/src/main/java/id/mdd/ticketing/gate/MainActivity.kt \
-        device-apps/loket/src/main/java/id/mdd/ticketing/loket/MainActivity.kt
-git commit -m "feat(device): provisioning 3 field (base URL + kode gate + kode pairing)"
-```
+**Step 7. Commit** — stage hanya file pairing/Gate/Loket yang diubah untuk task ini; jangan stage
+file dirty/untracked dari sesi paralel di `bridge/` atau `card-reader-vendor/`.
 
-**STOP Fase 5:** `:shared:test` hijau + `:gate:test` + `:loket:test` hijau + commit.
+**STOP Fase 5:** task Gradle di atas hijau; hasil dicatat; file paralel tidak ikut staging.
 
 ---
 
@@ -504,7 +468,7 @@ git commit -m "feat(device): provisioning 3 field (base URL + kode gate + kode p
 ```bash
 cd backend && php artisan test
 ```
-Ekspektasi: **≥ 711 + test baru, 0 failed** (regresi). Catat angka persisnya.
+Hasil aktual setelah audit isolation fix: **754 passed / 2868 assertions / 0 failed**, exit 0, durasi 185,29 detik.
 
 **Step 2. Full device suite**
 ```bash
@@ -516,19 +480,15 @@ Ekspektasi: **583 + test baru methods/variant, 0 failures**.
 ```bash
 cd backend && node --test tests/js/*.test.mjs
 ```
-Ekspektasi: **66 passed / 0 failed**.
+Hasil aktual: **66 passed / 0 failed**, exit 0.
 
 **Step 4. E2E pairing (HTTP, DB terisolasi)**
-Buat DB `ticketing_e2e` (pola Fase 8), migrate+seed, lalu:
-1. Admin terbitkan kode pairing untuk terminal gate 1.
-2. `POST /dolan/v1/device/pairing` dengan `kode_gate=1` + kode ⇒ dapat
-   `device_token` + `shared_key_hex` + `terminal_code`.
-3. Pakai `device_token` itu → `POST /dolan/v1/gate/sync` ⇒ **200** (auth lolos).
-4. Pairing ulang dengan kode yang sama ⇒ **ditolak** (sekali pakai).
-5. Verifikasi `audit_logs` berisi jejak pairing.
+Hasil aktual: DB `ticketing_e2e` di-migrate+seed, lalu runner HTTP memberi **15 PASS / 0 gagal**:
+login admin → terbit kode → kode hanya muncul sekali dan admin tidak menerima token/shared key → pairing berhasil (`mid`, terminal, format token/key, tanpa `merchant_id`) → token baru lolos `gate/sync` → replay kode ditolak.
+Read-back DB: 1 pairing row consumed oleh SN uji; hash kode bcrypt; expiry tepat 900 detik; token hash bcrypt; key ciphertext terisi; 2 audit rows dan 0 penyebutan field `device_token`/`shared_key_hex`.
 
-**Step 5. Bersihkan** — hapus semua baris `E2E-%` di DB E2E, **DROP** database E2E,
-verifikasi DB live **0 baris test**.
+**Step 5. Bersihkan dan bandingkan DB live** — server port 8138 dihentikan (port menolak koneksi); DB `ticketing_e2e` di-DROP dan query katalog mengembalikan `[]`.
+Hitungan DB live sebelum dan sesudah identik: `cards=2`, `card_transactions=4`, `card_sessions=0`, `card_gate_balances=2`, `device_credentials=1`, `audit_logs=170`; prefix E2E pada cards/credential/audit = 0 sebelum dan sesudah.
 
 **Step 6. Dokumentasi Obsidian**
 - `Plan-Arsitektur-Server-Side-Kartu-Per-Gate-2026-12-16.md` — blok Fase 9 (pairing).
@@ -567,20 +527,20 @@ terupdate + commit ada.
 | Risiko | Mitigasi |
 |:--|:--|
 | Kode 6 digit bisa ditebak | 15 menit + sekali pakai + bcrypt hash + **rate limit** `throttle:pairing` (max 5 percobaan/menit per IP) |
-| Kode pairing dibocorkan | `consumed_at` + audit log `crypto.device_pairing.issued` / `.consumed` |
+| Kode pairing dibocorkan | `consumed_at` + audit log `device.pairing.issued` / `.consumed` |
 | Device lama (APK eksisting) rusak | Field lama **tidak dihapus** dari `DeviceSettings`; `isConfigured` tidak berubah |
-| `kode_gate` → >1 terminal | Server menolak dengan pesan jelas + **tampilkan daftar kandidat** di respons ⇒ device fallback ke input `terminal_code` manual |
-| Shared key bocor lewat pairing | Shared key **tetap per-device**; pairing hanya mengirim ke device yangETERSebut, dicatat di audit |
+| Terminal berbagi `kode_gate` | Pairing code diterbitkan untuk `terminal_id` spesifik; redeem memverifikasi mapping gate-terminal yang sama |
+| Shared key bocor lewat pairing | Shared key **tetap per-device**; hanya dikirim setelah kode sekali pakai valid, dan operasi redeem atomik |
 
 ---
 
 ## ✅ Definition of Done
 
 - [ ] Semua test baru & lama hijau (backend + device + JS)
-- [ ] E2E pairing terbukti: kode benar → kredensial; kode salah/kedaluwarsa/terpakai → ditolak
+- [ ] HTTP E2E membuktikan kode benar → kredensial + token lolos gate sync + replay ditolak; API tests mencakup kode salah/kedaluwarsa
 - [ ] Device token hasil pairing **berfungsi** di `device.auth`
 - [ ] Panel admin bisa terbitkan kode pairing; **tidak** menampilkan token/shared key
 - [ ] APK lama (4 field) **tetak** berfungsi
 - [ ] DB live **0 baris test**; DB E2E di-drop
 - [ ] Dokumen Obsidian terupdate + mirror SHA-256 identik
-- [ ] Tidak ada file `device-apps/bridge` · `card-reader-vendor` · `loket` yang disentuh (sesi paralel)
+- [ ] File dirty/untracked sesi paralel di `device-apps/bridge/`, `device-apps/card-reader-vendor/`, dan `device-apps/loket/src/main/AndroidManifest.xml` tidak diubah atau distage
