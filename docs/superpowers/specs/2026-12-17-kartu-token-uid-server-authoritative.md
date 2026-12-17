@@ -224,7 +224,7 @@ Gerbang **wajib online** ke server lokal. Server mati ⇒ tap **ditolak**, palan
 pesan jujur "server tidak terjangkau". Tidak ada buffer/jatah offline, tidak ada jalur
 potong-lokal-saat-offline.
 
-**Implikasi operasional (harusCLIENT-side & field work):**
+**Implikasi operasional (sisi klien & field work):**
 - 99 terminal gerbang butuh **LAN** tersambung ke server lokal (`192.168.2.50`).
 - Perlu **runbook fail-closed** + **supervisor** (restart server otomatis) + restore drill.
 - Konsekuensi jujur: gerbang macet saat server mati. Ini konsekuensi yang **disengaja**
@@ -314,6 +314,138 @@ SETELAH (K-C):  kartu ──[baca UID saja]──────> saldo di SERVER =
                                               (card_gate_balances + card_transactions)
 ```
 **Nol write ke kartu. Sepenuhnya.**
+
+---
+
+## 6.1 ⭐ FLOW AKTIVASI KARTU — penjelasan lengkap (17 Des 2026)
+
+> Pertanyaan Aji: *"untuk flow aktivasi kartunya nanti gimana?"* — dijawab di sini, berdasarkan
+> kode (`MddNativeActivationPort.kt`, `NativeCardActivator.kt`, `CardActivator.kt`) &
+> vendor source (`Recon-Kartu-MIFARE-Format.md`), bukan asumsi.
+
+### 6.1.1 ⭐ PERTAMA: "aktivasi" itu 2 hal BERBEDA — jangan dicampur
+
+Kode memakai **dua istilah** yang mirip tapi efeknya beda jauh. Ini sumber kebingungan
+utama, jadi saya bedah dulu:
+
+| # | Istilah | Kode | Efek ke kartu | Bawaan untuk K-C |
+|:--|:--|:--|:--|:--|
+| **A** | **Aktivasi LIBRARY** | `MddNativeEngine.activateLibrary()` → `mddTicketingActiveLibrary()` | ⛔ **TIDAK** menulis ke kartu. Hanya memuat `libnative-lib.so` + `libdc_mobile_mate.so` dan menyiapkan state library di RAM. | **TETAP DIPERLUKAN** — ini yang bikin reader bisa dibuka & UID bisa dibaca. |
+| **B** | **Aktivasi KARTU** | `MddNativeActivationPort.activateNative()` → `mddTicketingSetPerso()` + `mddTicketingSetCardType(3)` | ⚠️ **MENULIS ke kartu**: persona (nama, `reg_db`, expiry) + tipe kartu, lalu native menulis ulang value block. | **DIHAPUS** (keputusan K-C). |
+
+⭐ **Intinya:** Yang kita hapus adalah (B). Yang (A) tetap — dan (A) **bukan** write ke kartu.
+
+### 6.1.2 Alur aktivasi SEKARANG (yang akan berubah)
+
+```
+LOKET — operator tap kartu ke reader
+  │
+  ├─ 1. CardService.registerCard()
+  │     ├─ 1a. detectCard()          ← baca UID saja (anti-collision). ✅ aman
+  │     ├─ 1b. activator.activate()   ← ⚠️ INI YANG DIHAPUS (tulis persona ke kartu)
+  │     │     ├─ findCard() → authenticate(sektor) → readBlock(blok 12)
+  │     │     ├─ cek MAC value block:
+  │     │     │    • MAC valid & sudah dipakai ⇒ "sudah aktif" → TIDAK tulis (idempoten)
+  │     │     │    • MAC invalid tapi isi ≠ kosong ⇒ "kartu misterius" → GAGAL, jangan tulis
+  │     │     │    • MAC invalid & isi kosong ⇒ belum aktif → TULIS
+  │     │     ├─ nativePort.activateNative(uid)
+  │     │     │    ├─ activateLibrary()  ← (A) TETAP, bukan write
+  │     │     │    ├─ openVendorSession(payload venue)
+  │     │     │    ├─ readCardInfo()     ← READ (gagal ≠ blocker)
+  │     │     │    ├─ mddTicketingSetPerso(nama, regDb, cSessionId, hostCardExpirity,
+  │     │     │    │                      version, deposit, minBalance)   ⚠️ TULIS
+  │     │     │    ├─ mddTicketingSetCardType(3)                        ⚠️ TULIS
+  │     │     │    └─ verify: readCardInfo() ulang → HARUS LOLOS
+  │     │     ├─ readValueBlock() → read-after-write verifikasi
+  │     │     └─ readPersonaProfile() ← READ persona (reg_db/card_type/expiry)
+  │     └─ 1c. baca saldo (informatif saja — server yang otoritatif)
+  │
+  └─ 2. POST /card/register (device.auth)  ← ✅ TETAP
+        body: card_uid + card_number + reg_db + card_type + card_expirity + balance
+        server: buat row `cards` + bucket `card_gate_balances`
+```
+
+### 6.1.3 ⭐ FLOW AKTIVASI BARU (setelah K-C) — nol write
+
+```
+LOKET — operator tap kartu ke reader
+  │
+  ├─ 1. CardService.registerCard()  ← DIPERCEPAT
+  │     ├─ 1a. detectCard()        ← baca UID saja ✅ (tetap)
+  │     ├─ 1b. ~~activator.activate()~~  ⛔ DIHAPUS (tidak ada lagi tulis ke kartu)
+  │     ├─ 1c. ~~readPersonaProfile()~~ ⛔ DIHAPUS (persona bukan dari kartu)
+  │     └─ 1d. ~~baca saldo kartu~~   ⛔ DIHAPUS (saldo bukan di kartu lagi)
+  │
+  └─ 2. POST /card/register (device.auth)  ← TETAP, tapi isinya berubah
+        body: card_uid (WAJIB, dari UID terbaca)
+              card_number (opsional — kartu exclusive ada nomornya)
+              card_expirity (WAJIB diisi server/kasir — lihat catatan)
+              card_type, reg_db (opsional)
+        server: buat row `cards` + bucket `card_gate_balances` (saldo 0)
+```
+
+**Langkah yang hilang semuanya adalah yang menulis ke kartu. Yang tersisa hanya baca UID.**
+
+### 6.1.4 Apa yang terjadi pada kartu fisik setelah K-C
+
+| Blok | Sebelum (K-C lama) | Sesudah (K-C baru) |
+|:--|:--|:--|
+| Blok 1–2 (sektor 0) | Persona: nomor, tipe, masa berlaku, signature | **Tidak disentuh.** Kartu tetap seperti apa adanya di tangan pelanggan |
+| Blok 4–6 (sektor 0) | Persona (nama, reg_db, tipe, CRC) | **Tidak disentuh** |
+| Blok 8–9 | Tanggal | **Tidak disentuh** |
+| Blok 12–13 (value block) | **Saldo** — ditulis saat top-up & deduct | **Tidak disentuh.** Value block membeku (nominal lama) |
+| Blok 14–15 | Saldo redundan + audit trail | **Tidak disentuh** |
+| Blok 16–19 | Point | **Tidak disentuh** |
+| Blok 20–35 (sektor 5–6) | Gate list | **Tidak disentuh** |
+| Trailer | Lock bit | **Tidak disentuh** |
+
+⭐ **Konsekuensi yang harus jujur:** kartu **tidak pernah berubah sama sekali** setelah
+kita pegang. Secara fisik ia tetap "kartu kosong" — yang membedakan kartu satu dengan
+lainnya **hanya UID 7 byte**. Jadi:
+
+- **Kelebihan:** kartu jadi benar-benar read-only. Nol risiko write. Nol write failure.
+- **Konsekuensi:** dua kartu berbeda **bisa punya UID yang sama** kalau ada yang cloning
+  (MIFARE UID bisa di-emulasikan di kartu kloning murah). Without write, kita **tidak
+  punya** cryptographic binding antara kartu fisik & baris server — hanya UID.
+  ⇒ Mitigasi: `member_id` (pemilik), `is_block` (blokir), audit `card_sessions` +
+  `card_transactions` (siapa tap, dari terminal mana, kapan), dan `card_expirity` wajib.
+  Ini persis risiko residual yang sudah ditulis di `Proposal-...md` §5.4.
+
+### 6.1.5 ⚠️ Tiga hal yang WAJIB dijawab (bukan opsional)
+
+**(1) `card_expirity` — wajib diisi, kalau tidak proteksi expiry mati.**
+`TopupService::assertUsable()` hanya mengecek expiry **kalau `card_expirity` tidak kosong**:
+```php
+if ($card->card_expirity !== null && $card->card_expirity !== '') { ... cek isPast ... }
+```
+Karena expiry **tidak lagi terbaca dari kartu**, server **wajib** mengisinya saat registrasi.
+Rekomendasi: **1 tahun dari tanggal registrasi** (default), bisa diatur per kartu dari panel
+admin. Kalau dikosongkan ⇒ kartu **tidak pernah kedaluwarsa** ⇒ kebocoran pendapatan.
+
+**(2) `card_type` — nilainya jadi 0, cek konsumennya.**
+`LibraryTicket` mengirim `cardType = (int)($card->card_type ?? 0)`. Tanpa aktivasi, `card_type`
+tak terbaca ⇒ **0**. Perlu dicek apakah ada konsumen (panel/librari/venue) yang bereaksi
+pada `cardType != 3/4`. Jalur aman: set `card_type` default **3** (tipe persona vendor)
+di sisi server saat registrasi — biar kontrak ke vendor tetap sama.
+
+**(3) `reg_db` — dari mana?**
+Sekarang `reg_db` = 16 digit (epoch issued + 6 nol), diambil dari read-back kartu.
+Tanpa aktivasi, server yang **membuatnya**: `epoch_detik_sekarang` + 6 nol. Fungsinya
+hanya sebagai penanda "kartu terdaftar sejak kapan" — aman dibuat di server.
+
+### 6.1.6 Ringkasan: apa yang berubah di layar & di operator
+
+| Aspek | Sekarang | Sesudah K-C |
+|:--|:--|:--|
+| Tombol "Daftarkan Kartu" | Tap kartu → **tulis persona ke kartu** (bisa gagal: `0x100f`, `0x5001`, `FFFF`…) → baru daftar ke server | Tap kartu → **baca UID** → langsung daftar ke server. **Tak ada langkah tulis.** |
+| Risiko gagal | Banyak (native err code, MAC, MAC endianness, `dc_write_hex` FFFF) | **Hanya** "kartu tidak terbaca" (reader) atau "kartu sudah terdaftar" (server) |
+| Output persona | Dibaca dari kartu | **Diisi server** (`card_expirity` wajib, `card_type` default 3, `reg_db` epoch) |
+| Saldo di kartu | Ditulis & dibaca | **Tidak pernah disentuh.** Otoritas = server |
+| Kunci perangkat | Wajib (untuk tulis MAC) | Tetap wajib (untuk buka reader + UID) — **tidak berubah** |
+| Jumlah langkah di operator | 2 (tulis → daftar) | **1** (baca → daftar) |
+
+⭐ **Bonus:** K-C justru **menyederhanakan** flow aktivasi. Yang tadinya paling rapuh
+(native activate + persona + MAC + endianness) **hilang seluruhnya**.
 
 ---
 
