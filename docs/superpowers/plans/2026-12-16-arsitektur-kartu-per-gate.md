@@ -588,6 +588,10 @@ dipeisah ke per-gate tanpa tebakan. `diff` bucket = `last_balance − prev_balan
 | Suite device | ✅ **583 passed / 0 failures / 0 errors** (`gradle test --offline`, 6 modul) |
 | Vite | ✅ `vite build` sukses — bundle `pwa-BoJi2966.js` |
 
+**Commit Fase 7: `157b5c2`** (`feat(card): Fase 7 - laporan per wahana, fee per gate, device contract`)
+— 22 file · 1293 insertions / 17 deletions. ⛔ `device-apps/bridge` · `card-reader-vendor` · `loket`
+(8 file dirty = sesi paralel) **tidak** di-stage.
+
 **Perubahan yang harus diketahui klien:**
 - `GateController::sync` kini menambah 1 field: `gate_fees[]`. **Field lama TIDAK berubah**
   (`product_price` tetap = harga gate pertama) ⇒ device lama tetap jalan.
