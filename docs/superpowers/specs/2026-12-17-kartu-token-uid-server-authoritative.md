@@ -1,7 +1,8 @@
 # Design Doc — Arsitektur Kartu Token UID (Server-Authoritative, Nol Write Kartu)
 
-> **STATUS: KEPUTUSAN K-A/K-B/K-C SUDAH DIJAWAB Aji (17 Des 2026) — menunggu persetujuan
-> atas design doc ini sebelum plan implementasi ditulis. Belum ada kode produk ditulis.**
+> **STATUS: ✅ DISETUJUI Aji (17 Des 2026) — plan implementasi sudah ditulis**
+> (`Plan-Kartu-Token-UID-Server-Authoritative-2026-12-17.md`).
+> **Belum ada kode produk ditulis untuk arsitektur ini.**
 > Keputusan arsitektur besar: **Opsi 1 disetujui Aji (17 Des 2026)** —
 > *"semuanya pencatatan tersimpan di server, kartu hanya membawa identitas UID
 > sebagai pengenal di server, tidak ada aktivitas write apapun di kartu."*
