@@ -4,30 +4,47 @@ namespace App\Services\Prepaid;
 
 use App\Exceptions\PrepaidBusinessException;
 use App\Models\Card;
+use App\Models\CardGateBalance;
 use App\Models\TopupIntent;
 use App\Models\TopupTransaction;
+use App\Services\Card\GateScope;
+use App\Services\Card\GateScopeResolver;
 use App\Support\Prepaid\TicketingCode;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * ⭐ Alur top-up 2 FASE.
+ * ⭐⭐ FASE 4 — Alur top-up 2 FASE **per-gate**.
  *
- * Fase 1 (inquiry)  → server membuat intent + `approval_code`.
- *                     ⭐ TIDAK ADA saldo yang dikreditkan.
- * Fase 2 (confirm)  → server memvalidasi `approval_code`, baru_then
- *                     mengkreditkan saldo & menulis ledger.
+ * Plan induk: `Plan-Arsitektur-Server-Side-Kartu-Per-Gate-2026-12-16.md`
+ * §Fase 4 butir 4 & 5, §10.1 O1.
  *
- * Kontrak 2 fase ini WAJIB dipertahankan (keputusan klien, lihat
- * `Fitur-dan-Alur-Bisnis-Client.md` §4.2) — top-up tidak boleh selesai
- * tanpa confirm.
+ * Fase 1 (inquiry)  → server membuat intent + `approval_code` **+ mengikat
+ *                     `kode_gate`**. ⭐ TIDAK ADA saldo yang dikreditkan.
+ * Fase 2 (confirm)  → server **validasi ulang** `kode_gate`, baru_then
+ *                     mengkreditkan saldo ke **bucket gate** & menulis ledger
+ *                     + `topup_amount_items`.
+ *
+ * ⭐ **Kenapa gate diikat di fase 1** (bukan di fase 2):
+ *   Confirm bisa datang dari request/device BERBEDA. Kalau gate tidak
+ *   diikat sejak inquiry, confirm tidak tahu bucket mana ⇒ **uang masuk
+ *   bucket salah ⇒ uang hilang** (D4).
+ *
+ * ⭐ **O1 — top-up generic wajib pilih wahana**:
+ *   - `kode_gate` eksplisit (dari layar picker) ⇒ dipakai.
+ *   - terminal memetakan tepat 1 gate ⇒ gate itu yang dipakai (mis. Loket
+ *     Wahana N & Gate N resolve ke `kode_gate` sama).
+ *   - terminal memetakan >1 gate ⇒ **TOLAK** (wajib pilih), BUKAN default.
  */
 class TopupService
 {
     /** Masa berlaku approval code. */
     public const APPROVAL_TTL_MINUTES = 5;
 
-    public function __construct(private readonly CardLedger $ledger) {}
+    public function __construct(
+        private readonly CardLedger $ledger,
+        private readonly GateScopeResolver $scope,
+    ) {}
 
     /**
      * Fase 1 — inquiry / persetujuan.
@@ -49,13 +66,17 @@ class TopupService
         $card = $this->findCard($ctx, $cardNumber);
         $this->assertUsable($card);
 
-        $prev = $card->currentBalance();
+        // ⭐ Gate diikat SEKARANG — dipakai di confirm.
+        $scope = $this->resolveScope($p, $ctx);
+
+        $prev = CardGateBalance::balanceOf((int) $card->id, $scope->kodeGate);
         $reffNo = (string) (self::field($p, 'reff_no') ?? '');
 
         $intent = TopupIntent::create([
             'merchant_id'  => $ctx->merchant->id,
             'card_id'      => $card->id,
             'card_number'  => $card->card_number,
+            'kode_gate'    => $scope->kodeGate,
             'approval_code'=> $this->newApprovalCode(),
             'amount'       => $amount,
             'prev_balance' => $prev,
@@ -66,13 +87,15 @@ class TopupService
             'created_at'   => now(),
         ]);
 
-        // ⭐ Nama field wire PERSIS @SerializedName di model Kotlin APK.
+        // ⭐ Nama field wire PERSIS @SerializedName model Kotlin APK.
         return [
             'approval_code' => (string) $intent->approval_code,
             'card_number'   => (string) $card->card_number,
             'topup_amount'  => (string) $amount,
             'prev_balance'  => (string) $prev,
             'reff_no'       => $reffNo !== '' ? $reffNo : (string) $intent->id,
+            // ⭐ Gate terikat — device & UI bisa menampilkan gate mana.
+            'kode_gate'     => (string) $scope->kodeGate,
         ];
     }
 
@@ -125,6 +148,10 @@ class TopupService
             }
             $this->assertUsable($card);
 
+            // ⭐⭐ VALIDASI ULANG `kode_gate` — gate yang diikat saat inquiry
+            //    harus MASIH valid & aktif (D4: jangan pakai binding basi).
+            $scope = $this->revalidateScope($intent, $ctx);
+
             $reffNo = (string) (self::field($p, 'reff_no') ?? '');
             $ledger = $this->ledger->credit(
                 card: $card,
@@ -133,8 +160,9 @@ class TopupService
                 reffNo: $reffNo !== '' ? $reffNo : null,
                 terminalId: $ctx->terminal?->id,
                 outletId: $ctx->outlet?->id,
+                kodeGate: $scope->kodeGate,
                 idempotencyKey: 'topup:'.$approvalCode,
-                description: 'Topup balance',
+                description: 'Topup balance gate '.$scope->kodeGate,
             );
 
             $tx = TopupTransaction::create([
@@ -154,6 +182,10 @@ class TopupService
                 'idempotency_key' => 'topup:'.$approvalCode,
                 'created_at'      => now(),
             ]);
+
+            // ⭐⭐ WRITER PERTAMA `topup_amount_items` — 4 kolom terisi:
+            //   `product_sector_id`, `kode_gate`, `amount`, `quota_after`.
+            $this->writeAmountItem($tx, $scope, (int) $intent->amount);
 
             $intent->forceFill(['status' => 'confirmed'])->save();
 
@@ -182,12 +214,15 @@ class TopupService
         $card = $this->findCard($ctx, $cardNumber);
         $this->assertUsable($card);
 
-        // ⭐ idempotensi: reff_no yang sama tidak boleh memotong dua kali
+        $scope = $this->resolveScope($p, $ctx);
+
+        // ⭐ idempotensi: reff_no yang sama tidak boleh memotong dua kali.
+        //    Key diperiksa PERSIS sama dengan turunan `CardLedger`.
         $idempotencyKey = $reffNo !== '' ? 'deduct:'.$reffNo : null;
         if ($idempotencyKey) {
             $existing = \App\Models\CardTransaction::query()
                 ->where('merchant_id', $ctx->merchant->id)
-                ->where('idempotency_key', $idempotencyKey)
+                ->where('idempotency_key', CardLedger::scopedIdempotencyKey($idempotencyKey, $scope->kodeGate))
                 ->first();
             if ($existing) {
                 return $this->deductPayload($card, $existing);
@@ -201,8 +236,9 @@ class TopupService
             reffNo: $reffNo !== '' ? $reffNo : null,
             terminalId: $ctx->terminal?->id,
             outletId: $ctx->outlet?->id,
+            kodeGate: $scope->kodeGate,
             idempotencyKey: $idempotencyKey,
-            description: 'Deduct balance',
+            description: 'Deduct balance gate '.$scope->kodeGate,
         );
 
         return [
@@ -234,11 +270,13 @@ class TopupService
 
         $card = $this->findCard($ctx, $cardNumber);
 
+        $scope = $this->resolveScope($p, $ctx);
+
         $idempotencyKey = $reffNo !== '' ? 'refund:'.$reffNo : null;
         if ($idempotencyKey) {
             $existing = \App\Models\CardTransaction::query()
                 ->where('merchant_id', $ctx->merchant->id)
-                ->where('idempotency_key', $idempotencyKey)
+                ->where('idempotency_key', CardLedger::scopedIdempotencyKey($idempotencyKey, $scope->kodeGate))
                 ->first();
             if ($existing) {
                 return ['amounts' => [(int) $existing->amount]];
@@ -252,14 +290,69 @@ class TopupService
             reffNo: $reffNo !== '' ? $reffNo : null,
             terminalId: $ctx->terminal?->id,
             outletId: $ctx->outlet?->id,
+            kodeGate: $scope->kodeGate,
             idempotencyKey: $idempotencyKey,
-            description: 'Refund balance',
+            description: 'Refund balance gate '.$scope->kodeGate,
         );
 
         return ['amounts' => [$amount]];
     }
 
-    // ── helper ────────────────────────────────────────────────────────────
+    // ── helper ───────────────────────────────────────────────────────────
+
+    /**
+     * ⭐ Resolusi gate untuk operasi top-up/deduct/refund.
+     *
+     * - `kode_gate` eksplisit ⇒ dipakai (divalidasi merchant + aktif).
+     * - terminal 1 gate ⇒ gate itu.
+     * - terminal >1 gate ⇒ **TOLAK** (O1: wajib pilih, jangan default).
+     * - tanpa terminal & tanpa pilihan ⇒ **TOLAK** (D4).
+     */
+    private function resolveScope(array $p, PrepaidContext $ctx): GateScope
+    {
+        $explicit = $this->intField($p, 'kode_gate');
+
+        return $this->scope->resolve(
+            $explicit,
+            (int) $ctx->merchant->id,
+            $ctx->terminal?->id !== null ? (int) $ctx->terminal->id : null,
+        );
+    }
+
+    /**
+     * ⭐ Validasi ulang gate yang diikat saat inquiry.
+     */
+    private function revalidateScope(TopupIntent $intent, PrepaidContext $ctx): GateScope
+    {
+        $kodeGate = $intent->kode_gate !== null ? (int) $intent->kode_gate : 0;
+
+        if ($kodeGate <= 0) {
+            throw new PrepaidBusinessException(
+                TicketingCode::ERROR_HOST_VALIDATION_FAILED,
+                'Top-up ini tidak terikat ke gate mana pun — tidak boleh dieksekusi'
+            );
+        }
+
+        // ⭐ Gate harus MASIH dikenal & aktif untuk tenant ini.
+        return $this->scope->forKodeGate((int) $ctx->merchant->id, $kodeGate);
+    }
+
+    /**
+     * ⭐⭐ Writer pertama `topup_amount_items`.
+     *
+     * `quota_after` = snapshot **kuota master** (`product_sectors.quota_number`)
+     * saat top-up — bukan counter ride (D1: kuota ride = turunan saldo/harga).
+     */
+    private function writeAmountItem(TopupTransaction $tx, GateScope $scope, int $amount): void
+    {
+        DB::table('topup_amount_items')->insert([
+            'topup_transaction_id' => $tx->id,
+            'product_sector_id'    => $scope->productSectorId,
+            'kode_gate'            => $scope->kodeGate,
+            'amount'               => $amount,
+            'quota_after'          => $scope->quotaNumber,
+        ]);
+    }
 
     /**
      * Ambil field dari payload request.
@@ -277,6 +370,20 @@ class TopupService
         return $p[$camel] ?? null;
     }
 
+    /**
+     * Baca field integer (snake_case + fallback camelCase).
+     */
+    private function intField(array $p, string $snake): ?int
+    {
+        $raw = self::field($p, $snake);
+
+        if ($raw === null || $raw === '') {
+            return null;
+        }
+
+        return (int) $raw;
+    }
+
     private function confirmPayload(TopupTransaction $tx, TopupIntent $intent): array
     {
         return [
@@ -286,6 +393,7 @@ class TopupService
             'last_balance'  => (string) $tx->last_balance,
             'prev_balance'  => (string) $tx->prev_balance,
             'reff_no'       => (string) ($tx->reff_no ?? ''),
+            'kode_gate'     => (string) ($intent->kode_gate ?? ''),
         ];
     }
 
@@ -357,12 +465,8 @@ class TopupService
 
     private function paymentRef(array $p): ?string
     {
-        foreach (['payment_ref', 'payment_provider', 'payment_notes'] as $k) {
-            if (! empty($p[$k])) {
-                return (string) $p[$k];
-            }
-        }
+        $ref = trim((string) (self::field($p, 'payment_ref') ?? ''));
 
-        return null;
+        return $ref !== '' ? $ref : null;
     }
 }

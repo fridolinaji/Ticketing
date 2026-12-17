@@ -4,9 +4,11 @@ namespace App\Services\Sync;
 
 use App\Exceptions\PrepaidBusinessException;
 use App\Models\Card;
+use App\Models\CardGateBalance;
 use App\Models\CardTransaction;
 use App\Models\DeviceSyncBatch;
 use App\Models\Ticket;
+use App\Services\Prepaid\CardLedger;
 use App\Services\Ticket\TicketGateService;
 use App\Support\Prepaid\TicketingCode;
 use App\Support\Prepaid\PrepaidResponse;
@@ -271,18 +273,33 @@ class SyncBatchService
             throw new PrepaidBusinessException(TicketingCode::ERROR_UNKNOWN, "Tipe item tidak dikenal: {$type}");
         }
 
+        // ⭐⭐ D4 — `kode_gate` WAJIB untuk mutasi kartu.
+        //
+        //   Offline sync = rekonsiliasi. Device SUDAH menulis kartu; server
+        //   cuma menandai saldo di bucket yang benar. Kalau `kode_gate`
+        //   kosong, server TIDAK boleh menebak — salah bucket = uang hilang
+        //   (D4). Item ditolak (quarantine), sisanya batch tetap jalan.
+        $kodeGate = $this->int($item, 'kode_gate') ?? $this->int($item, 'kodeGate');
+        if ($kodeGate === null || $kodeGate <= 0) {
+            throw new PrepaidBusinessException(
+                TicketingCode::ERROR_HOST_VALIDATION_FAILED,
+                'kode_gate wajib diisi untuk mutasi kartu (D4)'
+            );
+        }
+
         $this->recordLedger(
             $merchantId, $terminalId, $card->id, $ledgerType, abs($delta), $reffNo, $cardNo,
-            $delta, $type,
+            $delta, $type, $kodeGate,
         );
 
         return [
-            'reff_no' => $reffNo,
-            'code'    => TicketingCode::NO_ERROR,
-            'message' => 'OK',
-            'type'    => $type,
-            'amount'  => abs($delta),
-            'ledger'  => $ledgerType,
+            'reff_no'   => $reffNo,
+            'code'      => TicketingCode::NO_ERROR,
+            'message'   => 'OK',
+            'type'      => $type,
+            'amount'    => abs($delta),
+            'ledger'    => $ledgerType,
+            'kode_gate' => $kodeGate,
         ];
     }
 
@@ -301,12 +318,21 @@ class SyncBatchService
         string $cardNumber = '',
         int $delta = 0,
         ?string $queueType = null,
+        ?int $kodeGate = null,
     ): void {
         // ⭐ idempotency key memakai TIPE ANTREAN (bukan tipe ledger) supaya
         //    `sale` dan `deduct` tidak saling bentrok.
-        $key = ($queueType ?? $type).':'.$reffNo;
+        $rawKey = ($queueType ?? $type).':'.$reffNo;
 
-        DB::transaction(function () use ($merchantId, $terminalId, $cardId, $type, $amount, $reffNo, $cardNumber, $delta, $key) {
+        // ⭐⭐ Key TURUNAN GATE — satu helper canonical (`CardLedger`).
+        //   reff_no yang sama di gate BERBEDA tidak boleh saling menimpa,
+        //   dan pemeriksaan idempotensi di service mana pun memakai format
+        //   yang sama (Fase 4, key turunan gate).
+        $key = $kodeGate !== null
+            ? CardLedger::scopedIdempotencyKey($rawKey, $kodeGate)
+            : $rawKey;
+
+        DB::transaction(function () use ($merchantId, $terminalId, $cardId, $type, $amount, $reffNo, $cardNumber, $delta, $key, $kodeGate) {
             // ⭐ IDEMPOTENSI LEVEL ITEM
             $existing = CardTransaction::query()
                 ->where('merchant_id', $merchantId)
@@ -317,15 +343,58 @@ class SyncBatchService
                 return;
             }
 
-            $prev = 0;
-            $last = 0;
-
             if ($cardId !== null) {
                 $card = Card::query()->whereKey($cardId)->lockForUpdate()->first();
                 if (! $card) {
                     throw PrepaidBusinessException::cardNotFound();
                 }
-                $prev = (int) ($card->transactions()->orderByDesc('id')->value('last_balance') ?? $card->balance_cached ?? 0);
+
+                // ⭐⭐ BUCKET PER-GATE = sumber kebenaran saldo (D1).
+                //   Saldo legacy yang belum dialokasikan ditampung bucket 0
+                //   (backfill Fase 6), jadi agregat tetap sama dengan jumlah
+                //   bucket — persis seperti `CardLedger::mutatePerGate()`.
+                $hasGateBalances = CardGateBalance::query()
+                    ->where('card_id', (int) $card->id)
+                    ->exists();
+
+                if (! $hasGateBalances) {
+                    $legacyBalance = (int) ($card->transactions()
+                        ->orderByDesc('id')
+                        ->value('last_balance') ?? $card->balance_cached ?? 0);
+
+                    DB::table('card_gate_balances')->insertOrIgnore([
+                        'merchant_id'  => (int) $card->merchant_id,
+                        'card_id'      => (int) $card->id,
+                        'kode_gate'    => CardGateBalance::UNALLOCATED_GATE,
+                        'prev_balance' => $legacyBalance,
+                        'last_balance' => $legacyBalance,
+                        'diff'         => 0,
+                        'updated_at'   => now(),
+                    ]);
+                }
+
+                DB::table('card_gate_balances')->insertOrIgnore([
+                    'merchant_id'  => (int) $card->merchant_id,
+                    'card_id'      => (int) $card->id,
+                    'kode_gate'    => (int) $kodeGate,
+                    'prev_balance' => 0,
+                    'last_balance' => 0,
+                    'diff'         => 0,
+                    'updated_at'   => now(),
+                ]);
+
+                /** @var CardGateBalance|null $bucket */
+                $bucket = CardGateBalance::query()
+                    ->where('card_id', (int) $card->id)
+                    ->where('kode_gate', (int) $kodeGate)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $bucket) {
+                    throw PrepaidBusinessException::hostValidation('Saldo gate tidak dapat dikunci.');
+                }
+
+                $prev = (int) $bucket->last_balance;
                 $last = $prev + $delta;
 
                 CardTransaction::create([
@@ -333,21 +402,39 @@ class SyncBatchService
                     'card_id'         => $card->id,
                     'terminal_id'     => $terminalId,
                     'transaction_type'=> $type,
+                    'kode_gate'       => $kodeGate,
                     'amount'          => $amount,
                     'prev_balance'    => $prev,
                     'last_balance'    => $last,
-                    'diff'            => $last - $prev,
+                    'diff'            => $delta,
                     'reff_no'         => $reffNo,
                     'idempotency_key' => $key,
                     'created_at'      => now(),
                 ]);
 
+                $bucket->forceFill([
+                    'prev_balance' => $prev,
+                    'last_balance' => $last,
+                    'diff'         => $delta,
+                    'updated_at'   => now(),
+                ])->save();
+
+                // ⭐ Agregat display = jumlah bucket (D3).
+                $aggregate = (int) DB::table('card_gate_balances')
+                    ->where('card_id', (int) $card->id)
+                    ->sum('last_balance');
+
                 DB::table('card_balances')->updateOrInsert(
                     ['card_id' => $card->id],
-                    ['prev_balance' => $prev, 'last_balance' => $last, 'diff' => $last - $prev, 'updated_at' => now()]
+                    [
+                        'prev_balance' => $aggregate - $delta,
+                        'last_balance' => $aggregate,
+                        'diff'         => $delta,
+                        'updated_at'   => now(),
+                    ]
                 );
 
-                $card->forceFill(['balance_cached' => $last])->save();
+                $card->forceFill(['balance_cached' => $aggregate])->save();
 
                 return;
             }
@@ -367,6 +454,22 @@ class SyncBatchService
                 'created_at'      => now(),
             ]);
         });
+    }
+
+    /**
+     * ⭐ Baca integer dari payload item (atau array biasa).
+     *
+     * @param  array<string,mixed>  $item
+     */
+    private function int(array $item, string $key): ?int
+    {
+        $raw = $item[$key] ?? null;
+
+        if ($raw === null || $raw === '' || is_bool($raw) || ! is_numeric($raw)) {
+            return null;
+        }
+
+        return (int) $raw;
     }
 
     /**

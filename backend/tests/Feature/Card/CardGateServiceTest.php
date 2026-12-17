@@ -73,6 +73,19 @@ class CardGateServiceTest extends TestCase
             'balance_cached'  => 100000,
             'registered_at'   => now(),
         ]);
+
+        // ⭐ FASE 4 — sumber kebenaran saldo = bucket `kode_gate`.
+        //   Kartu lama (hanya `balance_cached`) tidak otomatis punya uang
+        //   di gate mana pun ⇒ fixture wajib mengisi bucket gate yang diuji.
+        DB::table('card_gate_balances')->insert([
+            'merchant_id'  => $this->merchant->id,
+            'card_id'      => $this->card->id,
+            'kode_gate'    => 1,
+            'prev_balance' => 100000,
+            'last_balance' => 100000,
+            'diff'         => 0,
+            'updated_at'   => now(),
+        ]);
     }
 
     /**
@@ -165,19 +178,13 @@ class CardGateServiceTest extends TestCase
 
     public function test_deduct_with_insufficient_balance_fails_and_keeps_balance(): void
     {
+        // ⭐ FASE 4 — saldo otorisasi = bucket `kode_gate`, bukan cache global.
+        //   Mengatur `balance_cached` saja TIDAK mengurangi hak deduct.
         $this->card->forceFill(['balance_cached' => 1000])->save();
-        // ⭐ Baldo cache harus sinkron dengan ledger (balance_cached saja
-        //   tidak cukup — Card::currentBalance() baca transaksi terakhir).
-        DB::table('card_transactions')->insert([
-            'merchant_id' => $this->merchant->id,
-            'card_id'     => $this->card->id,
-            'transaction_type' => 'topup',
-            'amount'      => 1000,
-            'prev_balance'=> 0,
-            'last_balance'=> 1000,
-            'diff'        => 1000,
-            'created_at'  => now(),
-        ]);
+        DB::table('card_gate_balances')
+            ->where('card_id', $this->card->id)
+            ->where('kode_gate', 1)
+            ->update(['prev_balance' => 1000, 'last_balance' => 1000, 'updated_at' => now()]);
 
         try {
             $this->service->deduct(

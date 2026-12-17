@@ -4,91 +4,86 @@ namespace App\Services\Card;
 
 use App\Exceptions\PrepaidBusinessException;
 use App\Models\Card;
+use App\Models\CardGateBalance;
 use App\Models\CardTransaction;
-use App\Models\GateSector;
-use App\Models\ProductPrice;
 use App\Services\Prepaid\CardLedger;
 use App\Services\Prepaid\PrepaidContext;
 use App\Support\Prepaid\TicketingCode;
-use Illuminate\Support\Facades\DB;
 
 /**
- * ⭐ F8.4 — Orchestrasi tap kartu di gerbang (mode kartu).
+ * ⭐⭐ FASE 4 — Orchestrasi tap kartu di gerbang, **per-gate**.
  *
- * ⭐ Mengimplementasikan urutan design doc §5.3:
+ * Plan induk: `Plan-Arsitektur-Server-Side-Kartu-Per-Gate-2026-12-16.md`
+ * §Fase 4 butir 1, 2, 3, 9.
+ *
+ * ⭐ **Perubahan kunci Fase 4** (sebelumnya scalar global):
  * ```
- * 1. find + read balance
- * 2. fee = harga produk untuk gate ini (product_prices + gate_sectors)
- * 3. if balance < fee → GAGAL, palang TIDAK dibuka
- * 4. deduct di kartu
- * 5. buka palang            ← hanya SETELAH deduct sukses
- * 6. catat LOKAL (card_sessions + ledger)
- * 7. if palang GAGAL → rollback: refund LANGSUNG KE KARTU + catat refund
+ * SEBELUM:  fee = gate_sectors.first()      saldo = card.currentBalance()  (agregat)
+ * SESUDAH:  fee = GateScopeResolver         saldo = card_gate_balances[(card,kode_gate)]
  * ```
  *
- * ⭐ **Trial web-side (F8.4):** kartu virtual — sumber kebenaran saldo adalah
- *   **ledger server** (`card_transactions`), bukan value block MIFARE.
- *   ⚠️ Saat perangkat fisik datang, yang berubah hanya **lapisan fisik**
- *   (potong di kartu dulu, baru sync). **Contract & aturannya sama**:
- *   potong dulu, baru buka palang.
- *
- * ⭐ **Tidak insert `card_transactions` manual** — `CardLedger` sudah
- *   menuliskannya (satu transaksi: `card_transactions` + `card_balances` +
- *   `cards.balance_cached` + `card_histories`). Tabel punya
- *   `UNIQUE (merchant_id, idempotency_key)` ⇒ insert kedua akan gagal.
- *
- * ⭐ **Rollback = 2 baris** (`deduct` lalu `refund`), bukan 1 baris `void`
- *   (keputusan audit design doc §5.3) — lebih mudah direkonsiliasi dengan
- *   mutasi nyata di kartu.
+ * Konsekuensinya (sengaja, sesuai D1/D3):
+ *  - Otorisasi memakai **bucket gate**, bukan jumlah semua bucket.
+ *    Uang di gate lain **tidak** bisa membiayai gate ini.
+ *  - `feeForTerminal()` lama (ambil `->first()`) **dihapus** — satu terminal
+ *    yang memetakan >1 gate itu **data rusak** ⇒ **tolak** (R2), bukan menebak.
+ *  - Idempotency memakai **key turunan gate yang sama persis** dengan
+ *    `CardLedger` ⇒ replay `reff_no` sama = 1 efek, tanpa session ke-2,
+ *    dan **tanpa** izin buka palang kedua.
  */
 class CardGateService
 {
     public function __construct(
         private readonly CardLedger $ledger,
         private readonly CardSessionWriter $sessions,
+        private readonly GateScopeResolver $scope,
     ) {}
 
     /**
      * ⭐ Tahap 1 — baca kartu + hitung fee. **TIDAK mengubah saldo.**
      *
      * @return array{
-     *     card_id:int, card_uid:string, card_number:?string,
-     *     balance_before:int, fee:int, balance_after:int, sufficient:bool
+     *     card_id:int, card_uid:string, card_number:?string, kode_gate:int,
+     *     balance_before:int, fee:int, balance_after:int, sufficient:bool,
+     *     quota_remaining:?int
      * }
      */
     public function inquiry(array $p, PrepaidContext $ctx, int $terminalId): array
     {
         $card = $this->findCard($p, $ctx);
-        $fee = $this->feeForTerminal($terminalId, (int) $ctx->merchant->id);
+        $scope = $this->scope->forTerminal($terminalId, (int) $ctx->merchant->id);
 
-        $balance = $card->currentBalance();
+        $balance = CardGateBalance::balanceOf((int) $card->id, $scope->kodeGate);
 
         return [
             'card_id'        => (int) $card->id,
             'card_uid'       => (string) $card->card_uid,
             'card_number'    => $card->card_number !== null ? (string) $card->card_number : null,
+            'kode_gate'      => $scope->kodeGate,
             'balance_before' => $balance,
-            'fee'            => $fee,
-            'balance_after'  => $balance - $fee,
-            'sufficient'     => $balance >= $fee,
+            'fee'            => $scope->fee,
+            'balance_after'  => $balance - $scope->fee,
+            'sufficient'     => $balance >= $scope->fee,
+            'quota_remaining'=> $scope->remainingQuota($balance),
         ];
     }
 
     /**
-     * ⭐ Tahap 2 — potong saldo.
+     * ⭐ Tahap 2 — potong saldo **bucket gate**.
      *
-     * ⚠️ Ini dipanggil **SETELAH** palang siap dibuka, dan **SEBELUM**
+     * ⚠️ Ini dipanggil **SETELAH** palang siap dibuka, dan **SEBELAH**
      *    perintah palang dikirim. Bila palang gagal ⇒ panggil [rollback].
      *
      * @return array{
-     *     card_id:int, card_uid:string, balance_before:int,
-     *     balance_after:int, fee:int, reff_no:string, session_id:string
+     *     card_id:int, card_uid:string, kode_gate:int, balance_before:int,
+     *     balance_after:int, fee:int, reff_no:string, session_id:string,
+     *     quota_remaining:?int, may_open_barrier:bool
      * }
      */
     public function deduct(array $p, PrepaidContext $ctx, int $terminalId): array
     {
         $card = $this->findCard($p, $ctx);
-        $fee = $this->feeForTerminal($terminalId, (int) $ctx->merchant->id);
+        $scope = $this->scope->forTerminal($terminalId, (int) $ctx->merchant->id);
 
         $reffNo = trim((string) (self::field($p, 'reff_no') ?? ''));
         if ($reffNo === '') {
@@ -96,41 +91,51 @@ class CardGateService
         }
 
         // ⭐ Idempotensi: reff_no sama ⇒ jangan potong dua kali.
+        //    Kunci yang dipakai PERSIS sama dengan turunan `CardLedger`
+        //    ⇒ pemeriksaan di sini dan ledger tidak bisa berbeda pendapat.
         $idempotencyKey = 'cardgate:'.$reffNo;
+        $scopedKey = self::scopedIdempotencyKey($idempotencyKey, $scope->kodeGate);
 
         $existing = CardTransaction::query()
             ->where('merchant_id', $ctx->merchant->id)
-            ->where('idempotency_key', $idempotencyKey)
+            ->where('idempotency_key', $scopedKey)
             ->first();
 
         if ($existing) {
-            $balance = $card->currentBalance();
+            // ⭐ REPLAY — transaksi sudah ada. Kembalikan hasil yang SAMA,
+            //    TIDAK potong lagi, TIDAK tulis session ke-2, dan
+            //    `may_open_barrier = false` ⇒ palang tidak dibuka dua kali.
+            $last = (int) $existing->last_balance;
 
             return [
-                'card_id'        => (int) $card->id,
-                'card_uid'       => (string) $card->card_uid,
-                'balance_before' => (int) $existing->prev_balance,
-                'balance_after'  => $balance,
-                'fee'            => (int) $existing->amount,
-                'reff_no'        => $reffNo,
-                'session_id'     => $this->sessionIdFor($p, $reffNo),
+                'card_id'         => (int) $card->id,
+                'card_uid'        => (string) $card->card_uid,
+                'kode_gate'       => $scope->kodeGate,
+                'balance_before'  => (int) $existing->prev_balance,
+                'balance_after'   => $last,
+                'fee'             => (int) $existing->amount,
+                'reff_no'         => $reffNo,
+                'session_id'      => $this->sessionIdFor($p, $reffNo),
+                'quota_remaining' => $scope->remainingQuota($last),
+                'may_open_barrier'=> false,
             ];
         }
 
-        $balanceBefore = $card->currentBalance();
+        $balanceBefore = CardGateBalance::balanceOf((int) $card->id, $scope->kodeGate);
 
-        if ($balanceBefore < $fee) {
+        if ($balanceBefore < $scope->fee) {
             // ⭐ 4099 — kode yang sama dengan vendor & device (patch T-7).
             throw PrepaidBusinessException::insufficientFund();
         }
 
         $result = $this->ledger->debit(
             card: $card,
-            amount: $fee,
+            amount: $scope->fee,
             type: 'deduct',
             reffNo: $reffNo,
             terminalId: $terminalId,
             outletId: $ctx->outlet?->id,
+            kodeGate: $scope->kodeGate,
             idempotencyKey: $idempotencyKey,
             deviceId: $ctx->terminal?->terminal_code,
             description: 'Deduct kartu di gate',
@@ -149,29 +154,33 @@ class CardGateService
         );
 
         return [
-            'card_id'        => (int) $card->id,
-            'card_uid'       => (string) $card->card_uid,
-            'balance_before' => $balanceBefore,
-            'balance_after'  => $result['last'],
-            'fee'            => $fee,
-            'reff_no'        => $reffNo,
-            'session_id'     => $sessionId,
+            'card_id'         => (int) $card->id,
+            'card_uid'        => (string) $card->card_uid,
+            'kode_gate'       => $scope->kodeGate,
+            'balance_before'  => $balanceBefore,
+            'balance_after'   => $result['last'],
+            'fee'             => $scope->fee,
+            'reff_no'         => $reffNo,
+            'session_id'      => $sessionId,
+            'quota_remaining' => $scope->remainingQuota($result['last']),
+            'may_open_barrier'=> true,
         ];
     }
 
     /**
-     * ⭐ Tahap 3 — rollback: kembalikan saldo ke kartu.
+     * ⭐ Tahap 3 — rollback: kembalikan saldo ke bucket gate yang sama.
      *
      * Dipanggil kalau palang GAGAL dibuka setelah deduct sukses.
      *
      * ⭐ **2 baris**: `deduct` (sudah ada) lalu `refund` (baris ini).
      *   Bukan 1 baris `void` — supaya rekonsiliasi dengan mutasi di kartu mudah.
      *
-     * @return array{card_id:int, card_uid:string, refunded:int, balance_after:int, reff_no:string}
+     * @return array{card_id:int, card_uid:string, kode_gate:int, refunded:int, balance_after:int, reff_no:string}
      */
     public function rollback(array $p, PrepaidContext $ctx, int $terminalId): array
     {
         $card = $this->findCard($p, $ctx);
+        $scope = $this->scope->forTerminal($terminalId, (int) $ctx->merchant->id);
 
         $reffNo = trim((string) (self::field($p, 'reff_no') ?? ''));
         if ($reffNo === '') {
@@ -181,8 +190,8 @@ class CardGateService
             );
         }
 
-        $deductKey = 'cardgate:'.$reffNo;
-        $refundKey = 'cardgate-refund:'.$reffNo;
+        $deductKey = self::scopedIdempotencyKey('cardgate:'.$reffNo, $scope->kodeGate);
+        $refundKey = self::scopedIdempotencyKey('cardgate-refund:'.$reffNo, $scope->kodeGate);
 
         $deductTx = CardTransaction::query()
             ->where('merchant_id', $ctx->merchant->id)
@@ -206,8 +215,9 @@ class CardGateService
             return [
                 'card_id'      => (int) $card->id,
                 'card_uid'     => (string) $card->card_uid,
+                'kode_gate'    => $scope->kodeGate,
                 'refunded'     => (int) $existingRefund->amount,
-                'balance_after'=> $card->currentBalance(),
+                'balance_after'=> (int) $existingRefund->last_balance,
                 'reff_no'      => $reffNo,
             ];
         }
@@ -219,7 +229,8 @@ class CardGateService
             reffNo: $reffNo,
             terminalId: $terminalId,
             outletId: $ctx->outlet?->id,
-            idempotencyKey: $refundKey,
+            kodeGate: $scope->kodeGate,
+            idempotencyKey: 'cardgate-refund:'.$reffNo,
             deviceId: $ctx->terminal?->terminal_code,
             description: 'Refund kartu (palang gagal)',
         );
@@ -227,6 +238,7 @@ class CardGateService
         return [
             'card_id'      => (int) $card->id,
             'card_uid'     => (string) $card->card_uid,
+            'kode_gate'    => $scope->kodeGate,
             'refunded'     => (int) $deductTx->amount,
             'balance_after'=> $result['last'],
             'reff_no'      => $reffNo,
@@ -234,6 +246,25 @@ class CardGateService
     }
 
     // ── helper ────────────────────────────────────────────────────────────
+
+    /**
+     * ⭐ Turunan idempotency key per gate.
+     *
+     * ⚠️ WAJIB PERSIS sama dengan logika `CardLedger::mutatePerGate()`:
+     * ```php
+     * 'gate:'.$kodeGate.':'.hash('sha256', $idempotencyKey)
+     * ```
+     * Kalau dua sisi beda ⇒ pemeriksaan replay di service dan ledger
+     * menghitung kunci yang sama → double deduct diam-diam.
+     */
+    public static function scopedIdempotencyKey(?string $idempotencyKey, int $kodeGate): ?string
+    {
+        if ($idempotencyKey === null) {
+            return null;
+        }
+
+        return 'gate:'.$kodeGate.':'.hash('sha256', $idempotencyKey);
+    }
 
     /**
      * Cari kartu milik tenant konteks + pastikan bisa dipakai.
@@ -286,56 +317,6 @@ class CardGateService
         }
 
         return $card;
-    }
-
-    /**
-     * ⭐ Fee gate = `gate_sectors → product_sectors → product_prices`.
-     *
-     * Mengikuti pola yang sudah dipakai `GateController::sync()` — harga
-     * efektif terbaru yang masih berlaku.
-     */
-    private function feeForTerminal(int $terminalId, int $merchantId): int
-    {
-        $gateSector = GateSector::query()
-            ->where('merchant_id', $merchantId)
-            ->where('terminal_id', $terminalId)
-            ->orderBy('id')
-            ->first();
-
-        if (! $gateSector) {
-            throw new PrepaidBusinessException(
-                TicketingCode::ERROR_HOST_VALIDATION_FAILED,
-                'Terminal ini tidak punya produk yang boleh dijual'
-            );
-        }
-
-        $productId = DB::table('product_sectors')
-            ->where('id', $gateSector->product_sector_id)
-            ->value('product_id');
-
-        if (! $productId) {
-            throw new PrepaidBusinessException(
-                TicketingCode::ERROR_HOST_VALIDATION_FAILED,
-                'Produk untuk gate ini tidak ditemukan'
-            );
-        }
-
-        $price = ProductPrice::query()
-            ->where('product_id', $productId)
-            ->where(function ($q) {
-                $q->whereNull('effective_to')->orWhere('effective_to', '>=', now());
-            })
-            ->orderByDesc('effective_from')
-            ->first();
-
-        if (! $price) {
-            throw new PrepaidBusinessException(
-                TicketingCode::ERROR_HOST_VALIDATION_FAILED,
-                'Harga produk untuk gate ini belum ditetapkan'
-            );
-        }
-
-        return (int) $price->price;
     }
 
     /**

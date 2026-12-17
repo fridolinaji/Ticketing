@@ -56,7 +56,29 @@
                     </dl>
 
                     <h3 class="mt-4 mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                        2 · Pilih nominal
+                        2 · Pilih wahana
+                    </h3>
+
+                    {{-- ⭐ O1 — top-up WAJIB memilih wahana: saldo hanya berlaku
+                         untuk satu gate, jadi kasir tidak boleh top-up "generic". --}}
+                    <label class="block text-sm">
+                        <span class="text-slate-400">Wahana (gate)</span>
+                        <select x-model="form.kode_gate"
+                                class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100">
+                            <option value="">— pilih wahana —</option>
+                            <template x-for="w in wahana" :key="w.kode_gate">
+                                <option :value="w.kode_gate"
+                                        x-text="w.name + ' (gate ' + w.kode_gate + ')' + (w.fee > 0 ? ' · ' + formatRupiah(w.fee) : '')"></option>
+                            </template>
+                        </select>
+                    </label>
+
+                    <p x-show="wahana.length === 0" x-cloak class="mt-1 text-[11px] text-amber-300">
+                        Belum ada wahana terdaftar — top-up tidak bisa dilakukan.
+                    </p>
+
+                    <h3 class="mt-4 mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                        3 · Pilih nominal
                     </h3>
 
                     <div class="grid grid-cols-3 gap-2">
@@ -77,7 +99,7 @@
                     </label>
 
                     {{-- ⭐ Fase 1: inquiry --}}
-                    <button type="button" @click="inquiry()" :disabled="busy || form.amount <= 0"
+                    <button type="button" @click="inquiry()" :disabled="busy || form.amount <= 0 || !form.kode_gate"
                             class="mt-3 w-full rounded-xl border border-sky-500/40 px-4 py-3 text-sm font-bold text-sky-300 disabled:opacity-40">
                         <span x-show="!busy">Lanjut ke Konfirmasi</span>
                         <span x-show="busy" x-cloak>Memproses…</span>
@@ -100,7 +122,7 @@
         {{-- ══ KONFIRMASI (FASE 2) ═════════════════════════════════════ --}}
         <section class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
             <h2 class="mb-3 text-sm font-semibold uppercase tracking-wider text-slate-500">
-                3 · Konfirmasi pembayaran
+                4 · Konfirmasi pembayaran
             </h2>
 
             <template x-if="approval">
@@ -118,6 +140,9 @@
                         <dt class="text-slate-500">Saldo sesudah</dt>
                         <dd class="font-bold text-emerald-300"
                             x-text="formatRupiah(Number(approval.prev_balance) + Number(approval.topup_amount))"></dd>
+
+                        <dt class="text-slate-500">Gate (wahana)</dt>
+                        <dd class="font-mono text-slate-100" x-text="approval.kode_gate || '—'"></dd>
 
                         <dt class="text-slate-500">Kode approval</dt>
                         <dd class="font-mono text-xs text-slate-400" x-text="approval.approval_code"></dd>

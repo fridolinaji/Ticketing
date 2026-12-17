@@ -21,7 +21,8 @@ class TopupIntent extends Model
 
     protected $fillable = [
         'merchant_id', 'card_id', 'card_number', 'approval_code', 'amount',
-        'prev_balance', 'terminal_id', 'outlet_id', 'status', 'expires_at', 'created_at',
+        'prev_balance', 'kode_gate', 'terminal_id', 'outlet_id', 'status',
+        'expires_at', 'created_at',
     ];
 
     protected $casts = [
@@ -29,6 +30,7 @@ class TopupIntent extends Model
         'card_id'      => 'integer',
         'amount'       => 'integer',
         'prev_balance' => 'integer',
+        'kode_gate'    => 'integer',
         'terminal_id'  => 'integer',
         'outlet_id'    => 'integer',
         'expires_at'   => 'datetime',

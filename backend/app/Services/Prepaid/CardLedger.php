@@ -26,6 +26,25 @@ use Illuminate\Support\Facades\DB;
 class CardLedger
 {
     /**
+     * ⭐ Turunan idempotency key per-gate.
+     *
+     * Semua mutasi per-gate memakai key turunan ini supaya:
+     *  - key yang sama di gate BERBEDA tidak saling bertabrakan,
+     *  - pemeriksaan idempotensi di service mana pun bisa memakai
+     *    helper yang SAMA (bukan menyalin format string).
+     *
+     * @return string|null
+     */
+    public static function scopedIdempotencyKey(?string $idempotencyKey, int $kodeGate): ?string
+    {
+        if ($idempotencyKey === null) {
+            return null;
+        }
+
+        return 'gate:'.$kodeGate.':'.hash('sha256', $idempotencyKey);
+    }
+
+    /**
      * @return array{prev:int,last:int,diff:int}
      */
     public function credit(
@@ -196,9 +215,7 @@ class CardLedger
             );
         }
 
-        $scopedIdempotencyKey = $idempotencyKey === null
-            ? null
-            : 'gate:'.$kodeGate.':'.hash('sha256', $idempotencyKey);
+        $scopedIdempotencyKey = self::scopedIdempotencyKey($idempotencyKey, $kodeGate);
 
         $need = $delta < 0 ? -$delta : 0;
 

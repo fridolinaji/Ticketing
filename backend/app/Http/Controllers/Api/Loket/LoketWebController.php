@@ -10,6 +10,7 @@ use App\Models\Outlet;
 use App\Models\Product;
 use App\Models\Terminal;
 use App\Services\Card\CardRegistrationService;
+use App\Services\Card\GateScopeResolver;
 use App\Services\Card\WebCardContext;
 use App\Services\Prepaid\PrepaidContext;
 use App\Services\Prepaid\TopupService;
@@ -446,6 +447,32 @@ class LoketWebController extends Controller
 
         return PrepaidResponse::business(TicketingCode::NO_ERROR, null, [
             'cards' => $cards->map(fn (Card $c) => $this->cardPayload($c))->values()->all(),
+        ]);
+    }
+
+    /**
+     * ⭐ Daftar wahana untuk pemilih gate di layar top-up (O1).
+     *
+     * Top-up generic **wajib** memilih wahana — tanpa pilihan, server
+     * menolak (fail-closed). UI loket memakai endpoint ini untuk
+     * mengisi dropdown gate.
+     */
+    public function cardWahana(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        if (! $user) {
+            return $this->error(401, 'Belum login');
+        }
+
+        $gates = app(GateScopeResolver::class)->listGates((int) $user->merchant_id);
+
+        // ⭐ Envelope BISNIS (`response.code = 0`) — endpoint kartu lain di
+        //   controller ini juga begitu. `normalizeCardResponse` di frontend
+        //   hanya menerima `code === 0` sebagai sukses; `code = 200` membuat
+        //   UI selalu menampilkan "Gagal memuat daftar kartu".
+        return PrepaidResponse::business(TicketingCode::NO_ERROR, null, [
+            'wahana' => $gates,
         ]);
     }
 

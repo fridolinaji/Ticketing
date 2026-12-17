@@ -373,6 +373,8 @@ Fase 4 harus mengubah semua caller lama yang belum mengirim `kodeGate` sebelum a
 
 ### Fase 4 — Alur gate & top-up
 **STOP:** E2E browser — top-up Loket Wahana 1 → tap Gate 1 **sukses** → tap Gate 7 dengan kartu sama **GAGAL insufficient** → double-scan Gate 1 **GAGAL**.
+**Status (16 Des 2026):** kode butir 1–7 selesai & terverifikasi (lihat "Hasil verifikasi" di bawah).
+STOP condition E2E browser **TERPENUHI** — 4/4 langkah lolos di browser sungguhan (lihat "STOP condition E2E browser" di bawah).
 
 - `CardGateService` inquiry/deduct/rollback → bucket = `kode_gate` hasil resolusi; tidak membaca agregat global untuk otorisasi.
 - Samakan pemeriksaan idempotency `CardGateService` dengan key turunan gate di `CardLedger`; replay tidak boleh membuat session kedua atau memicu buka palang ulang.
@@ -383,6 +385,109 @@ Fase 4 harus mengubah semua caller lama yang belum mengirim `kodeGate` sebelum a
 - `LibraryCardService` → verifikasi `kodeGate` dihormati dan field saldo respons memakai bucket gate, bukan jumlah semua gate.
 - `PrepaidController::cardValidation` → tambah `gate_balances[]`.
 - Gate inquiry/deduct response → saldo bucket gate + sisa kuota turunan.
+
+**Hasil implementasi (16 Des 2026):**
+
+- **Butir 1–3 — `CardGateService` per-gate.** `GateScope` + `GateScopeResolver` (fail-closed R2:
+  terminal tanpa mapping / >1 `kode_gate` ⇒ tolak dengan pesan jelas, bukan `->first()`).
+  Inquiry/deduct/rollback memakai bucket `(card_id, kode_gate)`; idempotensi memakai key turunan
+  gate yang sama dengan `CardLedger` (`gate:{kodeGate}:{sha256(raw)}`) sehingga replay tidak
+  membuat session kedua dan tidak memicu buka palang ulang.
+- **Butir 4 — `TopupService` 2 fase + `topup_amount_items`.** Migration
+  `2026_12_16_000002_add_kode_gate_to_topup_intents.php` menambah `topup_intents.kode_gate`
+  (nullable, additive, ada `down()`). Inquiry mengikat gate; confirm memvalidasi ulang gate
+  yang sama sebelum kredit — request confirm dari device berbeda tidak mengkreditkan bucket
+  salah. `topup_amount_items` kini punya writer pertama: `topup_transaction_id`,
+  `product_sector_id`, `kode_gate`, `amount`, `quota_after`.
+  **Ruling (self-review):** resolver harus menerima ID sector dari Eloquent (`id`) maupun
+  JOIN (`product_sector_id`); tanpa normalisasi `product_sector_id ?? id` test top-up gagal
+  (`product_sector_id=0`).
+- **Butir 5 — `SyncBatchService::recordLedger` per-gate + D4.** Penulisan saldo pindah ke
+  `card_gate_balances` di bawah `lockForUpdate()`; `card_transactions.kode_gate` terisi;
+  key idempotensi turunan gate ⇒ `reff_no` sama di gate berbeda tidak saling menimpa.
+  Item mutasi kartu tanpa `kode_gate` (atau `<= 0`) ⇒ **DITOLAK** `ERROR_HOST_VALIDATION_FAILED`,
+  item lain dalam batch tetap jalan (quarantine per item, bukan fail seluruh batch).
+  Bucket `kode_gate=0` (belum dialokasikan) dibuat hanya bila kartu belum punya bucket,
+  sama seperti `CardLedger::mutatePerGate()`.
+- **Butir 6 — `LibraryCardService`.** `existingByIdempotency()` searching key turunan gate
+  (plus key mentah sebagai fallback) supaya replay terdeteksi; `recordIssuance` memakai key
+  turunan gate juga; cabang topup-kuota-tanpa-nominal memakai saldo **bucket gate**
+  (`CardGateBalance::balanceOf`), bukan jumlah semua gate; **void membalik bucket asal**
+  (`kode_gate` transaksi yang dibatalkan) — sebelum ini void bisa mengembalikan saldo ke
+  gate yang salah (D1).
+- **Butir 7 — `cardValidation` `gate_balances[]`.** `Card::gateBalancesPayload()` mengirim
+  daftar `{kode_gate, balance}` terurut `kode_gate`; bucket 0 tetap dikirim supaya nilainya
+  tidak hilang. Kartu tak terdaftar ⇒ `gate_balances: []`.
+
+**Kontrak sync berubah (wajib disinkronkan ke device sebelum dipakai):** item mutasi kartu di
+`/api/v1/sync/batch` **wajib** membawa `kode_gate`. DTO device `SyncBatchItem` (Kotlin)
+belum punya field itu — itu pekerjaan **Fase 7** (sync DTO device). Test `SyncApiTest`
+diperbarui conscious: item kartu lama diisi `kode_gate`, dan ada test baru yang memastikan
+item tanpa gate ditolak.
+
+**Ruling (self-review):** "idempotensi key turunan gate" memakai `sha256` atas raw key, jadi
+raw key (`{tipe_antrean}:{reff_no}`) tidak lagi terbaca langsung di kolom `idempotency_key`.
+Test `SyncApiTest` untuk pemetaan tipe antrean diperbarui ke helper
+`CardLedger::scopedIdempotencyKey(...)` — perilaku (tipe antrean tidak bentrok dengan tipe
+ledger) tetap terbukti lewat `transaction_type` + `diff`.
+
+**Hasil verifikasi (16 Des 2026):**
+- Target Fase 4 butir 5+6+7 (`CardPerGateSurfaceTest`) **9 passed / 43 assertions**.
+- `CardPerGateSurfaceTest|SyncApiTest|LibraryInternalApiTest` **47 passed / 237 assertions**.
+- `CardGatePerGateTest` **14 passed**; `TopupPerGateTest` **8 passed** ⇒ total target Fase 4 **31 passed**.
+- `php -l` semua file PHP Fase 4 + `git diff --check -- backend/` → lulus.
+- Test JS (`node --test tests/js/*.test.mjs`) → **60 passed / 0 failed**.
+
+**⭐ STOP condition E2E browser — TERPENUHI (4/4, 16 Des 2026)**
+
+DB E2E terisolasi `ticketing_e2e` (tidak menyentuh DB live `ticketing` — kartu live tetap
+2 baris, 0 baris E2E). Server `127.0.0.1:8137`, login via cookie (tanpa mengetik password),
+kartu uji `E2E-UID-0002`. Semua angka diambil dari `fetch` dalam halaman + read-back `psql`.
+
+| # | Langkah | Bukti terukur |
+|:-:|:--|:--|
+| 1 | Top-up Loket Wahana 1 (2 fase) | inquiry `code 0`, intent `kode_gate=1` — **tidak kredit** (bucket masih kosong); confirm `code 0` → bucket 1 = 100000. `topup_amount_items` 1 baris: `product_sector_id=1, kode_gate=1, amount=100000, quota_after=100` |
+| 2 | Tap Gate 1 | inquiry `kode_gate=1, balance_before=100000, fee=50000, sufficient=true, quota_remaining=2` → deduct `may_open_barrier=true`, saldo 50000. DB: `card_transactions` deduct `prev=100000 last=50000`, `card_sessions` 1 baris, kunci `gate:1:sha256(...)` |
+| 3 | Tap Gate 7, kartu sama | inquiry `kode_gate=7, balance_before=0, fee=120000, sufficient=false` → deduct **ditolak `4099 Insufficient fund`**. DB: `tx_gate7 = 0`, saldo gate 1 tak berubah, session tak bertambah — **bucket tak bocor antar gate** |
+| 4 | Double-scan Gate 1 | deduct dengan `reff_no` sama: #1 potong (`may_open_barrier=true`), #2 **`may_open_barrier=false`**, saldo tetap, session tak diduplikasi. DB: `tx_reff_E2E-STEP4 = 1` (bukan 2) |
+
+⭐ Bukti diambil dari sisi **server** (transaksi/DB), bukan badge UI — sesuai aturan skill E2E.
+
+**Bug nyata yang ditemukan & diperbaiki saat E2E (16 Des 2026):**
+
+1. `TopupService.php` — `(string  ($tx->reff_no ?? ''))` (dua spasi, tanpa `)`). PHP melexing
+   ini sebagai **function call** `string()`, bukan cast ⇒ HTTP 500 di jalur replay idempotensi
+   deduct. Fix → `(string) (...)`; scan `app/` + `tests/` → 0 occurrences tersisa.
+2. **Envelope web loket salah** — `card/wahana` & `card/list` mengirim `response.code = 200`,
+   sedangkan `normalizeCardResponse` (frontend) hanya menerima `code === 0` sebagai sukses ⇒
+   **seluruh alur kartu loket selalu menampilkan "Gagal memuat..."**. Fix server-side ke
+   `PrepaidResponse::business` (code 0) + test regresi baru (`test_loket_card_list_uses_business_envelope`).
+3. `CardGateServiceTest` — fixture masih menambah saldo global ⇒ otorisasi tak pernah membaca
+   bucket. Fix → set bucket `kode_gate=1` (Ruling 1 Fase 3).
+4. `PrepaidApiTest` (4 failure) — caller lama tanpa `kode_gate`: `seedBalance` → kredit bucket
+   gate 1 lewat ledger; `basePayload` + payload literal → `kode_gate => 1`.
+
+**⭐ Fitur O1 — pemilih wahana di web loket (baru, 16 Des 2026):**
+
+Top-up generic **wajib** memilih wahana (O1). Tanpa itu server menolak (fail-closed). Dampak
+ke UI: `TopupService` sudah mengikat gate saat inquiry & memvalidasi ulang saat confirm —
+request confirm dari device berbeda tidak mengkreditkan bucket salah.
+
+- `GateScopeResolver::listGates()` → daftar wahana tenant (`kode_gate`, nama, fee, kuota).
+- `LoketWebController::cardWahana()` + route `GET /api/web/loket/card/wahana`.
+- `topup.blade.php` → dropdown "Pilih wahana (gate)", tombol inquiry disabled tanpa gate,
+  gate ditampilkan di approval.
+- `pwa.js` `cardTopupApp` → `loadWahana()`, `form.kode_gate`, kirim `kode_gate` di inquiry.
+- Bundle Vite **di-build ulang** (`vite v6.4.6` → `pwa-DGksVjd8.js`) — tanpa build ulang
+  browser masih memuat bundle lama dan hasil E2E tak valid. `public/build` **di-gitignore**.
+
+- **Suite penuh backend: `679 passed / 2622 assertions / 0 failed / 0 errors`** (exit 0, dijalankan
+  **tunggal** — tanpa proses PHP lain bersamaan; semula sempat 16 failure akibat dua proses berebut
+  lock `RefreshDatabase` di DB test yang sama, setelah tunggal → 0 failure).
+- **Pembersihan data uji (Hard Rule 14):** baris E2E dihapus (8 tabel → 0) lalu DB `ticketing_e2e`
+  di-drop; DB live `ticketing` diverifikasi utuh (2 kartu · 4 `card_transactions` · 0 `card_sessions`
+  · 0 `card_gate_balances` · 0 `topup_amount_items` · 0 kartu `E2E-%`).
+- Detail lengkap: `Laporan-Fase-4-2026-12-16.md`.
 
 ### Fase 5 — Mapping admin `gate_sectors` (writer)
 **STOP:** Terminal Loket Wahana N & Gate N resolve ke `kode_gate` **sama**, terbukti test.

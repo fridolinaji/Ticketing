@@ -5,6 +5,7 @@ namespace App\Services\Library;
 use App\Exceptions\PrepaidBusinessException;
 use App\Models\Card;
 use App\Models\CardTransaction;
+use App\Models\CardGateBalance;
 use App\Services\Prepaid\CardLedger;
 use App\Support\Library\LibraryTicket;
 use App\Support\Prepaid\TicketingCode;
@@ -117,7 +118,8 @@ class LibraryCardService
             throw new PrepaidBusinessException(TicketingCode::ERROR_TOPUP_TICKET, 'quantity harus > 0');
         }
 
-        $existing = $this->existingByIdempotency($payload, $card, 'topup');
+        // ⭐ Idempotensi per-gate: key yang disimpan ledger = key TURUNAN gate.
+        $existing = $this->existingByIdempotency($payload, $card, 'topup', $kodeGate);
 
         if ($existing !== null) {
             return $this->afterMutation($card, $payload, $ctx, $existing->last_balance, (int) $existing->amount);
@@ -144,7 +146,8 @@ class LibraryCardService
             $last = $result['last'];
         } else {
             // ⭐ Topup kuota tanpa nominal (mis. paket gratis) — tetap dicatat.
-            $last = $card->currentBalance();
+            //   ⚠️ Saldo = BUCKET GATE, bukan jumlah semua gate (butir 6).
+            $last = CardGateBalance::balanceOf((int) $card->id, $kodeGate);
             $this->recordIssuance($card, $payload, $ctx, $kodeGate, $quantity, 0, $last);
         }
 
@@ -237,6 +240,12 @@ class LibraryCardService
 
         // ⭐ VOID = MEMBATALKAN topup => saldo KEMBALI (debit), bukan credit.
         //   (Credit akan menaikkan saldo — itu kebalikan dari arti void.)
+        //
+        // ⭐⭐ Void membatalkan TRANSAKSI ASAL ⇒ harus membalik bucket yang
+        //   SAMA (`kode_gate` transaksi asal), bukan gate lain. Void tanpa
+        //   scope = saldo masuk bucket salah (D1).
+        $originGate = $original->kode_gate !== null ? (int) $original->kode_gate : null;
+
         $result = $this->ledger->debit(
             card: $card,
             amount: (int) $original->amount,
@@ -244,6 +253,7 @@ class LibraryCardService
             reffNo: $reffNo,
             terminalId: $ctx->terminal?->id,
             outletId: $ctx->outlet?->id,
+            kodeGate: $originGate,
             acak: $this->acak($payload),
             idempotencyKey: $this->string($payload, 'idempotency_key'),
             deviceId: $this->string($payload, 'device_id'),
@@ -319,7 +329,7 @@ class LibraryCardService
             throw new PrepaidBusinessException(TicketingCode::ERROR_REDEEM_TICKET, 'amount harus > 0');
         }
 
-        $existing = $this->existingByIdempotency($payload, $card, 'redeem');
+        $existing = $this->existingByIdempotency($payload, $card, 'redeem', $kodeGate);
 
         if ($existing !== null) {
             return $this->afterMutation($card, $payload, $ctx, $existing->last_balance, $amount);
@@ -534,7 +544,7 @@ class LibraryCardService
     /**
      * @param  array<string,mixed>  $payload
      */
-    private function existingByIdempotency(array $payload, Card $card, string $type): ?CardTransaction
+    private function existingByIdempotency(array $payload, Card $card, string $type, ?int $kodeGate = null): ?CardTransaction
     {
         $key = $this->string($payload, 'idempotency_key');
 
@@ -542,10 +552,17 @@ class LibraryCardService
             return null;
         }
 
+        // ⭐ Key yang disimpan `CardLedger` untuk jalur per-gate = key
+        //   TURUNAN gate. Pencarian HARUS memakai format yang sama,
+        //   kalau tidak replay tidak terdeteksi (butir 2 Fase 4).
+        $storedKey = $kodeGate !== null
+            ? CardLedger::scopedIdempotencyKey($key, $kodeGate)
+            : $key;
+
         return CardTransaction::query()
             ->where('card_id', $card->id)
             ->where('transaction_type', $type)
-            ->where('idempotency_key', $key)
+            ->whereIn('idempotency_key', $kodeGate !== null ? [$storedKey, $key] : [$key])
             ->latest('id')
             ->first();
     }
@@ -575,7 +592,12 @@ class LibraryCardService
             'diff'             => 0,
             'reff_no'          => $this->string($payload, 'reff_no'),
             'acak'             => $this->acak($payload),
-            'idempotency_key'  => $this->string($payload, 'idempotency_key'),
+            // ⭐ Key TURUNAN gate — sama seperti yang disimpan `CardLedger`,
+            //   supaya pemeriksaan idempotensi tidak meleset (butir 2 Fase 4).
+            'idempotency_key'  => CardLedger::scopedIdempotencyKey(
+                $this->string($payload, 'idempotency_key'),
+                $kodeGate
+            ),
             'device_id'        => $this->string($payload, 'device_id'),
             'created_at'       => now(),
         ]);

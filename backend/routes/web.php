@@ -77,6 +77,8 @@ Route::middleware('auth')->group(function () {
             // ⭐ F8.4 — MODE KARTU (read-only).
             Route::get('/card/search', [LoketWebController::class, 'searchCard']);
             Route::get('/card/list',   [LoketWebController::class, 'listCards']);
+            // ⭐ O1 — daftar wahana untuk pemilih gate di layar top-up.
+            Route::get('/card/wahana',  [LoketWebController::class, 'cardWahana']);
 
             // Menulis → butuh lisensi aktif.
             Route::middleware('license')->group(function () {

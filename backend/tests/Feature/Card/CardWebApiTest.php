@@ -7,6 +7,7 @@ use App\Models\Merchant;
 use App\Models\Terminal;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
@@ -47,7 +48,7 @@ class CardWebApiTest extends TestCase
 
     private function makeCard(array $overrides = []): Card
     {
-        return Card::create(array_merge([
+        $card = Card::create(array_merge([
             'merchant_id'    => (int) $this->merchant->id,
             'card_uid'       => 'UID-WEB-0001',
             'card_number'    => '6281000000008001',
@@ -58,6 +59,20 @@ class CardWebApiTest extends TestCase
             'balance_cached' => 100000,
             'registered_at'  => now(),
         ], $overrides));
+
+        // ⭐ FASE 4 — saldootorisasi dibaca dari bucket `kode_gate`,
+        //   bukan dari `balance_cached` (agregat display, D3).
+        DB::table('card_gate_balances')->insert([
+            'merchant_id'  => (int) $this->merchant->id,
+            'card_id'      => (int) $card->id,
+            'kode_gate'    => 1,
+            'prev_balance' => (int) $card->balance_cached,
+            'last_balance' => (int) $card->balance_cached,
+            'diff'         => 0,
+            'updated_at'   => now(),
+        ]);
+
+        return $card;
     }
 
     // ═══════════════════════════════════════════════════════════════════
@@ -169,6 +184,7 @@ class CardWebApiTest extends TestCase
         $response = $this->actingAs($this->admin)->postJson('/api/web/loket/card/topup/inquiry', [
             'card_uid' => $card->card_uid,
             'amount'   => 50000,
+            'kode_gate'=> 1,
         ]);
 
         $response->assertStatus(200);
@@ -178,6 +194,66 @@ class CardWebApiTest extends TestCase
         $this->assertSame(0, (int) $card->fresh()->balance_cached);
     }
 
+    public function test_loket_topup_inquiry_requires_gate_selection(): void
+    {
+        // ⭐ O1 — top-up generic WAJIB memilih wahana. Tanpa `kode_gate`
+        //   dan tanpa terminal yang punya mapping ⇒ DITOLAK (fail-closed),
+        //   bukan dikreditkan ke bucket sembarang.
+        $card = $this->makeCard(['balance_cached' => 0]);
+
+        $response = $this->actingAs($this->admin)->postJson('/api/web/loket/card/topup/inquiry', [
+            'card_uid' => $card->card_uid,
+            'amount'   => 50000,
+        ]);
+
+        $response->assertStatus(200);
+        $this->assertSame(1025, (int) $response->json('response.code'));
+        $this->assertNull($response->json('data.approval_code'));
+    }
+
+    public function test_loket_topup_inquiry_binds_selected_gate(): void
+    {
+        $card = $this->makeCard(['balance_cached' => 0]);
+
+        $response = $this->actingAs($this->admin)->postJson('/api/web/loket/card/topup/inquiry', [
+            'card_uid' => $card->card_uid,
+            'amount'   => 50000,
+            'kode_gate'=> 1,
+        ]);
+
+        $response->assertStatus(200);
+        $this->assertNotEmpty($response->json('data.approval_code'));
+        // ⭐ Gate yang dipilih harus ikut terikat di approval.
+        $this->assertSame('1', (string) $response->json('data.kode_gate'));
+    }
+
+    public function test_loket_card_list_uses_business_envelope(): void
+    {
+        // ⭐ Endpoint kartu WAJIB pakai envelope bisnis `response.code = 0`
+        //   (NO_ERROR) — `normalizeCardResponse` di frontend hanya menerima
+        //   `code === 0` sebagai sukses. `code = 200` ⇒ UI selalu "gagal".
+        $response = $this->actingAs($this->admin)->getJson('/api/web/loket/card/list');
+
+        $response->assertStatus(200);
+        $this->assertSame(0, (int) $response->json('response.code'));
+    }
+
+    public function test_loket_wahana_list_returns_tenant_gates(): void
+    {
+        $response = $this->actingAs($this->admin)->getJson('/api/web/loket/card/wahana');
+
+        $response->assertStatus(200);
+        $this->assertSame(0, (int) $response->json('response.code'));
+
+        $gates = collect($response->json('data.wahana'))
+            ->pluck('kode_gate')
+            ->map(fn ($v) => (int) $v)
+            ->all();
+
+        // ⭐ Gate yang dipakai tenant harus muncul sebagai pilihan O1.
+        $this->assertContains(1, $gates);
+    }
+
     public function test_loket_topup_confirm_credits_balance(): void
     {
         $card = $this->makeCard(['balance_cached' => 0]);
@@ -185,6 +261,7 @@ class CardWebApiTest extends TestCase
         $inquiry = $this->actingAs($this->admin)->postJson('/api/web/loket/card/topup/inquiry', [
             'card_uid' => $card->card_uid,
             'amount'   => 50000,
+            'kode_gate'=> 1,
         ])->json('data');
 
         $response = $this->actingAs($this->admin)->postJson('/api/web/loket/card/topup/confirm', [
@@ -203,6 +280,7 @@ class CardWebApiTest extends TestCase
         $inquiry = $this->actingAs($this->admin)->postJson('/api/web/loket/card/topup/inquiry', [
             'card_uid' => $card->card_uid,
             'amount'   => 50000,
+            'kode_gate'=> 1,
         ])->json('data');
 
         $payload = ['approval_code' => $inquiry['approval_code'], 'reff_no' => 'REFF-TOPUP-0002'];

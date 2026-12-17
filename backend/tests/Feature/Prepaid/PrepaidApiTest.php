@@ -9,6 +9,7 @@ use App\Models\Merchant;
 use App\Models\Terminal;
 use App\Models\TopupIntent;
 use App\Models\TopupTransaction;
+use App\Services\Prepaid\CardLedger;
 use App\Support\Prepaid\TicketingCode;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -76,6 +77,8 @@ class PrepaidApiTest extends TestCase
             'tid'        => 'pos-taman-kyai-langgeng-1-0051',
             'card_number'=> '6281000000000001',
             'reff_no'    => 'REFF-'.uniqid(),
+            // ⭐ O1 — top-up/deduct generic WAJIB memilih wahana (gate).
+            'kode_gate'  => 1,
         ], $extra);
     }
 
@@ -348,6 +351,7 @@ class PrepaidApiTest extends TestCase
             'card_number' => '6281000000000001',
             'amount'      => '20000',
             'reff_no'     => 'WIRE-SNAKE-1',
+            'kode_gate'   => 1,
         ])->assertOk()->json();
 
         $this->assertSame(TicketingCode::NO_ERROR, $res['response']['code']);
@@ -361,6 +365,7 @@ class PrepaidApiTest extends TestCase
             'card_number' => '6281000000000001',
             'amount'      => '20000',
             'reff_no'     => 'WIRE-SNAKE-1',
+            'kode_gate'   => 1,
         ])->assertOk();
 
         $this->assertSame(80000, (int) $this->card->fresh()->balance_cached, 'reff_no idempoten');
@@ -374,6 +379,7 @@ class PrepaidApiTest extends TestCase
             'amount'      => '15000',
             'reff_no'     => 'WIRE-INQ-1',
             'username'    => 'kasir1',
+            'kode_gate'   => 1,
         ])->assertOk()->json('data');
 
         $this->assertSame('WIRE-INQ-1', $inq['reff_no']);
@@ -554,24 +560,20 @@ class PrepaidApiTest extends TestCase
     }
 
     // ─────────────────────────── helper ───────────────────────────
+    /**
+     * ⭐ Saldo fixture = **bucket gate**, bukan cache global.
+     *
+     * Ruling 1 (Fase 3): nilai global tidak boleh memberi hak deduct pada
+     * gate tertentu. Fixture ini mengkredit bucket gate 1 lewat ledger —
+     * sama seperti `LibraryInternalApiTest` mengkredit bucket gate 3.
+     */
     private function seedBalance(int $amount): void
     {
-        $this->card->forceFill(['balance_cached' => $amount])->save();
-
-        CardTransaction::create([
-            'merchant_id'     => $this->merchant->id,
-            'card_id'         => $this->card->id,
-            'transaction_type'=> 'adjustment',
-            'amount'          => $amount,
-            'prev_balance'    => 0,
-            'last_balance'    => $amount,
-            'diff'            => $amount,
-            'created_at'      => now(),
-        ]);
-
-        DB::table('card_balances')->updateOrInsert(
-            ['card_id' => $this->card->id],
-            ['prev_balance' => 0, 'last_balance' => $amount, 'diff' => $amount, 'updated_at' => now()]
+        app(CardLedger::class)->credit(
+            card: $this->card,
+            amount: $amount,
+            type: 'topup',
+            kodeGate: 1,
         );
     }
 
@@ -590,6 +592,8 @@ class PrepaidApiTest extends TestCase
             'card_number' => '6281000000000001',
             'tid'         => 'TERM-01',
             'username'    => 'kasir01',
+            // ⭐ O1 — generic top-up wajib pilih wahana (gate).
+            'kode_gate'   => 1,
         ]);
 
         $response->assertOk();

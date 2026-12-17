@@ -9,6 +9,7 @@ use App\Models\Merchant;
 use App\Models\Product;
 use App\Models\ProductSector;
 use App\Models\Terminal;
+use App\Services\Prepaid\CardLedger;
 use App\Support\Prepaid\TicketingCode;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -138,7 +139,7 @@ class SyncApiTest extends TestCase
             'device_id' => 'DEV01',
             'batch_ref' => 'DEV01-001',
             'items'     => [
-                ['type' => 'topup', 'card_number' => '6281000000000099', 'amount' => 50000, 'reff_no' => 'SYNC-TOP-1'],
+                ['type' => 'topup', 'card_number' => '6281000000000099', 'amount' => 50000, 'reff_no' => 'SYNC-TOP-1', 'kode_gate' => 1],
             ],
         ])->assertOk()->json();
 
@@ -160,7 +161,7 @@ class SyncApiTest extends TestCase
             'mid' => 'taman-kyai-langgeng', 'tid' => 'pos-taman-kyai-langgeng-1-0051', 'device_id' => 'DEV01',
             'batch_ref' => 'DEV01-SALE',
             'items' => [
-                ['type' => 'sale', 'card_number' => '6281000000000099', 'amount' => 30000, 'reff_no' => 'SYNC-SALE-1'],
+                ['type' => 'sale', 'card_number' => '6281000000000099', 'amount' => 30000, 'reff_no' => 'SYNC-SALE-1', 'kode_gate' => 1],
             ],
         ])->assertOk();
 
@@ -175,7 +176,7 @@ class SyncApiTest extends TestCase
             'mid' => 'taman-kyai-langgeng', 'tid' => 'pos-taman-kyai-langgeng-1-0051', 'device_id' => 'DEV01',
             'batch_ref' => 'DEV01-REF',
             'items' => [
-                ['type' => 'refund', 'card_number' => '6281000000000099', 'amount' => 20000, 'reff_no' => 'SYNC-REF-1'],
+                ['type' => 'refund', 'card_number' => '6281000000000099', 'amount' => 20000, 'reff_no' => 'SYNC-REF-1', 'kode_gate' => 1],
             ],
         ])->assertOk();
 
@@ -216,17 +217,24 @@ class SyncApiTest extends TestCase
             'mid' => 'taman-kyai-langgeng', 'tid' => 'pos-taman-kyai-langgeng-1-0051', 'device_id' => 'DEV01',
             'batch_ref' => 'DEV01-MAP',
             'items' => [
-                ['type' => 'sale', 'card_number' => '6281000000000099', 'amount' => 10000, 'reff_no' => 'MAP-SALE'],
-                ['type' => 'refund', 'card_number' => '6281000000000099', 'amount' => 5000, 'reff_no' => 'MAP-REF'],
+                ['type' => 'sale', 'card_number' => '6281000000000099', 'amount' => 10000, 'reff_no' => 'MAP-SALE', 'kode_gate' => 1],
+                ['type' => 'refund', 'card_number' => '6281000000000099', 'amount' => 5000, 'reff_no' => 'MAP-REF', 'kode_gate' => 1],
             ],
         ])->assertOk();
 
-        $sale = CardTransaction::where('idempotency_key', 'sale:MAP-SALE')->first();
+        // ⭐ Key idempotensi = TURUNAN gate (`gate:{kodeGate}:{sha256(raw)}`),
+        //   supaya tipe antrean tetap terbaca lewat raw key yang di-hash.
+        $sale = CardTransaction::query()
+            ->where('idempotency_key', CardLedger::scopedIdempotencyKey('sale:MAP-SALE', 1))
+            ->first();
         $this->assertNotNull($sale, 'idempotency_key harus memakai tipe antrean');
         $this->assertSame('deduct', $sale->transaction_type, 'sale dipetakan ke deduct');
         $this->assertSame(-10000, $sale->diff);
+        $this->assertSame(1, (int) $sale->kode_gate);
 
-        $refund = CardTransaction::where('idempotency_key', 'refund:MAP-REF')->first();
+        $refund = CardTransaction::query()
+            ->where('idempotency_key', CardLedger::scopedIdempotencyKey('refund:MAP-REF', 1))
+            ->first();
         $this->assertNotNull($refund);
         $this->assertSame('refund', $refund->transaction_type);
         $this->assertSame(5000, $refund->diff);
@@ -239,7 +247,7 @@ class SyncApiTest extends TestCase
             'mid' => 'taman-kyai-langgeng', 'tid' => 'pos-taman-kyai-langgeng-1-0051', 'device_id' => 'DEV01',
             'batch_ref' => 'DEV01-IDEM',
             'items' => [
-                ['type' => 'topup', 'card_number' => '6281000000000099', 'amount' => 50000, 'reff_no' => 'SYNC-IDEM-1'],
+                ['type' => 'topup', 'card_number' => '6281000000000099', 'amount' => 50000, 'reff_no' => 'SYNC-IDEM-1', 'kode_gate' => 1],
             ],
         ];
 
@@ -257,7 +265,7 @@ class SyncApiTest extends TestCase
 
     public function test_same_reff_no_in_different_batch_is_not_recounted(): void
     {
-        $item = ['type' => 'topup', 'card_number' => '6281000000000099', 'amount' => 50000, 'reff_no' => 'SYNC-SAME-REFF'];
+        $item = ['type' => 'topup', 'card_number' => '6281000000000099', 'amount' => 50000, 'reff_no' => 'SYNC-SAME-REFF', 'kode_gate' => 1];
 
         $this->syncPost('/api/v1/sync/batch', [
             'mid' => 'taman-kyai-langgeng', 'tid' => 'pos-taman-kyai-langgeng-1-0051', 'device_id' => 'DEV01',
@@ -293,7 +301,7 @@ class SyncApiTest extends TestCase
             'mid' => 'taman-kyai-langgeng', 'tid' => 'pos-taman-kyai-langgeng-1-0051', 'device_id' => 'DEV01',
             'batch_ref' => 'DEV01-MIX',
             'items' => [
-                ['type' => 'topup', 'card_number' => '6281000000000099', 'amount' => 10000, 'reff_no' => 'SYNC-OK-1'],
+                ['type' => 'topup', 'card_number' => '6281000000000099', 'amount' => 10000, 'reff_no' => 'SYNC-OK-1', 'kode_gate' => 1],
                 ['type' => 'topup', 'card_number' => '0000000000000000', 'amount' => 10000, 'reff_no' => 'SYNC-BAD-1'],
             ],
         ])->assertOk()->json();
@@ -315,7 +323,7 @@ class SyncApiTest extends TestCase
             'mid' => 'taman-kyai-langgeng', 'tid' => 'pos-taman-kyai-langgeng-1-0051', 'device_id' => 'DEV01',
             'batch_ref' => 'DEV01-BADTYPE',
             'items' => [
-                ['type' => 'ngawur', 'card_number' => '6281000000000099', 'amount' => 1000, 'reff_no' => 'SYNC-X-1'],
+                ['type' => 'ngawur', 'card_number' => '6281000000000099', 'amount' => 1000, 'reff_no' => 'SYNC-X-1', 'kode_gate' => 1],
             ],
         ])->assertOk()->json();
 
@@ -330,7 +338,7 @@ class SyncApiTest extends TestCase
             'mid' => 'taman-kyai-langgeng', 'tid' => 'pos-taman-kyai-langgeng-1-0051', 'device_id' => 'DEV01',
             'batch_ref' => 'DEV01-ST-1',
             'items' => [
-                ['type' => 'topup', 'card_number' => '6281000000000099', 'amount' => 1000, 'reff_no' => 'SYNC-ST-1'],
+                ['type' => 'topup', 'card_number' => '6281000000000099', 'amount' => 1000, 'reff_no' => 'SYNC-ST-1', 'kode_gate' => 1],
             ],
         ])->assertOk();
 

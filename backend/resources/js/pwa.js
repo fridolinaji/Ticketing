@@ -921,11 +921,40 @@ Alpine.data('cardTopupApp', () => ({
     card: null,
     approval: null,
     receipt: null,
-    form: { amount: 0 },
+    form: { amount: 0, kode_gate: null },
     amounts: [10000, 25000, 50000, 100000, 150000, 250000],
+    // ⭐ O1 — daftar wahana (gate) untuk dipilih kasir.
+    //   Top-up generic WAJIB memilih wahana; tanpa pilihan server menolak.
+    wahana: [],
     busy: false,
     message: null,
     tone: 'info',
+
+    init() {
+        this.loadWahana();
+    },
+
+    async loadWahana() {
+        const res = normalizeCardResponse(
+            await getJson('/api/web/loket/card/wahana'),
+        );
+
+        if (!res.ok || !res.data || !Array.isArray(res.data.wahana)) {
+            this.wahana = [];
+            return;
+        }
+
+        this.wahana = res.data.wahana.map((w) => ({
+            kode_gate: Number(w.kode_gate),
+            name: String(w.name || w.product_name || ('Gate ' + w.kode_gate)),
+            fee: Number(w.fee || 0),
+        }));
+
+        // Default: wahana pertama — kasir tetap bisa mengganti.
+        if (this.wahana.length > 1 && this.form.kode_gate === null) {
+            this.form.kode_gate = this.wahana[0].kode_gate;
+        }
+    },
 
     async search() {
         this.busy = true;
@@ -955,6 +984,13 @@ Alpine.data('cardTopupApp', () => ({
     },
 
     async inquiry() {
+        // ⭐ O1 — tanpa pilihan wahana, jangan panggilan server (dia tolak).
+        if (!this.form.kode_gate) {
+            this.tone = 'error';
+            this.message = 'Pilih wahana lebih dulu — top-up hanya berlaku untuk satu gate.';
+            return;
+        }
+
         this.busy = true;
         this.message = null;
 
@@ -962,6 +998,7 @@ Alpine.data('cardTopupApp', () => ({
             card_uid: this.card ? this.card.card_uid : null,
             card_number: this.card ? this.card.card_number : null,
             amount: Number(this.form.amount || 0),
+            kode_gate: Number(this.form.kode_gate),
         }));
 
         this.busy = false;

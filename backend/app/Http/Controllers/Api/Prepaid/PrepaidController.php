@@ -133,6 +133,8 @@ class PrepaidController extends Controller
                 'card_deposit_amount'  => '0',
                 // ⭐ Alias eksplisit saldo prepaid (kartu belum terdaftar ⇒ 0).
                 'card_balance'         => '0',
+                // ⭐⭐ Tidak ada bucket per-gate untuk kartu tak terdaftar.
+                'gate_balances'        => [],
                 'is_block'             => false,
                 'is_exists'            => false,
                 'is_suspect'           => false,

@@ -62,6 +62,23 @@ class Card extends Model
         return $last !== null ? (int) $last : (int) $this->balance_cached;
     }
 
+    /**
+     * ⭐ Saldo per-gate untuk ditampilkan (D1).
+     *
+     * @return list<array{kode_gate:int,balance:int}>
+     */
+    public function gateBalancesPayload(): array
+    {
+        return $this->gateBalances()
+            ->orderBy('kode_gate')
+            ->get(['kode_gate', 'last_balance'])
+            ->map(fn ($b) => [
+                'kode_gate' => (int) $b->kode_gate,
+                'balance'   => (int) $b->last_balance,
+            ])
+            ->all();
+    }
+
     /** Ubah tanggal (Y-m-d / Y-m-d H:i:s) menjadi epoch detik sebagai String. */
     private function epochSeconds(?string $date): string
     {
@@ -100,6 +117,11 @@ class Card extends Model
             'card_deposit_amount'  => (string) $this->balance_cached,
             // ⭐ Alias eksplisit — dibaca LOKET untuk panel "Saldo:".
             'card_balance'         => (string) $this->balance_cached,
+            // ⭐⭐ SALDO PER-GATE (Fase 4 butir 7) — device/loket perlu
+            //   tahu saldo tiap wahana, bukan cuma total.
+            //   ⚠️ `kode_gate = 0` = bucket "belum dialokasikan" (backfill
+            //   Fase 6) — TETAP dikirim supaya nilainya tidak "hilang".
+            'gate_balances'        => $this->gateBalancesPayload(),
             'is_block'             => (bool) $this->is_block,
             'is_exists'            => true,
             'is_suspect'           => false,
