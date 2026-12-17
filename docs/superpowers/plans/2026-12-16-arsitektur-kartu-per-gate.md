@@ -514,6 +514,9 @@ request confirm dari device berbeda tidak mengkreditkan bucket salah.
 | Test | `backend/tests/Feature/Admin/AdminGateSectorMappingTest.php` — **11 test / 35 assertions** (writer, R2, R1, tenant isolation, validasi, auth, permission, view) |
 | Suite penuh | ✅ **690 passed / 2657 assertions / 0 failed / 0 errors** (exit 0) · JS ✅ **60 passed / 0 failed** |
 
+**Commit Fase 5: `dd564f3`** (`feat(admin): Fase 5 - writer mapping gate_sectors (terminal -> wahana)`)
+— 6 file · 657 insertions / 8 deletions. ⛔ `device-apps/` tidak di-stage (sesi paralel).
+
 **Bug nyata yang ditemukan & diperbaiki di fase ini:**
 - Query daftar sektor di `AdminTerminalController::index` → `merchant_id` & `active` **ambigu**
   (ada di `products` DAN `product_sectors`) ⇒ HTTP **500** di halaman Terminal/Gate.
