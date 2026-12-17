@@ -226,6 +226,20 @@ SEBELUM (2 langkah, salah satunya bisa gagal):     SESUDAH (1 langkah):
 
 **Tujuan:** angka pembanding yang tercatat **di dalam plan ini**.
 
+⭐ **ENVIRONMENT WAJIB — set sekali di awal, berlaku untuk semua task device di plan ini:**
+
+```bash
+# ⭐ Repo ini TIDAK punya Gradle wrapper (gradlew tidak ada) dan `java`
+# tidak ada di PATH shell non-login. Tanpa ini, build/test device gagal.
+export JAVA_HOME=/home/hype_amd/jdk17
+export ANDROID_HOME=/home/hype_amd/android-sdk
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+export PATH="$JAVA_HOME/bin:$PATH"
+
+# ⭐ Backend: /usr/bin/php TIDAK punya ext dom/mbstring/xmlwriter ⇒ PHPUnit gagal start.
+# Selalu pakai /home/hype_amd/.local/bin/php.
+```
+
 **Step 1: Baseline backend**
 
 ```bash
@@ -236,28 +250,66 @@ cd /home/hype_amd/workspace/ticketing-wahana/backend
 ⭐ **WAJIB pakai `/home/hype_amd/.local/bin/php`** — `/usr/bin/php` **tidak** punya ekstensi
 `dom`/`mbstring`/`xmlwriter` ⇒ PHPUnit gagal start dengan error extension.
 
-**Expected:** `Tests: 754 passed (2868 assertions)` · `OK`
+**Expected:** `Tests: 754, Assertions: 2868` · 0 failure/error
+
+⭐ **Baseline terukur 17 Des 2026:** `754 tests / 2868 assertions` · 0 failure ·
+durasi **08:04** (lambat karena `php artisan serve` di port 8010 jalan bersamaan —
+matikan dulu kalau perlu baseline lebih cepat).
 
 **Step 2: Baseline device (2 varian)**
 
+⭐ **WAJIB — repo ini TIDAK punya Gradle wrapper (`gradlew` tidak ada).** Gunakan
+gradle 8.13 yang terinstall + JDK 17 + Android SDK:
+
 ```bash
+export JAVA_HOME=/home/hype_amd/jdk17
+export ANDROID_HOME=/home/hype_amd/android-sdk
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+export PATH="$JAVA_HOME/bin:$PATH"
+
 cd /home/hype_amd/workspace/ticketing-wahana/device-apps
-./gradlew test --offline -q
+/home/hype_amd/gradle-8.13/bin/gradle test --no-daemon --console=plain
 ```
 
-**Expected:** 572 test methods per varian (Debug + Release) = 1144 eksekusi · 0 gagal
+**Expected:** **588** test methods per varian (Debug + Release) = **1176** eksekusi · 0 gagal
+
+⭐ **Baseline terukur 17 Des 2026** (dari XML report `build/test-results/`):
+`shared` 189 · `card-reader-vendor` 145 · `card-reader-nfc` 20 · `bridge` 102 · `gate` 75 · `loket` 57 ⇒ **588 per varian**.
+⭐ **6 modul** (lihat `settings.gradle.kts`) — jangan lupa `card-reader-vendor` & `card-reader-nfc` saat menghitung.
+
+⭐ **JANGAN pakai `./gradlew`** — wrapper tidak ada di repo ⇒ galat
+`timeout: failed to execute process: No such file or directory (os error 2)`.
+Dan **`java` tidak ada di PATH** shell non-login ⇒ tanpa `JAVA_HOME` build gagal
+`java: command not found`.
 
 **Step 3: Baseline JS**
 
+⭐ **WAJIB pakai wildcard** — `node --test tests/js/` **GAGAL** di Node 22
+(`Error: Cannot find module '.../tests/js'`). Yang benar:
+
 ```bash
 cd /home/hype_amd/workspace/ticketing-wahana/backend
-node --test tests/js/ 2>&1 | tail -5
+node --test "tests/js/*.test.mjs" 2>&1 | tail -8
 ```
 
-**Expected:** 66 passed · 0 failed
+**Expected:** `# tests 66` · `# pass 66` · `# fail 0`
 
-**Unit penghitungan:** "test methods per varian" untuk Gradle (2 varian × 572 = 1144
-eksekusi, **bukan** 1144 methods). Backend = test methods + assertions.
+**Unit penghitungan:** "test methods per varian" untuk Gradle (2 varian × 588 = 1176
+eksekusi, **bukan** 1176 methods). Backend = test methods + assertions.
+
+### Ringkasan Baseline Terukur (17 Des 2026) — WAJIB DIBANDINGKAN
+
+| Stack | Perintah | Angka terukur |
+|:--|:--|:--|
+| Backend | `/home/hype_amd/.local/bin/php vendor/bin/phpunit --no-coverage` | **754 tests / 2868 assertions** · 0 fail |
+| Device Debug | `gradle :shared :card-reader-vendor :card-reader-nfc :bridge :gate :loket` | **588 methods** · 0 fail |
+| Device Release | `gradle test` (termasuk Release) | **588 methods** · 0 fail |
+| Device total | 2 varian | **1176 eksekusi** · 0 fail |
+| JS | `node --test "tests/js/*.test.mjs"` | **66 pass / 0 fail** |
+
+⭐ **Angka device 588 dihitung dari 6 modul** (lihat `settings.gradle.kts`):
+`shared` 189 · `card-reader-vendor` 145 · `card-reader-nfc` 20 · `bridge` 102 ·
+`gate` 75 · `loket` 57.
 
 **STOP:** catat angka di sini, lanjut ke Fase 1.
 
@@ -1016,6 +1068,13 @@ leading slash, tanpa `api/`). Sama seperti `PrepaidController` sudah punya
 **Step 1: Tulis test gagal**
 
 ```kotlin
+import id.mdd.ticketing.shared.api.GateCardDeductRequest
+import id.mdd.ticketing.shared.api.PrepaidApi
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import retrofit2.http.POST
+
 class GateCardApiContractTest {
     @Test
     fun `endpoint kartu gate ada di PrepaidApi`() {
@@ -1063,10 +1122,12 @@ data class GateCardRollbackRequest(
 data class GateCardData(
     @SerialName("card_id") val cardId: Int = 0,
     @SerialName("card_uid") val cardUid: String = "",
+    @SerialName("card_number") val cardNumber: String? = null,
     @SerialName("kode_gate") val kodeGate: Int = 0,
     @SerialName("balance_before") val balanceBefore: Int = 0,
     @SerialName("balance_after") val balanceAfter: Int = 0,
     @SerialName("fee") val fee: Int = 0,
+    @SerialName("sufficient") val sufficient: Boolean = false,
     @SerialName("quota_remaining") val quotaRemaining: Int? = null,
     @SerialName("may_open_barrier") val mayOpenBarrier: Boolean = false,
     @SerialName("session_id") val sessionId: String = "",
@@ -1077,6 +1138,14 @@ data class GateCardData(
 ⭐ **Nama field response backend sudah terverifikasi** dari `CardGateService::deduct()`:
 `card_id`, `card_uid`, `kode_gate`, `balance_before`, `balance_after`, `fee`,
 `quota_remaining`, `may_open_barrier`, `session_id`, `reff_no`.
+
+⭐ **⭐ `inquiry()` return shape berbeda dari `deduct()`** (terverifikasi baris 58–68):
+`inquiry()` mengembalikan `card_uid`, `card_number`, `kode_gate`, `balance_before`,
+`fee`, `balance_after`, **`sufficient`**, `quota_remaining` — **TIDAK** punya
+`may_open_barrier`, `session_id`, `reff_no`.
+⇒ Karena itu `GateCardData` dipakai untuk kedua endpoint dengan default
+(`may_open_barrier=false`, `session_id=""`, `reff_no=""`) — field yang tidak dikirim
+server akan memakai nilai default. `sufficient` **wajib** ada di DTO (hanya di inquiry).
 
 ```kotlin
     /** ⭐ Endpoint kartu gate — server-authoritative (device.auth). */
@@ -1098,7 +1167,7 @@ baris 33).
 
 ```bash
 cd /home/hype_amd/workspace/ticketing-wahana/device-apps
-./gradlew :shared:testDebugUnitTest --tests "*GateCardApiContractTest" --offline
+/home/hype_amd/gradle-8.13/bin/gradle :shared:testDebugUnitTest --tests "*GateCardApiContractTest" --no-daemon --console=plain
 ```
 
 **Step 4: Commit**
@@ -1135,7 +1204,7 @@ Maka perlu nilai baru untuk "menunggu jawaban server".
 **Step 2: Jalankan regresi gate**
 
 ```bash
-./gradlew :gate:testDebugUnitTest --offline
+/home/hype_amd/gradle-8.13/bin/gradle :gate:testDebugUnitTest --no-daemon --console=plain
 ```
 
 ⭐ Menambah nilai enum bersifat **additive** — switch statement yang exhaustive di
@@ -1220,7 +1289,7 @@ class GateCardCoordinatorServerTest {
 
 ```bash
 cd /home/hype_amd/workspace/ticketing-wahana/device-apps
-./gradlew :gate:testDebugUnitTest --tests "*GateCardCoordinatorServerTest" --offline
+/home/hype_amd/gradle-8.13/bin/gradle :gate:testDebugUnitTest --tests "*GateCardCoordinatorServerTest" --no-daemon --console=plain
 ```
 
 **Step 3: Implementasi**
@@ -1345,7 +1414,7 @@ class GateCardCoordinator(
 **Step 4: Jalankan — harus PASS**
 
 ```bash
-./gradlew :gate:testDebugUnitTest --tests "*GateCardCoordinatorServerTest" --offline
+/home/hype_amd/gradle-8.13/bin/gradle :gate:testDebugUnitTest --tests "*GateCardCoordinatorServerTest" --no-daemon --console=plain
 ```
 
 **Step 5: Test lama yang harus ikut adaptsi**
@@ -1361,7 +1430,7 @@ menerima UID dari server saat mode "kartu dépôt"). **Jangan dihapus tanpa cek*
 **Step 6: Regresi gate**
 
 ```bash
-./gradlew :gate:testDebugUnitTest --offline
+/home/hype_amd/gradle-8.13/bin/gradle :gate:testDebugUnitTest --no-daemon --console=plain
 ```
 
 **Step 7: Commit**
@@ -1400,7 +1469,7 @@ Ganti `GateCardCoordinator(cardService = ...)` menjadi yang baru: reader + `gate
 **Step 4: Jalankan regresi**
 
 ```bash
-./gradlew :gate:testDebugUnitTest --offline
+/home/hype_amd/gradle-8.13/bin/gradle :gate:testDebugUnitTest --no-daemon --console=plain
 ```
 
 **Step 5: Commit**
@@ -1465,7 +1534,7 @@ menulis ulang, jangan menebak. Yang pasti: `registerCard()` sekarang memanggil
 **Step 3: Jalankan → PASS**
 
 ```bash
-./gradlew :loket:testDebugUnitTest --tests "*LoketCardCoordinatorServerTest" --offline
+/home/hype_amd/gradle-8.13/bin/gradle :loket:testDebugUnitTest --tests "*LoketCardCoordinatorServerTest" --no-daemon --console=plain
 ```
 
 **Step 4: Adaptasi test lama** — `LoketCardCoordinatorTest.kt` & `LoketTopUpOrderingTest.kt`
@@ -1566,13 +1635,13 @@ cd /home/hype_amd/workspace/ticketing-wahana/backend
 
 # Device (2 varian)
 cd /home/hype_amd/workspace/ticketing-wahana/device-apps
-./gradlew test --offline -q
-# Expected: ≥ 572 methods/varian, 0 failed
+/home/hype_amd/gradle-8.13/bin/gradle test --no-daemon --console=plain -q
+# Expected: ≥ 588 methods/varian, 0 failed
 
 # JS
 cd /home/hype_amd/workspace/ticketing-wahana/backend
-node --test tests/js/ 2>&1 | tail -3
-# Expected: 66 passed, 0 failed
+node --test "tests/js/*.test.mjs" 2>&1 | tail -8
+# Expected: # tests 66 / # pass 66 / # fail 0
 ```
 
 ---
@@ -1654,7 +1723,7 @@ P0 yang ditutup · update `Project-Map.md` §kartu.
 | 7 | **Nol write kartu** di jalur produksi | grep `writeBlock`/`dc_write_hex`/`activate()` di `gate/src/main` & `loket/src/main` ⇒ kosong | Repo-provable |
 | 8 | E2E alur kartu token UID | 10 skenario PASS di DB terisolasi | Repo-provable |
 | 9 | DB live tidak berubah | row count identik sebelum/sesudah | Repo-provable |
-| 10 | Regresi penuh | backend ≥ 754, device ≥ 572/varian, JS 66 | Repo-provable |
+| 10 | Regresi penuh | backend ≥ 754, device ≥ 588/varian, JS 66 | Repo-provable |
 | 11 | Key ceremony & status "Kunci perangkat: OK" | sudah terbukti di trial emulator (17 Des) | ✅ Selesai |
 | 12 | Baca UID di reader DECARD nyata | `dc_card_n_hex` terbukti 26 Nov 2026 | ✅ Selesai |
 | 13 | **Uji tablet asli + reader DECARD** | Butuh Aji tap kartu fisik | ⛔ **Field work** |
