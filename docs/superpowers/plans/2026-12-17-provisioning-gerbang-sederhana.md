@@ -1,7 +1,7 @@
 # Plan — Provisioning Gerbang Sederhana (Opsi A: Base URL + Kode Gate + Kode Pairing)
 
 **Tanggal:** 2026-12-17
-**Status:** DISETUJUI — Fase 0–5 selesai; Fase 6: backend 754/2868, JS 66/66, E2E 15/15 lulus dan DB live identik; review independen + regresi perangkat/build APK dari snapshot bersih masih berjalan
+**Status:** SELESAI — Fase 0–6 tuntas; backend 754/2868, device 572×2 varian, JS 66/66, E2E 15/15 lulus; DB live identik; APK release signed tersalin; commit `0bfa9c1` + `9893fca`
 **Catatan koreksi (hasil verifikasi kode, 17 Des 2026):** `DolanResponse::RC_OK = 200`
 (bukan 0) ⇒ device hanya parse body bila HTTP 200 dan `response.code = 200`.
 `Str::password(40)` tersedia (`Illuminate\Support\Str::password`) dan sudah dipakai
