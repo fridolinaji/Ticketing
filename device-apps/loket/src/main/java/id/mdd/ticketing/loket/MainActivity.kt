@@ -28,7 +28,7 @@ import id.mdd.ticketing.cardreadervendor.UsbReaderProvider
 import id.mdd.ticketing.cardreadervendor.VenuePayloadProvider
 import id.mdd.ticketing.shared.device.DeviceConfig
 import id.mdd.ticketing.shared.device.DeviceSettings
-import id.mdd.ticketing.shared.device.DeviceSetupScreen
+import id.mdd.ticketing.shared.device.LegacyDeviceSetupScreen
 import id.mdd.ticketing.shared.network.ApiClientFactory
 import id.mdd.ticketing.shared.gate.DeviceKeyCeremony
 import id.mdd.ticketing.shared.gate.DeviceKeyInstaller
@@ -100,7 +100,7 @@ class MainActivity : ComponentActivity() {
 
                     if (!settings.isConfigured) {
                         val scope = rememberCoroutineScope()
-                        DeviceSetupScreen(
+                        LegacyDeviceSetupScreen(
                             initial = settings,
                             onSave = { new -> scope.launch { config.save(new) } },
                         )

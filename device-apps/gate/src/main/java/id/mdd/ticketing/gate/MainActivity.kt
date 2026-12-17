@@ -11,7 +11,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -26,8 +25,9 @@ import id.mdd.ticketing.bridge.android.BridgeLauncher
 import id.mdd.ticketing.bridge.card.CardServiceFactory
 import id.mdd.ticketing.shared.api.PrepaidApi
 import id.mdd.ticketing.shared.device.DeviceConfig
-import id.mdd.ticketing.shared.device.DeviceSetupScreen
+import id.mdd.ticketing.shared.device.DevicePairingClient
 import id.mdd.ticketing.shared.device.DeviceSettings
+import id.mdd.ticketing.shared.device.DeviceSetupScreen
 import id.mdd.ticketing.shared.gate.DeviceKeyCeremony
 import id.mdd.ticketing.shared.gate.DeviceKeyInstaller
 import id.mdd.ticketing.shared.gate.DeviceKeyReadiness
@@ -36,7 +36,6 @@ import id.mdd.ticketing.shared.gate.KeyCeremonyClient
 import id.mdd.ticketing.shared.network.ApiClientFactory
 import id.mdd.ticketing.cardreadervendor.MddNativeEngine
 import id.mdd.ticketing.cardreadervendor.VenuePayloadProvider
-import kotlinx.coroutines.launch
 
 /**
  * ⭐ Gate
@@ -67,11 +66,22 @@ class MainActivity : ComponentActivity() {
                     val settings by config.settings.collectAsState(initial = DeviceSettings())
 
                     if (!settings.isConfigured) {
-                        // ⭐ Layar setup — device baru belum punya konfigurasi.
-                        val scope = rememberCoroutineScope()
+                        // ⭐ Opsi A — setup Gate hanya 3 field. SN diambil dari Android ID;
+                        //   token/shared key/terminal/mid diterima dari endpoint pairing.
+                        val pairingClient = remember { DevicePairingClient() }
+                        val deviceSn = remember {
+                            android.provider.Settings.Secure.getString(
+                                applicationContext.contentResolver,
+                                android.provider.Settings.Secure.ANDROID_ID,
+                            )?.takeIf { it.isNotBlank() && it != "9774d56d682e549c" }
+                                ?.let { "ANDROID-$it" }
+                                .orEmpty()
+                        }
                         DeviceSetupScreen(
                             initial = settings,
-                            onSave = { new -> scope.launch { config.save(new) } },
+                            deviceSn = deviceSn,
+                            pairingClient = pairingClient,
+                            onSave = { new -> config.save(new) },
                         )
                     } else {
                         val factory = remember(settings) {

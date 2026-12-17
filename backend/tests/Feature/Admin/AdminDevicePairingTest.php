@@ -3,6 +3,7 @@
 namespace Tests\Feature\Admin;
 
 use App\Models\DevicePairingCode;
+use App\Models\GateSector;
 use App\Models\Merchant;
 use App\Models\Product;
 use App\Models\ProductPrice;
@@ -10,6 +11,7 @@ use App\Models\ProductSector;
 use App\Models\Terminal;
 use App\Models\TerminalType;
 use App\Models\User;
+use Database\Seeders\ReferenceDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -33,13 +35,14 @@ class AdminDevicePairingTest extends TestCase
     use RefreshDatabase;
 
     private User $admin;
+
     private Merchant $merchant;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->seed(\Database\Seeders\ReferenceDataSeeder::class);
+        $this->seed(ReferenceDataSeeder::class);
 
         $this->admin = User::where('username', 'admin')->firstOrFail();
         $this->merchant = Merchant::where('code', 'taman-kyai-langgeng')->firstOrFail();
@@ -84,6 +87,26 @@ class AdminDevicePairingTest extends TestCase
         $this->assertMatchesRegularExpression('/^\d{6}$/', (string) $session->get('pairing_code'));
     }
 
+    public function test_kode_pairing_tidak_muncul_setelah_refresh_halaman(): void
+    {
+        $terminal = $this->gateTerminal('gate-pair-admin-refresh');
+        $this->mapToGate($terminal, 310);
+
+        $issued = $this->actingAs($this->admin)
+            ->post('/admin/terminal/'.$terminal->id.'/pairing-code');
+
+        $issued->assertRedirect();
+        $code = (string) $issued->getSession()->get('pairing_code');
+        $this->assertMatchesRegularExpression('/^\d{6}$/', $code);
+
+        $firstView = $this->actingAs($this->admin)->get('/admin/terminal');
+        $firstView->assertOk()->assertSee($code);
+
+        // Refresh berikutnya tidak boleh mengungkap ulang kode yang sama.
+        $secondView = $this->actingAs($this->admin)->get('/admin/terminal');
+        $secondView->assertOk()->assertDontSee($code);
+    }
+
     public function test_admin_tidak_pernah_lihat_device_token_atau_shared_key(): void
     {
         $terminal = $this->gateTerminal('gate-pair-admin-3');
@@ -119,9 +142,9 @@ class AdminDevicePairingTest extends TestCase
             ['merchant_id' => $this->merchant->id, 'terminal_code' => 'pos-pair-admin-4'],
             [
                 'terminal_type_id' => $type->id,
-                'name'             => 'POS Pairing',
-                'online'           => false,
-                'active'           => true,
+                'name' => 'POS Pairing',
+                'online' => false,
+                'active' => true,
             ]
         );
 
@@ -154,9 +177,9 @@ class AdminDevicePairingTest extends TestCase
             ['merchant_id' => $tenantLain->id, 'terminal_code' => 'gate-pair-tenant-lain'],
             [
                 'terminal_type_id' => $type->id,
-                'name'             => 'Gerbang Tenant Lain',
-                'online'           => false,
-                'active'           => true,
+                'name' => 'Gerbang Tenant Lain',
+                'online' => false,
+                'active' => true,
             ]
         );
 
@@ -201,12 +224,12 @@ class AdminDevicePairingTest extends TestCase
             ['merchant_id' => $this->merchant->id, 'terminal_code' => $code],
             [
                 'terminal_type_id' => $type->id,
-                'name'             => 'Gerbang Pairing Admin',
-                'bank_code'        => 'BCA',
-                'bank_mid'         => 'taman-kyai-langgeng',
-                'bank_tid'         => $code,
-                'online'           => false,
-                'active'           => true,
+                'name' => 'Gerbang Pairing Admin',
+                'bank_code' => 'BCA',
+                'bank_mid' => 'taman-kyai-langgeng',
+                'bank_tid' => $code,
+                'online' => false,
+                'active' => true,
             ]
         );
     }
@@ -216,10 +239,10 @@ class AdminDevicePairingTest extends TestCase
         $product = Product::updateOrCreate(
             ['merchant_id' => $this->merchant->id, 'code' => 'WHA-PAIRADM-'.$kodeGate],
             [
-                'name'         => 'Wahana Pairing Admin '.$kodeGate,
+                'name' => 'Wahana Pairing Admin '.$kodeGate,
                 'product_type' => 'wahana',
-                'price'        => 50000,
-                'active'       => true,
+                'price' => 50000,
+                'active' => true,
             ]
         );
 
@@ -233,7 +256,7 @@ class AdminDevicePairingTest extends TestCase
             ['quota_number' => 100, 'sector_name' => 'Sektor '.$kodeGate, 'active' => true]
         );
 
-        \App\Models\GateSector::updateOrCreate(
+        GateSector::updateOrCreate(
             ['merchant_id' => $this->merchant->id, 'terminal_id' => $terminal->id, 'product_sector_id' => $sector->id],
             ['quota_number' => 100]
         );

@@ -2,11 +2,15 @@
 
 namespace App\Services\Device;
 
+use App\Exceptions\DevicePairingException;
 use App\Models\DeviceCredential;
 use App\Models\DevicePairingCode;
+use App\Models\ProductSector;
 use App\Models\Terminal;
 use App\Models\TerminalType;
 use App\Services\Gate\DeviceKeyService;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
@@ -52,9 +56,7 @@ class DevicePairingService
     /** ⭐ Panjang device token (karakter). */
     public const TOKEN_LENGTH = 40;
 
-    public function __construct(private readonly DeviceKeyService $keys)
-    {
-    }
+    public function __construct(private readonly DeviceKeyService $keys) {}
 
     // ═══════════════════════════════════════════════════════════════════
     // Terbitkan kode (sisi admin)
@@ -63,7 +65,7 @@ class DevicePairingService
     /**
      * Terbitkan pairing code untuk 1 terminal.
      *
-     * @return array{code:string,expires_at:\Illuminate\Support\Carbon,terminal_code:string,kode_gate:int}
+     * @return array{code:string,expires_at:Carbon,terminal_code:string,kode_gate:int}
      */
     public function issue(int $terminalId, int $merchantId, int $kodeGate, ?int $createdBy = null): array
     {
@@ -72,11 +74,11 @@ class DevicePairingService
             ->find($terminalId);
 
         if ($terminal === null) {
-            throw new \InvalidArgumentException('Terminal tidak ditemukan.');
+            throw DevicePairingException::invalidTerminal('Terminal tidak ditemukan.');
         }
 
         if (! $terminal->active) {
-            throw new \InvalidArgumentException('Terminal tidak aktif.');
+            throw DevicePairingException::invalidTerminal('Terminal tidak aktif.');
         }
 
         // ⭐ Hanya terminal bertipe GATE (wire contract code '2').
@@ -86,7 +88,7 @@ class DevicePairingService
             ->exists();
 
         if (! $isGate) {
-            throw new \InvalidArgumentException(
+            throw DevicePairingException::invalidTerminal(
                 'Pairing hanya untuk terminal bertipe Gate.'
             );
         }
@@ -97,14 +99,14 @@ class DevicePairingService
         $mappedGate = $this->mappedGateOf($terminal, $merchantId);
 
         if ($mappedGate === null) {
-            throw new \InvalidArgumentException(
+            throw DevicePairingException::invalidMapping(
                 'Terminal ini belum dipetakan ke wahana (gate_sectors). '
                 .'Petakan dulu di halaman Terminal.'
             );
         }
 
         if ($mappedGate !== $kodeGate) {
-            throw new \InvalidArgumentException(
+            throw DevicePairingException::invalidMapping(
                 "Terminal ini terpakai untuk kode gate {$mappedGate}, bukan {$kodeGate}."
             );
         }
@@ -117,18 +119,18 @@ class DevicePairingService
         DevicePairingCode::create([
             'merchant_id' => $merchantId,
             'terminal_id' => $terminal->id,
-            'kode_gate'   => $kodeGate,
+            'kode_gate' => $kodeGate,
             // ⭐ Hash, bukan plaintext.
-            'code_hash'   => Hash::make($code),
-            'expires_at'  => $expiresAt,
-            'created_by'  => $createdBy,
+            'code_hash' => Hash::make($code),
+            'expires_at' => $expiresAt,
+            'created_by' => $createdBy,
         ]);
 
         return [
-            'code'          => $code,
-            'expires_at'    => $expiresAt,
+            'code' => $code,
+            'expires_at' => $expiresAt,
             'terminal_code' => (string) $terminal->terminal_code,
-            'kode_gate'     => $kodeGate,
+            'kode_gate' => $kodeGate,
         ];
     }
 
@@ -146,99 +148,120 @@ class DevicePairingService
         $code = trim($code);
 
         if (! preg_match('/^\d{6}$/', $code)) {
-            throw new \InvalidArgumentException('Kode pairing harus 6 digit angka.');
+            throw DevicePairingException::invalidCode('Kode pairing harus 6 digit angka.');
         }
 
-        // ⭐ Cari pairing AKTIF untuk gate ini. Kode disimpan bcrypt ⇒ tidak bisa
-        //   difilter `WHERE code_hash = ...` ⇒ ambil kandidat aktif & cek satu
-        //   per satu dengan Hash::check.
-        $candidates = DevicePairingCode::query()
-            ->where('kode_gate', $kodeGate)
-            ->active()
-            ->orderByDesc('id')
-            ->get();
+        // ⭐ Atomic one-time redemption: lock the matching active pairing row,
+        //   replace the token, create/provision the credential and mark consumed
+        //   in one transaction. Any failure rolls the entire operation back.
+        return DB::transaction(function () use ($kodeGate, $code, $sn): array {
+            // ⭐ Cari pairing AKTIF untuk gate ini. Kode disimpan bcrypt ⇒ tidak bisa
+            //   difilter `WHERE code_hash = ...` ⇒ ambil kandidat aktif & cek satu
+            //   per satu dengan Hash::check.
+            $candidates = DevicePairingCode::query()
+                ->where('kode_gate', $kodeGate)
+                ->active()
+                ->orderByDesc('id')
+                ->lockForUpdate()
+                ->get();
 
-        $matched = null;
+            $matches = [];
 
-        foreach ($candidates as $candidate) {
-            if (Hash::check($code, $candidate->code_hash)) {
-                $matched = $candidate;
-                break;
+            foreach ($candidates as $candidate) {
+                if (Hash::check($code, $candidate->code_hash)) {
+                    $matches[] = $candidate;
+                }
             }
-        }
 
-        if ($matched === null) {
-            throw new \InvalidArgumentException(
-                'Kode pairing salah atau kedaluwarsa. Minta kode baru ke admin.'
-            );
-        }
+            if ($matches === []) {
+                throw DevicePairingException::invalidCode(
+                    'Kode pairing salah atau kedaluwarsa. Minta kode baru ke admin.'
+                );
+            }
 
-        // ⭐ Kode sudah terikat 1 terminal ⇒ TIDAK ada lagi tebak-terminal.
-        $terminal = Terminal::query()
-            ->where('merchant_id', $matched->merchant_id)
-            ->find($matched->terminal_id);
+            // ⭐ Pairing code hanya 6 digit; collision acak pada gate bersama
+            //   tidak boleh memilih terminal secara diam-diam. Tolak semua match.
+            if (count($matches) > 1) {
+                throw DevicePairingException::invalidCode(
+                    'Kode pairing ambigu. Minta admin menerbitkan kode baru.'
+                );
+            }
 
-        if ($terminal === null) {
-            throw new \InvalidArgumentException('Terminal tidak ditemukan.');
-        }
+            $matched = $matches[0];
 
-        if (! $terminal->active) {
-            throw new \InvalidArgumentException('Terminal tidak aktif.');
-        }
+            // ⭐ Kode sudah terikat 1 terminal ⇒ TIDAK ada lagi tebak-terminal.
+            $terminal = Terminal::query()
+                ->where('merchant_id', $matched->merchant_id)
+                ->lockForUpdate()
+                ->find($matched->terminal_id);
 
-        // ⭐ Fail-closed: mapping terminal → gate harus MASIH sama seperti saat
-        //   kode diterbitkan. Kalau mapping berubah/diubah admin ⇒ tolak.
-        $mappedGate = $this->mappedGateOf($terminal, (int) $matched->merchant_id);
+            if ($terminal === null) {
+                throw DevicePairingException::invalidTerminal('Terminal tidak ditemukan.');
+            }
 
-        if ($mappedGate !== $kodeGate) {
-            throw new \InvalidArgumentException(
-                'Mapping gerbang sudah berubah. Minta kode pairing baru ke admin.'
-            );
-        }
+            if (! $terminal->active) {
+                throw DevicePairingException::invalidTerminal('Terminal tidak aktif.');
+            }
 
-        // ⭐ Credential dibuat otomatis bila belum ada — pairing menggantikan
-        //   setup manual (`gate:device-key`).
-        $credential = DeviceCredential::query()
-            ->where('merchant_id', $matched->merchant_id)
-            ->where('terminal_code', $terminal->terminal_code)
-            ->first();
+            // ⭐ Fail-closed: mapping terminal → gate harus MASIH sama seperti saat
+            //   kode diterbitkan. Kalau mapping berubah/diubah admin ⇒ tolak.
+            $mappedGate = $this->mappedGateOf($terminal, (int) $matched->merchant_id);
 
-        if ($credential === null) {
-            $credential = new DeviceCredential([
-                'merchant_id'    => $matched->merchant_id,
-                'terminal_id'    => $terminal->id,
-                'terminal_code'  => (string) $terminal->terminal_code,
-                'enable_mdd_card' => true,
-            ]);
-        }
+            if ($mappedGate !== $kodeGate) {
+                throw DevicePairingException::invalidMapping(
+                    'Mapping gerbang sudah berubah. Minta kode pairing baru ke admin.'
+                );
+            }
 
-        // ⭐ Token BARU — token lama tidak dibocorkan & tidak lagi berlaku.
-        $deviceToken = Str::password(self::TOKEN_LENGTH);
+            // ⭐ Credential dibuat otomatis bila belum ada — pairing menggantikan
+            //   setup manual (`gate:device-key`).
+            $credential = DeviceCredential::query()
+                ->where('merchant_id', $matched->merchant_id)
+                ->where('terminal_code', $terminal->terminal_code)
+                ->first();
 
-        $credential->forceFill([
-            'token_hash'       => Hash::make($deviceToken),
-            'debug_token_hash' => Hash::make($deviceToken),
-            'debug_token'      => null,
-            'sn'               => $sn !== '' ? $sn : $credential->sn,
-        ])->save();
+            if ($credential === null) {
+                $credential = new DeviceCredential([
+                    'merchant_id' => $matched->merchant_id,
+                    'terminal_id' => $terminal->id,
+                    'terminal_code' => (string) $terminal->terminal_code,
+                    'enable_mdd_card' => true,
+                ]);
+            }
 
-        // ⭐ Tandai dipakai (sekali pakai) — sebelum return, supaya kode yang
-        //   sama tidak bisa dipakai device lain.
-        $matched->forceFill([
-            'consumed_at'    => now(),
-            'consumed_by_sn' => $sn,
-        ])->save();
+            // ⭐ Token BARU — token lama tidak dibocorkan & tidak lagi berlaku.
+            $deviceToken = Str::password(self::TOKEN_LENGTH);
 
-        // ⭐ Shared key per-device dari DeviceKeyService (tidak pernah hardcode).
-        $sharedKeyHex = $this->keys->exportHex($credential->fresh());
+            $credential->forceFill([
+                'token_hash' => Hash::make($deviceToken),
+                'debug_token_hash' => Hash::make($deviceToken),
+                'debug_token' => null,
+                'sn' => $sn !== '' ? $sn : $credential->sn,
+            ])->save();
 
-        return [
-            'terminal_code'  => (string) $terminal->terminal_code,
-            'device_token'   => $deviceToken,
-            'shared_key_hex' => $sharedKeyHex,
-            'sn'             => (string) ($sn !== '' ? $sn : $credential->sn),
-            'kode_gate'      => $kodeGate,
-        ];
+            // ⭐ Tandai dipakai (sekali pakai) — sebelum return, supaya kode yang
+            //   sama tidak bisa dipakai device lain.
+            $matched->forceFill([
+                'consumed_at' => now(),
+                'consumed_by_sn' => $sn,
+            ])->save();
+
+            // ⭐ Shared key per-device dari DeviceKeyService (tidak pernah hardcode).
+            $sharedKeyHex = $this->keys->exportHex($credential->fresh());
+
+            return [
+                'terminal_code' => (string) $terminal->terminal_code,
+                'device_token' => $deviceToken,
+                'shared_key_hex' => $sharedKeyHex,
+                'sn' => (string) ($sn !== '' ? $sn : $credential->sn),
+                'kode_gate' => $kodeGate,
+                // ⭐ Merchant code dibutuhkan prepaid deduct (`mid`); bukan ID internal.
+                'mid' => (string) ($matched->merchant?->code ?? ''),
+                // ⭐ Untuk jejak audit saja — controller membuangnya sebelum
+                //   mengirim ke device (info internal tenant).
+                'merchant_id' => (int) $matched->merchant_id,
+            ];
+        });
     }
 
     // ── internal ─────────────────────────────────────────────────────────
@@ -254,7 +277,7 @@ class DevicePairingService
      */
     private function mappedGateOf(Terminal $terminal, int $merchantId): ?int
     {
-        $gates = \App\Models\ProductSector::query()
+        $gates = ProductSector::query()
             ->join('gate_sectors', 'gate_sectors.product_sector_id', '=', 'product_sectors.id')
             ->where('product_sectors.merchant_id', $merchantId)
             ->where('gate_sectors.merchant_id', $merchantId)
@@ -270,7 +293,7 @@ class DevicePairingService
 
         // ⭐ Ambigu (1 terminal → >1 gate) ⇒ fail-closed, jangan asal pilih.
         if (count($gates) > 1) {
-            throw new \InvalidArgumentException(
+            throw DevicePairingException::invalidMapping(
                 'Terminal ini dipetakan ke lebih dari satu kode gate. '
                 .'Perbaiki mapping di halaman Terminal.'
             );

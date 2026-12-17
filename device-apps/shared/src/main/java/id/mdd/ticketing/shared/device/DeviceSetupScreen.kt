@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.sp
  * pernah dikirim ke server.
  */
 @Composable
-fun DeviceSetupScreen(
+fun LegacyDeviceSetupScreen(
     initial: DeviceSettings,
     onSave: (DeviceSettings) -> Unit,
 ) {

@@ -14,6 +14,8 @@ use App\Models\Terminal;
 use App\Models\TerminalType;
 use App\Services\Device\DevicePairingService;
 use App\Services\Gate\DeviceKeyService;
+use App\Services\Gate\KeyMaterial;
+use Database\Seeders\ReferenceDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
@@ -40,13 +42,14 @@ class DevicePairingServiceTest extends TestCase
     use RefreshDatabase;
 
     private Merchant $merchant;
+
     private DevicePairingService $service;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->seed(\Database\Seeders\ReferenceDataSeeder::class);
+        $this->seed(ReferenceDataSeeder::class);
 
         $this->merchant = Merchant::where('code', 'taman-kyai-langgeng')->firstOrFail();
         $this->service = app(DevicePairingService::class);
@@ -110,9 +113,9 @@ class DevicePairingServiceTest extends TestCase
             ['merchant_id' => $this->merchant->id, 'terminal_code' => 'pos-pair-issue-3'],
             [
                 'terminal_type_id' => $type->id,
-                'name'             => 'POS Pairing',
-                'online'           => false,
-                'active'           => true,
+                'name' => 'POS Pairing',
+                'online' => false,
+                'active' => true,
             ]
         );
 
@@ -161,6 +164,38 @@ class DevicePairingServiceTest extends TestCase
     // 2. Tukar kode → kredensial
     // ═══════════════════════════════════════════════════════════════════
 
+    public function test_redeem_kode_collision_gate_shared_ditolak_fail_closed(): void
+    {
+        $terminalA = $this->gateTerminal('gate-pair-collision-a');
+        $terminalB = $this->gateTerminal('gate-pair-collision-b');
+        $this->mapToGate($terminalA, 122);
+        $this->mapToGate($terminalB, 122);
+
+        $code = '410203';
+        foreach ([$terminalA, $terminalB] as $terminal) {
+            DevicePairingCode::create([
+                'merchant_id' => $this->merchant->id,
+                'terminal_id' => $terminal->id,
+                'kode_gate' => 122,
+                'code_hash' => Hash::make($code),
+                'expires_at' => now()->addMinutes(15),
+            ]);
+        }
+
+        // Collision acak tidak boleh memilih terminal pertama/terakhir.
+        try {
+            $this->service->redeem(122, $code, 'SN-COLLISION-001');
+            $this->fail('Collision pairing harus ditolak fail-closed.');
+        } catch (DevicePairingException $e) {
+            $this->assertSame(600, $e->pairingCode);
+        }
+
+        $this->assertSame(
+            2,
+            DevicePairingCode::where('kode_gate', 122)->whereNull('consumed_at')->count(),
+        );
+    }
+
     public function test_redeem_sukses_mengembalikan_kredensial_lengkap(): void
     {
         $terminal = $this->gateTerminal('gate-pair-redeem-1');
@@ -206,6 +241,33 @@ class DevicePairingServiceTest extends TestCase
         $row = DevicePairingCode::where('terminal_id', $terminal->id)->firstOrFail();
         $this->assertNotNull($row->consumed_at);
         $this->assertSame('SN-TEST-002', $row->consumed_by_sn);
+    }
+
+    public function test_kegagalan_shared_key_membatalkan_consumption_dan_credential(): void
+    {
+        $terminal = $this->gateTerminal('gate-pair-redeem-atomic');
+        $this->mapToGate($terminal, 121);
+        $issued = $this->service->issue($terminal->id, (int) $this->merchant->id, 121, null);
+
+        $keys = \Mockery::mock(DeviceKeyService::class, [app(KeyMaterial::class)]);
+        $keys->shouldReceive('exportHex')->once()->andThrow(new \RuntimeException('key export failed'));
+        $failingService = new DevicePairingService($keys);
+
+        try {
+            $failingService->redeem(121, $issued['code'], 'SN-ATOMIC-001');
+            $this->fail('Pairing harus melempar error bila shared key gagal dibuat.');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('key export failed', $e->getMessage());
+        }
+
+        // ⭐ Gagal di tengah jalan tidak menghabiskan kode atau meninggalkan
+        //   credential/token setengah jadi.
+        $row = DevicePairingCode::where('terminal_id', $terminal->id)->firstOrFail();
+        $this->assertNull($row->consumed_at);
+        $this->assertDatabaseMissing('device_credentials', [
+            'merchant_id' => $this->merchant->id,
+            'terminal_code' => $terminal->terminal_code,
+        ]);
     }
 
     public function test_redeem_kode_sudah_dipakai_ditolak(): void
@@ -303,12 +365,12 @@ class DevicePairingServiceTest extends TestCase
             ['merchant_id' => $this->merchant->id, 'terminal_code' => $code],
             [
                 'terminal_type_id' => $type->id,
-                'name'             => 'Gerbang Pairing Test',
-                'bank_code'        => 'BCA',
-                'bank_mid'         => 'taman-kyai-langgeng',
-                'bank_tid'         => $code,
-                'online'           => false,
-                'active'           => true,
+                'name' => 'Gerbang Pairing Test',
+                'bank_code' => 'BCA',
+                'bank_mid' => 'taman-kyai-langgeng',
+                'bank_tid' => $code,
+                'online' => false,
+                'active' => true,
             ]
         );
     }
@@ -317,12 +379,12 @@ class DevicePairingServiceTest extends TestCase
     private function mapToGate(Terminal $terminal, int $kodeGate): void
     {
         $product = Product::updateOrCreate(
-            ['merchant_id' => $this->merchant->id, 'code' => 'WHA-PAIR-' . $kodeGate],
+            ['merchant_id' => $this->merchant->id, 'code' => 'WHA-PAIR-'.$kodeGate],
             [
-                'name'         => 'Wahana Pairing ' . $kodeGate,
+                'name' => 'Wahana Pairing '.$kodeGate,
                 'product_type' => 'wahana',
-                'price'        => 50000,
-                'active'       => true,
+                'price' => 50000,
+                'active' => true,
             ]
         );
 
@@ -334,10 +396,10 @@ class DevicePairingServiceTest extends TestCase
         $sector = ProductSector::updateOrCreate(
             ['merchant_id' => $this->merchant->id, 'kode_gate' => $kodeGate],
             [
-                'product_id'   => $product->id,
-                'sector_name'  => 'Sektor Pairing ' . $kodeGate,
+                'product_id' => $product->id,
+                'sector_name' => 'Sektor Pairing '.$kodeGate,
                 'quota_number' => 50,
-                'active'       => true,
+                'active' => true,
             ]
         );
 
@@ -352,11 +414,11 @@ class DevicePairingServiceTest extends TestCase
         return DeviceCredential::updateOrCreate(
             ['merchant_id' => $this->merchant->id, 'terminal_code' => $terminal->terminal_code],
             [
-                'terminal_id'      => $terminal->id,
-                'token_hash'       => Hash::make($token ?? 'TOKEN-AWAL'),
+                'terminal_id' => $terminal->id,
+                'token_hash' => Hash::make($token ?? 'TOKEN-AWAL'),
                 'debug_token_hash' => Hash::make($token ?? 'TOKEN-AWAL'),
-                'sn'               => 'SN-' . strtoupper(substr(md5($terminal->terminal_code), 0, 8)),
-                'enable_mdd_card'  => true,
+                'sn' => 'SN-'.strtoupper(substr(md5($terminal->terminal_code), 0, 8)),
+                'enable_mdd_card' => true,
             ]
         );
     }
