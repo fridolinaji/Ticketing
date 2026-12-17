@@ -551,6 +551,10 @@ request confirm dari device berbeda tidak mengkreditkan bucket salah.
 | Test | `backend/tests/Feature/Card/CardBackfillGateBalanceTest.php` — **9 test / 31 assertions** (RED 9 failed → GREEN 9 passed) |
 | Suite penuh | ✅ **699 passed / 2689 assertions / 0 failed / 0 errors** (exit 0) · JS ✅ **60 passed / 0 failed** |
 
+**Commit Fase 6: `80b7ecd`** (`feat(card): Fase 6 - backfill saldo lama ke bucket per-kode_gate`)
+— 3 file · 815 insertions / 1 deletion. ⛔ `device-apps/` tidak di-stage (sesi paralel).
+File backup data live disimpan **di luar repo** (`~/.hermes/profiles/ticketing/cache/scratch/backup/`).
+
 **Semantik bucket (penting):** bucket dibangun dari **running sum `diff`** tiap transaksi
 (urut `id`), bukan dari `prev/last_balance` global lama — nilai global tak bisa
 dipeisah ke per-gate tanpa tebakan. `diff` bucket = `last_balance − prev_balance`
