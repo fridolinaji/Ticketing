@@ -525,13 +525,36 @@ request confirm dari device berbeda tidak mengkreditkan bucket salah.
   di halaman Gate (`master.gate`) ⇒ user gate-only dapat **403** saat menyimpan.
   Fix: `permission:master.terminal,master.gate` (middleware sudah mendukung OR).
 
-### Fase 6 — Backfill data live ⚠️
+### Fase 6 — Backfill data live ⚠️ ✅ SELESAI
 **STOP:** backup terverifikasi **ada & tidak kosong** sebelum apa pun; selisih rupiah **= 0**.
 
 - Backup → verifikasi → **baru** mutate.
 - Atribusi via `terminal_id` (D5); sisanya → bucket 0 + daftar alokasi manual.
 - Tulis `card_transactions.kode_gate`; bangun `card_gate_balances`; agregat di-backfill.
 - **Jangan** menyentuh data real tanpa backup (Hard Rule 12/13).
+
+**Hasil Fase 6 (2026-12-17):**
+
+| Item | Detail |
+|:--|:--|
+| Command | `php artisan card:backfill-gate-balances --backup=<file> [--dry-run] [--merchant=N]` |
+| Guard backup | Tanpa `--backup` valid ⇒ **berhenti, tidak mutate** (exit 1). Backup kosong / tak ada ⇒ **ditolak** |
+| Mutasi | **SATU transaksi DB** ⇒ gagal ⇒ rollback otomatis |
+| ⭐ STOP #1 | Backup `ticketing_pre_fase6_backfill_20261217_083015.sql` = **212.527 bytes**, ada & **tidak kosong** (diverifikasi SEBELUM mutate) |
+| ⭐ STOP #2 | **Selisih rupiah = 0** untuk 2 kartu — diverifikasi independen via SQL (bukan cuma output command): `bucket_sum − balance_cached = 0` untuk kartu 11 & 12 |
+| D5 atribusi | `terminal_id` → `gate_sectors` → `product_sectors.kode_gate`. 4 transaksi legacy ⇒ **4 teratribusi** (`kode_gate=1`, terminal 1 → sektor 1), **0 tak teratribusi** |
+| Bucket | `card_gate_balances`: kartu 11 → gate 1 = **75000**; kartu 12 → gate 1 = **100000** |
+| Agregat | `card_balances` + `cards.balance_cached` di-backfill dari jumlah bucket |
+| `card_transactions` | `kode_gate` terisi (22→1, 23→1, 24→1, 25→1); `prev/last_balance` **dipertahankan global** (histori utuh) |
+| Command `--dry-run` | Rencana tanpa menulis apa pun — dipakai sebelum mutate |
+| Idempoten | Jalankan 2× ⇒ hasil identik (test) |
+| Test | `backend/tests/Feature/Card/CardBackfillGateBalanceTest.php` — **9 test / 31 assertions** (RED 9 failed → GREEN 9 passed) |
+| Suite penuh | ✅ **699 passed / 2689 assertions / 0 failed / 0 errors** (exit 0) · JS ✅ **60 passed / 0 failed** |
+
+**Semantik bucket (penting):** bucket dibangun dari **running sum `diff`** tiap transaksi
+(urut `id`), bukan dari `prev/last_balance` global lama — nilai global tak bisa
+dipeisah ke per-gate tanpa tebakan. `diff` bucket = `last_balance − prev_balance`
+(delta bucket terakhir), sama semantik dengan `CardLedger`.
 
 ### Fase 7 — Laporan, tampilan, device contract
 **STOP:** laporan "pendapatan per wahana" cocok dengan penjumlahan bucket; DTO device ter-sync; struk menyebut gate.
