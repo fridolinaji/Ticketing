@@ -39,6 +39,14 @@ data class SyncBatchItem(
     @SerialName("card_number") val cardNumber: String = "",
     @SerialName("amount") val amount: Int = 0,
     @SerialName("reff_no") val reffNo: String,
+    /**
+     * ⭐⭐⭐ FASE 7 — `kode_gate` item sync.
+     *
+     * Server (D4) **menolak** item mutasi tanpa `kode_gate` — saldo masuk
+     * bucket salah = uang hilang. Default `null` ⇒ device TIDAK menebak;
+     * server yang menolak (fail-closed).
+     */
+    @SerialName("kode_gate") val kodeGate: Int? = null,
 )
 
 @Serializable

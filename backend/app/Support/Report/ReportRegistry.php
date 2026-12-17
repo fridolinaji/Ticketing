@@ -38,6 +38,18 @@ final class ReportRegistry
                 ],
                 'export' => ['url' => '/api/reports/export/transactions', 'label' => 'Export Transaksi (CSV)'],
             ],
+            // ⭐ FASE 7 — "Pendapatan per Wahana" (per kode_gate).
+            'gate-revenue-report' => [
+                'title' => 'Pendapatan per Wahana', 'group' => 'Pendapatan',
+                'endpoint' => '/api/reports/card/gate-revenue-report', 'permission' => 'report.card',
+                'columns' => [
+                    'kode_gate:Kode Gate:int', 'product_code:Kode Wahana', 'product_name:Nama Wahana',
+                    'topup_total:Penjualan:money', 'deduct_total:Terpakai:money',
+                    'revenue_total:Pendapatan:money', 'balance_total:Saldo Wahana:money',
+                    'transaction_count:Jumlah Transaksi:int',
+                ],
+                'export' => null,
+            ],
             'outlet-revenue-report' => [
                 'title' => 'Pendapatan per Outlet', 'group' => 'Pendapatan',
                 'endpoint' => '/api/reports/revenue/outlet-revenue-report', 'permission' => 'report.revenue',

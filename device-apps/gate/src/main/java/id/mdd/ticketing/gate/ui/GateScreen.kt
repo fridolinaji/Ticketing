@@ -48,10 +48,27 @@ fun GateScreen(
      * dan operator perlu tahu alasannya.
      */
     keyState: KeyReadinessState? = null,
+    /**
+     * ⭐⭐⭐ FASE 7 — gate yang dilayani device ini (`kode_gate`).
+     *
+     * Ditampilkan supaya operator tahu gerbang ini memungut saldo bucket
+     * MANA. 0 = belum diketahui / ambigu.
+     */
+    kodeGate: Int = 0,
 ) {
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFF10151C))) {
         // ⭐⭐⭐ Pita status kunci perangkat (di atas segalanya).
         KeyStatusBanner(keyState)
+
+        // ⭐⭐⭐ FASE 7 — pita gate (kode_gate) yang dilayani device ini.
+        if (kodeGate > 0) {
+            Text(
+                "GATE $kodeGate",
+                color = Color(0xFF90CAF9),
+                fontSize = 14.sp,
+                modifier = Modifier.padding(start = 16.dp, top = 6.dp),
+            )
+        }
 
         when (state) {
             is GateState.Idle -> {

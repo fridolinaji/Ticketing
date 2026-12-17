@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Report;
 
 use App\Http\Controllers\Controller;
+use App\Models\CardGateBalance;
 use App\Services\Report\ReportService;
 use App\Support\Report\ReportContext;
 use Illuminate\Database\Query\Builder;
@@ -226,6 +227,110 @@ class CardController extends Controller
         ])->all();
 
         return $this->envelope($data, $ctx, $summary, $summary['transaction_count']);
+    }
+
+    // ── 4. gate-revenue-report ──────────────────────────────
+
+    /**
+     * ⭐ FASE 7 — Laporan "pendapatan per wahana" (per `kode_gate`).
+     *
+     * ⚠️ **STOP condition Fase 7:** angka laporan ini **HARUS cocok dengan
+     * penjumlahan bucket** `card_gate_balances` — bukan dihitung dari sumber
+     * lain yang bisa menyimpang.
+     *
+     * Isi baris:
+     *  - `topup_total`  — penjualan (top-up) di gate tersebut
+     *  - `deduct_total` — terpakai (deduct) di gate tersebut
+     *  - `revenue_total`= penjualan + terpakai
+     *  - `balance_total`— ⭐ saldo bucket (`card_gate_balances`) untuk gate itu
+     *
+     * ⭐ `balance_total` diambil dari `card_gate_balances` (bucket) supaya
+     *   laporan = sumber kebenaran yang sama dengan otorisasi saldo (D1/D3).
+     *   `card_transactions` (global) tetap jadi sumber angka *aliran*.
+     *
+     * ⭐ `kode_gate` = 0 = bucket "belum dialokasikan" — ditampilkan dengan
+     *   label eksplisit supaya tak tersembunyi.
+     */
+    public function gateRevenueReport(Request $request): JsonResponse
+    {
+        $ctx = $this->context($request);
+
+        // ── Aliran (penjualan + terpakai) per kode_gate ──────────────
+        $flowRows = $this->reports->applyRange($this->cardTransactionsQuery($ctx), 'card_transactions.created_at', $ctx)
+            ->whereNotNull('card_transactions.kode_gate')
+            ->groupBy('card_transactions.kode_gate')
+            ->selectRaw('card_transactions.kode_gate')
+            ->selectRaw('COUNT(*) as transaction_count')
+            ->selectRaw("COALESCE(SUM(card_transactions.amount) FILTER (WHERE card_transactions.transaction_type = 'topup'), 0) as topup_total")
+            ->selectRaw("COALESCE(SUM(card_transactions.amount) FILTER (WHERE card_transactions.transaction_type = 'deduct'), 0) as deduct_total")
+            ->selectRaw("COALESCE(SUM(card_transactions.amount) FILTER (WHERE card_transactions.transaction_type = 'refund'), 0) as refund_total")
+            ->selectRaw('COALESCE(SUM(card_transactions.diff), 0) as net_change')
+            ->get()
+            ->keyBy(fn ($r) => (int) $r->kode_gate);
+
+        // ── Saldo bucket per kode_gate (sumber kebenaran) ────────────
+        $bucketQuery = DB::table('card_gate_balances');
+
+        $this->reports->scopeMerchant($bucketQuery, $ctx, 'card_gate_balances.merchant_id');
+
+        $balances = $bucketQuery
+            ->groupBy('card_gate_balances.kode_gate')
+            ->selectRaw('card_gate_balances.kode_gate')
+            ->selectRaw('COUNT(*) as card_count')
+            ->selectRaw('COALESCE(SUM(card_gate_balances.last_balance), 0) as balance_total')
+            ->get()
+            ->keyBy(fn ($r) => (int) $r->kode_gate);
+
+        // ── Gabung ───────────────────────────────────────────────────
+        $gateIds = $flowRows->keys()->merge($balances->keys())->unique()->sort()->values();
+
+        // ⭐ Nama produk per kode_gate (dari `product_sectors` → `products`).
+        $productNames = DB::table('product_sectors as ps')
+            ->join('products as p', 'p.id', '=', 'ps.product_id')
+            ->where('ps.merchant_id', $ctx->merchantId ?? DB::table('products')->value('merchant_id'))
+            ->groupBy('ps.kode_gate')
+            ->selectRaw('ps.kode_gate')
+            ->selectRaw('MIN(p.name) as product_name')
+            ->selectRaw('MIN(p.code) as product_code')
+            ->get()
+            ->keyBy(fn ($r) => (int) $r->kode_gate);
+
+        $data = [];
+
+        foreach ($gateIds as $kodeGate) {
+            $flow = $flowRows->get($kodeGate);
+            $bucket = $balances->get($kodeGate);
+            $product = $productNames->get($kodeGate);
+
+            $topup = (int) ($flow->topup_total ?? 0);
+            $deduct = (int) ($flow->deduct_total ?? 0);
+
+            $data[] = [
+                'kode_gate'         => (int) $kodeGate,
+                'product_code'      => $product?->product_code ?? '',
+                'product_name'      => $product?->product_name ?? '',
+                'unallocated'       => (int) $kodeGate === CardGateBalance::UNALLOCATED_GATE,
+                'transaction_count' => (int) ($flow->transaction_count ?? 0),
+                'topup_total'       => $topup,
+                'deduct_total'      => $deduct,
+                'refund_total'      => (int) ($flow->refund_total ?? 0),
+                'net_change'        => (int) ($flow->net_change ?? 0),
+                // ⭐ "Pendapatan per wahana" = penjualan + terpakai.
+                'revenue_total'     => $topup + $deduct,
+                // ⭐ Saldo bucket — sumber kebenaran yang sama dengan otorisasi.
+                'balance_total'     => (int) ($bucket->balance_total ?? 0),
+                'card_count'        => (int) ($bucket->card_count ?? 0),
+            ];
+        }
+
+        return $this->envelope($data, $ctx, [
+            'gate_count'         => count($data),
+            'topup_total'        => (int) array_sum(array_column($data, 'topup_total')),
+            'deduct_total'       => (int) array_sum(array_column($data, 'deduct_total')),
+            'revenue_total'      => (int) array_sum(array_column($data, 'revenue_total')),
+            'balance_total'      => (int) array_sum(array_column($data, 'balance_total')),
+            'transaction_count'  => (int) array_sum(array_column($data, 'transaction_count')),
+        ], count($data));
     }
 
     // ── Helper ───────────────────────────────────────────────

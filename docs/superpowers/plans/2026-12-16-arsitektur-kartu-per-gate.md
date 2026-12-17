@@ -565,9 +565,35 @@ dipeisah ke per-gate tanpa tebakan. `diff` bucket = `last_balance − prev_balan
 
 - Report `+ kode_gate`; "pendapatan per wahana" = penjualan + terpakai.
 - Blade loket: pilih wahana + saldo gate; struk sebut gate.
-- Admin: validasi R1; mapping gate_sectors.
+- Admin: validasi R1; mapping gate_sectors. ✅ (Fase 5)
 - Device: `GateFeeCache` per-`kode_gate`; `GateSyncData` fee per `kode_gate`; tampil `kode_gate` di UI.
 - `GateController::sync` → fee per kode_gate (bukan `$products->first()`).
+
+**Hasil Fase 7 (2026-12-17):**
+
+| Item | Detail |
+|:--|:--|
+| ⭐ STOP | Laporan "Pendapatan per Wahana" — `balance_total` diambil dari **penjumlahan bucket** `card_gate_balances`, BUKAN sumber terpisah ⇒ angka laporan = sumber kebenaran otorisasi (D1/D3). `revenue_total` = penjualan + terpakai |
+| Endpoint | `GET /api/reports/card/gate-revenue-report` (permission `report.card`) + entri registry "Pendapatan per Wahana" |
+| Isi baris | `kode_gate` · `product_code` · `product_name` · `topup_total` · `deduct_total` · `revenue_total` · `balance_total` · `card_count` · `unallocated` (gate 0 ditandai eksplisit) |
+| `GateController::sync` | **Fee per `kode_gate`** — `gate_fees[]` (kode_gate, product_code, product_name, price). Dulu `product_price` = harga produk **PERTAMA** ⇒ harga salah untuk wahana lain. Field baru ditaruh di **AKHIR** payload ⇒ field lama tidak bergeser |
+| Blade loket | Blok "Saldo per wahana" (dari `gate_balances[]` di `cardPayload`) + struk menyebut **nama wahana** + **gate** + saldo akhir |
+| Device — DTO | `GateSyncData.gateFees: List<GateFee>` + `feeFor(kodeGate)` (tak dikenal ⇒ **0**, fail-closed) |
+| Device — cache | `GateFeeCache` **per `kode_gate`** (`fee_gate_<n>`) + `Store`/`MemoryStore`/`PrefsStore` abstraksi (unit test tanpa Android runtime). `kode_gate <= 0` ⇒ ditolak (bucket "belum dialokasikan" bukan gate) |
+| Device — sync | `SyncBatchItem.kodeGate: Int?` (default `null` ⇒ device **tidak menebak**; server D4 yang menolak) ⇒ **blokir D4 di device sudah teratasi** |
+| Test backend | `backend/tests/Feature/Report/GateRevenueReportTest.php` — **11 test** (report cocok bucket · nama wahana · penjualan+terpakai · auth 401 · permission 403 · tenant isolation · fee per gate sync · default fee · saldo gate loket · struk sebut gate) |
+| Test device | `GateFeeContractTest` (shared) · `GateFeeCachePerGateTest` (gate) · `SyncPayloadBuilderTest` +2 test `kode_gate` |
+| Suite backend | ✅ **711 passed / 2738 assertions / 0 failed / 0 errors** (exit 0) |
+| Test JS | ✅ **66 passed / 0 failed** (+6 test `card-gate-label.test.mjs`) |
+| Suite device | ✅ **583 passed / 0 failures / 0 errors** (`gradle test --offline`, 6 modul) |
+| Vite | ✅ `vite build` sukses — bundle `pwa-BoJi2966.js` |
+
+**Perubahan yang harus diketahui klien:**
+- `GateController::sync` kini menambah 1 field: `gate_fees[]`. **Field lama TIDAK berubah**
+  (`product_price` tetap = harga gate pertama) ⇒ device lama tetap jalan.
+- Kontrak sync batch item menambah `kode_gate` (nullable) ⇒ device lama tetap jalan,
+  tapi item mutasi **tanpa** `kode_gate` akan ditolak server (D4) — sama seperti
+  perilaku server yang sudah berjalan sejak Fase 3.
 
 ### Fase 8 — Verifikasi E2E + bersih-bersih
 **STOP:** alur nyata `top-up loket → tap gate → main → tap lagi` lolos; **0 baris test** di tabel ticketing (Hard Rule 14); dump DB bersih.

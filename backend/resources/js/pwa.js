@@ -19,6 +19,8 @@ import { RC, buildBatchRef, buildQueueItem, validateOffline } from './offline-va
 import { REASON, STEP, runCardTap } from './card-gate-flow';
 // ⭐ F8.4 — normalisasi respons API mode kartu (error bisnis = HTTP 200!).
 import { normalizeBridgeResponse, normalizeCardResponse } from './card-api';
+// ⭐ FASE 7 — label wahana/gate (murni, diuji `node --test`).
+import { gateBalanceRows, wahanaLabel } from './card-gate-label';
 import {
     FLUSH_TICK_SECONDS,
     afterFailedFlush,
@@ -1047,6 +1049,27 @@ Alpine.data('cardTopupApp', () => ({
 
     formatRupiah(value) {
         return rupiah(value);
+    },
+
+    /**
+     * ⭐ FASE 7 — nama wahana untuk 1 `kode_gate`.
+     *
+     * Dipakai struk & daftar saldo per gate supaya kasir melihat
+     * NAMA wahana, bukan cuma angka gate. Logikanya di modul murni
+     * `card-gate-label.js` (diuji `node --test`).
+     */
+    wahanaName(kodeGate) {
+        return wahanaLabel(this.wahana, kodeGate);
+    },
+
+    /**
+     * ⭐ FASE 7 — baris saldo per gate siap tampil.
+     */
+    gateRows() {
+        return gateBalanceRows(
+            this.card ? this.card.gate_balances : null,
+            this.wahana,
+        );
     },
 }));
 

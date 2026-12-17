@@ -55,6 +55,24 @@
                         <dd class="text-base font-bold text-sky-300" x-text="formatRupiah(card.balance)"></dd>
                     </dl>
 
+                    {{-- ⭐ FASE 7 — saldo PER GATE (D1). Saldo kartu hanya
+                         berlaku untuk 1 wahana, jadi kasir WAJIB tahu saldo
+                         tiap wahana sebelum memilih. --}}
+                    <template x-if="gateRows().length > 0">
+                        <div class="mt-3 rounded-lg border border-slate-800 bg-slate-900/60 p-2">
+                            <h4 class="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                                Saldo per wahana
+                            </h4>
+                            <template x-for="g in gateRows()" :key="g.kode_gate">
+                                <div class="flex items-center justify-between py-0.5 text-xs">
+                                    <span class="text-slate-300" x-text="g.label"></span>
+                                    <span class="font-mono font-semibold text-emerald-300"
+                                          x-text="formatRupiah(g.balance)"></span>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+
                     <h3 class="mt-4 mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
                         2 · Pilih wahana
                     </h3>
@@ -179,6 +197,15 @@
                     <dl class="grid grid-cols-2 gap-y-1.5 text-sm">
                         <dt class="text-slate-500">Kartu</dt>
                         <dd class="font-mono text-slate-100" x-text="receipt.card_number || receipt.card_uid"></dd>
+
+                        {{-- ⭐ FASE 7 — struk HARUS menyebut gate: saldo kartu
+                             hanya berlaku untuk 1 wahana (D1). --}}
+                        <dt class="text-slate-500">Wahana</dt>
+                        <dd class="text-slate-100" x-text="wahanaName(receipt.kode_gate)"></dd>
+
+                        <dt class="text-slate-500">Gate</dt>
+                        <dd class="font-mono text-slate-100"
+                            x-text="receipt.kode_gate ? ('gate ' + receipt.kode_gate) : '—'"></dd>
 
                         <dt class="text-slate-500">Saldo akhir</dt>
                         <dd class="font-bold text-emerald-300" x-text="formatRupiah(receipt.last_balance)"></dd>

@@ -118,6 +118,13 @@ android {
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
+
+    testOptions {
+        // ⭐ FASE 7 — `GateFeeCache` memanggil `android.util.Log`; tanpa
+        //   `returnDefaultValues` unit test JVM crash ("Method w in
+        //   android.util.Log not mocked"). Sama seperti modul lain.
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {

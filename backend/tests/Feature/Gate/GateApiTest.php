@@ -46,11 +46,14 @@ class GateApiTest extends TestCase
 
         $this->assertSame(200, $body['response']['code']);
 
+        // ⭐ FASE 7 — kontrak device jadi 19 field: `gate_fees` (fee per
+        //   `kode_gate`) + `kode_gate` (gate milik terminal) ditambahkan di
+        //   AKHIR ⇒ field lama tidak bergeser ⇒ device lama tetap jalan.
         $expected = [
             'terminal', 'name', 'type', 'sn', 'merchant', 'product', 'product_code',
             'default_product_code', 'product_price', 'status', 'last_sync',
             'qris_mid', 'qris_tid', 'qris_provider', 'qris_token',
-            'debug_token', 'enable_mdd_card',
+            'debug_token', 'enable_mdd_card', 'gate_fees', 'kode_gate',
         ];
 
         $this->assertSame($expected, array_keys($body['data']));

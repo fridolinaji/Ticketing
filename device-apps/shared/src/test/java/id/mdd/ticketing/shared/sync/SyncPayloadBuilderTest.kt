@@ -68,6 +68,52 @@ class SyncPayloadBuilderTest {
         assertTrue(SyncPayloadBuilder.chunk(emptyList(), "DEV01-001").isEmpty())
     }
 
+    // ── FASE 7 — DTO device membawa `kode_gate` ────────────────────
+
+    /**
+     * ⭐ Item sync HARUS membawa `kode_gate`.
+     *
+     * Server (D4) **menolak** item mutasi tanpa `kode_gate` — saldo masuk
+     * bucket salah = uang hilang. Jadi device WAJIB mengirimnya.
+     */
+    @Test
+    fun `item sync membawa kode gate`() {
+        val req = SyncPayloadBuilder.buildBatch(
+            mid = "ECOPARK",
+            tid = "GATE01",
+            deviceId = "DEV01",
+            batchRef = "DEV01-001",
+            items = listOf(
+                SyncBatchItem(
+                    type = "topup",
+                    cardNumber = "6281",
+                    amount = 1000,
+                    reffNo = "R1",
+                    kodeGate = 7,
+                ),
+            ),
+        )
+
+        assertEquals("kode_gate harus ikut", 7, req.items[0].kodeGate)
+    }
+
+    /**
+     * ⭐ `kode_gate` default null (item lama) ⇒ server yang menolak
+     * (D4), BUKAN device yang menebak.
+     */
+    @Test
+    fun `kode gate default null - device tidak menebak`() {
+        val req = SyncPayloadBuilder.buildBatch(
+            mid = "ECOPARK",
+            tid = "GATE01",
+            deviceId = "DEV01",
+            batchRef = "DEV01-001",
+            items = listOf(item("topup", "R1")),
+        )
+
+        assertEquals("kode_gate harus null bila tidak diisi", null, req.items[0].kodeGate)
+    }
+
     @Test
     fun `item types match server queue vocabulary`() {
         // ⭐ 4 tipe antrean yang dikenali server

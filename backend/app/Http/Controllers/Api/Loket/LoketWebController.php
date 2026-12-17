@@ -567,6 +567,9 @@ class LoketWebController extends Controller
             'status'         => (string) $card->status,
             'is_block'       => (bool) $card->is_block,
             'balance'        => (int) $card->currentBalance(),
+            // ⭐ FASE 7 — saldo per gate (D1) supaya loket bisa menampilkan
+            //   "saldo gate ini" dan struk menyebut gate yang dipakai.
+            'gate_balances'  => $card->gateBalancesPayload(),
             'card_expirity'  => $card->card_expirity !== null ? (string) $card->card_expirity : '',
             'registered_at'  => (string) ($card->registered_at?->format('Y-m-d H:i:s') ?? ''),
         ];

@@ -112,6 +112,10 @@ Route::prefix('card')->middleware(['auth', 'license'])->group(function () {
     Route::get('/card-transaction-report', [CardController::class, 'cardTransactionReport'])
         ->middleware('permission:report.card')
         ->name('reports.card.transaction');
+    // ⭐ FASE 7 — "Pendapatan per Wahana" (per kode_gate).
+    Route::get('/gate-revenue-report', [CardController::class, 'gateRevenueReport'])
+        ->middleware('permission:report.card')
+        ->name('reports.card.gate_revenue');
 });
 
 /*

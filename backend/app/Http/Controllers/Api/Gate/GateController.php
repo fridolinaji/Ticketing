@@ -45,16 +45,68 @@ class GateController extends Controller
 
         $products = Product::whereIn('id', $productIds)->get();
 
-        // Harga efektif terbaru untuk produk utama.
-        $defaultProduct = $products->first();
-        $price = $defaultProduct
-            ? ProductPrice::where('product_id', $defaultProduct->id)
+        // ⭐ FASE 7 — **fee per `kode_gate`**, BUKAN harga produk pertama.
+        // 1 terminal bisa melayani BEBERAPA wahana ⇒ tiap wahana punya
+        // `kode_gate` sendiri (bucket sendiri) dan harganya bisa berbeda.
+        // Dulu `$products->first()` ⇒ harga gate bisa salah untuk wahana lain.
+        $gateFees = [];
+
+        foreach ($sectors as $sector) {
+            $sectorRow = DB::table('product_sectors')
+                ->where('id', $sector->product_sector_id)
+                ->first();
+
+            if (! $sectorRow) {
+                continue;
+            }
+
+            $product = Product::where('id', $sectorRow->product_id)->first();
+
+            if (! $product) {
+                continue;
+            }
+
+            // ⭐ Harga efektif `price_type='default'` (D6 — season pricing
+            //   di luar scope; go-live diblokir bila klien pakai high_season).
+            $price = ProductPrice::where('product_id', $product->id)
+                ->where('price_type', 'default')
                 ->where(function ($q) {
                     $q->whereNull('effective_to')->orWhere('effective_to', '>=', now());
                 })
                 ->orderByDesc('effective_from')
-                ->first()
-            : null;
+                ->first();
+
+            $gateFees[] = [
+                'kode_gate'    => (int) $sectorRow->kode_gate,
+                'product_id'   => (int) $product->id,
+                'product_code' => (string) $product->code,
+                'product_name' => (string) $product->name,
+                'price'        => (int) ($price->price ?? 0),
+            ];
+        }
+
+        // Urutkan deterministik supaya payload stabil.
+        usort($gateFees, fn ($a, $b) => $a['kode_gate'] <=> $b['kode_gate']);
+
+        // ⭐ FASE 7 — `kode_gate` milik terminal INI (device perlu tahu gate
+        //   mana yang ia layani ⇒ fee mana yang dipakai saat potong).
+        //   Terminal yang memetakan >1 `kode_gate` ⇒ **ambigu** ⇒ 0
+        //   (device tidak boleh menebak; R2: terminal GATE = 1 wahana).
+        $ownGateCodes = array_values(array_unique(array_column($gateFees, 'kode_gate')));
+        $ownKodeGate = count($ownGateCodes) === 1 ? (int) $ownGateCodes[0] : 0;
+
+        // ⭐ Produk "default" = wahana pertama yang ter-mapping (urut kode_gate).
+        $defaultFee = $gateFees[0] ?? null;
+        $defaultProduct = $defaultFee
+            ? Product::where('id', $defaultFee['product_id'])->first()
+            : $products->first();
+        $price = $defaultFee ? ProductPrice::where('product_id', $defaultFee['product_id'])
+            ->where('price_type', 'default')
+            ->where(function ($q) {
+                $q->whereNull('effective_to')->orWhere('effective_to', '>=', now());
+            })
+            ->orderByDesc('effective_from')
+            ->first() : null;
 
         $fmt = config('gate.datetime_format', 'Y-m-d H:i:s');
 
@@ -76,6 +128,12 @@ class GateController extends Controller
             'qris_token'           => '',
             'debug_token'          => (string) ($credential?->debug_token ?? ''),
             'enable_mdd_card'      => (int) (bool) ($credential?->enable_mdd_card ?? false),
+            // ⭐ FASE 7 — fee per `kode_gate` (device pakai ini).
+            //   ⭐ DITARUH DI AKHIR ⇒ field lama TIDAK bergeser (device lama
+            //   baca by-name, tapi kontrak jadi lebih mudah dibaca).
+            'gate_fees'            => $gateFees,
+            // ⭐ FASE 7 — gate milik terminal ini (0 = ambigu/tak ada).
+            'kode_gate'            => $ownKodeGate,
         ];
 
         return DolanResponse::business(DolanResponse::RC_OK, 'OK', $payload);

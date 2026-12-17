@@ -77,10 +77,33 @@ class GateViewModel(
      * mode tiket-QR-only).
      */
     private val feeSaver: (Int) -> Unit = {},
+    /**
+     * ⭐⭐⭐ FASE 7 — PENYIMPAN FEE **PER GATE**.
+     *
+     * Server kirim `gate_fees[]` (harga tiap `kode_gate`). Device menyimpan
+     * tiap harga di cache lokalnya ⇒ gerbang offline tetap tahu harga
+     * wahana yang benar (bukan harga produk pertama).
+     */
+    private val feePerGateSaver: (Int, Int) -> Unit = { _, _ -> },
+    /**
+     * ⭐⭐⭐ FASE 7 — pencatat gate aktif device (dari sync `kode_gate`).
+     *
+     * Dipakai device untuk memilih fee saat potong saldo.
+     */
+    private val activeGateSetter: (Int) -> Unit = {},
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<GateState>(GateState.Idle)
     val state: StateFlow<GateState> = _state.asStateFlow()
+
+    /**
+     * ⭐⭐⭐ FASE 7 — gate yang dilayani device ini (`kode_gate`).
+     *
+     * 0 = belum diketahui / ambigu. Dipakai UI (pita "GATE N") + pemilihan
+     * fee saat potong saldo.
+     */
+    private val _kodeGate = MutableStateFlow(0)
+    val kodeGate: StateFlow<Int> = _kodeGate.asStateFlow()
 
     /**
      * ⭐⭐⭐ Status kesiapan kunci perangkat — ditampilkan di UI.
@@ -137,6 +160,17 @@ class GateViewModel(
                     if (price > 0) {
                         feeSaver(price)
                     }
+
+                    // ⭐ FASE 7 — simpan harga PER GATE (tiap wahana bedah).
+                    result.data.gateFees.forEach { fee ->
+                        if (fee.price > 0) {
+                            feePerGateSaver(fee.kodeGate, fee.price)
+                        }
+                    }
+
+                    // ⭐ FASE 7 — gate milik terminal ini (0 = ambigu).
+                    _kodeGate.value = result.data.kodeGate
+                    activeGateSetter(result.data.kodeGate)
                 }
                 is GateResult.Failure -> {
                     // Biarkan harga lama — harga 0 akan menolak semua tap.

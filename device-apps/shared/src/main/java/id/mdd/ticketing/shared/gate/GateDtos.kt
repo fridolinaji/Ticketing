@@ -69,6 +69,23 @@ data class TicketData(
     @SerialName("exited_at") val exitedAt: String = "",
 )
 
+/**
+ * ⭐⭐⭐ FASE 7 — Fee SATU wahana (per `kode_gate`).
+ *
+ * 1 terminal bisa melayani BEBERAPA wahana ⇒ tiap wahana punya `kode_gate`
+ * sendiri (bucket sendiri) dan harganya bisa BEDA.
+ *
+ * Dulu server kirim `product_price` = harga produk PERTAMA ⇒ device cuma
+ * punya 1 harga untuk semua wahana ⇒ potong bisa salah bucket.
+ */
+@Serializable
+data class GateFee(
+    @SerialName("kode_gate") val kodeGate: Int = 0,
+    @SerialName("product_code") val productCode: String = "",
+    @SerialName("product_name") val productName: String = "",
+    @SerialName("price") val price: Int = 0,
+)
+
 @Serializable
 data class GateSyncData(
     @SerialName("terminal") val terminal: String = "",
@@ -88,7 +105,24 @@ data class GateSyncData(
     @SerialName("qris_token") val qrisToken: String = "",
     @SerialName("debug_token") val debugToken: String = "",
     @SerialName("enable_mdd_card") val enableMddCard: Int = 0,
-)
+    // ⭐ FASE 7 — fee per `kode_gate` (field baru, di akhir ⇒ device lama aman).
+    @SerialName("gate_fees") val gateFees: List<GateFee> = emptyList(),
+    /**
+     * ⭐ FASE 7 — gate milik terminal ini (0 = ambigu/tak ada mapping).
+     *
+     * Device memakai ini untuk memilih fee saat potong saldo.
+     */
+    @SerialName("kode_gate") val kodeGate: Int = 0,
+) {
+    /**
+     * Fee untuk 1 `kode_gate`.
+     *
+     * ⭐ Gate tak dikenal ⇒ **0** (fail-closed: "harga belum diketahui"),
+     * bukan tebakan. Caller wajib menolak potong saat 0.
+     */
+    fun feeFor(kodeGate: Int): Int =
+        gateFees.firstOrNull { it.kodeGate == kodeGate }?.price ?: 0
+}
 
 /**
  * ⭐ Key ceremony.

@@ -81,6 +81,8 @@ class MainActivity : ComponentActivity() {
 
                         val state by vm.state.collectAsState()
                         val keyState by vm.keyState.collectAsState()
+                        // ⭐⭐⭐ FASE 7 — gate yang dilayani device ini.
+                        val kodeGate by vm.kodeGate.collectAsState()
 
                         // ⭐⭐⭐ Verifikasi kunci perangkat saat app dibuka —
                         // statusnya tampil di UI, dan gerbang tetap
@@ -95,6 +97,8 @@ class MainActivity : ComponentActivity() {
                         GateScreen(
                             state = state,
                             keyState = keyState,
+                            // ⭐⭐⭐ FASE 7 — tampil gate yang dilayani.
+                            kodeGate = kodeGate,
                             onQrDetected = { vm.onTicketScanned(it) },
                             onExitDetected = { vm.onExitDetected() },
                             onReset = { vm.reset() },
@@ -199,7 +203,10 @@ private class GateViewModelFactory(
 
             GateCardCoordinator(
                 cardService = cardService,
-                feeProvider = { GateFeeCache.fee },
+                // ⭐⭐⭐ FASE 7 — fee memakai harga GATE INI (bukan harga
+                //   global). 1 terminal bisa melayani beberapa wahana ⇒
+                //   harga tiap wahana bisa BEDA.
+                feeProvider = { GateFeeCache.activeFee(GateFeeCache.PrefsStore(ctx)) },
                 openBarrier = { GateBarrierController.open(ctx) },
                 // ⭐⭐⭐ FAIL-CLOSED: palang hanya boleh terbuka kalau kunci
                 // perangkat terverifikasi (parity device = server).
@@ -223,6 +230,18 @@ private class GateViewModelFactory(
             // supaya gerbang tetap punya harga yang benar walau offline.
             feeSaver = { price ->
                 context?.applicationContext?.let { ctx -> GateFeeCache.save(ctx, price) }
+            },
+            // ⭐⭐⭐ FASE 7 — simpan harga PER GATE (tiap wahana punya harga
+            //   sendiri; 1 terminal bisa melayani beberapa wahana).
+            feePerGateSaver = { kodeGate, price ->
+                context?.applicationContext?.let { ctx ->
+                    GateFeeCache.save(GateFeeCache.PrefsStore(ctx), kodeGate, price)
+                }
+            },
+            // ⭐⭐⭐ FASE 7 — catat gate yang dilayani device ini ⇒ fee saat
+            //   potong memakai harga bucket yang benar.
+            activeGateSetter = { kodeGate ->
+                GateFeeCache.setActiveGate(kodeGate)
             },
         ) as T
     }
