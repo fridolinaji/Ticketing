@@ -150,4 +150,73 @@ class CardRegistrationServiceTest extends TestCase
             'balance'     => -1000,
         ], $this->ctx);
     }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // ⭐ DEFAULT PERSONA (K-C — kartu token UID, 17 Des 2026)
+    //
+    // ⭐ Tanpa aktivasi kartu, persona TAK bisa dibaca dari kartu ⇒
+    //   server WAJIB mengisinya:
+    //   - `card_expirity` WAJIB terisi (default +1 tahun). Alasannya:
+    //     `TopupService::assertUsable()` HANYA memproteksi expiry bila
+    //     kolom ini tidak kosong ⇒ kosong = kartu tidak pernah kedaluwarsa
+    //     = kebocoran pendapatan.
+    //   - `card_type` default 3 (tipe persona vendor) ⇒ kontrak ke vendor
+    //     tetap sama (device lama mengirim `card_type` dari kartu).
+    //   - `reg_db` default 16 digit (epoch detik + 6 nol) ⇒ penanda
+    //     "kartu terdaftar sejak kapan".
+    // ═══════════════════════════════════════════════════════════════════
+
+    public function test_registrasi_mengisi_expiry_card_type_dan_reg_db_default(): void
+    {
+        $card = $this->service->register([
+            'card_number' => '6281000000007008',
+            'card_uid'    => 'UID-7008',
+        ], $this->ctx);
+
+        $this->assertNotNull(
+            $card->card_expirity,
+            'card_expirity WAJIB terisi — kalau kosong proteksi expiry mati.'
+        );
+        $this->assertSame(
+            3,
+            (int) $card->card_type,
+            'card_type default 3 (tipe persona vendor).'
+        );
+        $this->assertMatchesRegularExpression(
+            '/^\d{16}$/',
+            (string) $card->reg_db,
+            'reg_db default harus 16 digit (epoch + 6 nol).'
+        );
+    }
+
+    public function test_expiry_default_adalah_satu_tahun_dari_registrasi(): void
+    {
+        $card = $this->service->register([
+            'card_number' => '6281000000007009',
+            'card_uid'    => 'UID-7009',
+        ], $this->ctx);
+
+        $expected = now()->addYear()->format('Y-m-d');
+
+        $this->assertSame(
+            $expected,
+            \Illuminate\Support\Carbon::parse($card->card_expirity)->format('Y-m-d')
+        );
+    }
+
+    public function test_nilai_persona_dari_payload_tidak_di_overwrite_default(): void
+    {
+        // ⭐ Kalau client memang mengirim persona, itu yang dipakai.
+        $card = $this->service->register([
+            'card_number'   => '6281000000007010',
+            'card_uid'      => 'UID-7010',
+            'card_type'     => 4,
+            'card_expirity' => '2030-06-30',
+            'reg_db'        => '1700000000123456',
+        ], $this->ctx);
+
+        $this->assertSame(4, (int) $card->card_type);
+        $this->assertSame('2030-06-30', $card->card_expirity);
+        $this->assertSame('1700000000123456', $card->reg_db);
+    }
 }

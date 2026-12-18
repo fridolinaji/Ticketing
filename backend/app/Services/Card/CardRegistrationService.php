@@ -58,20 +58,43 @@ class CardRegistrationService
 
         $this->assertNotDuplicate($merchantId, $cardNumber, $cardUid);
 
+        // ⭐⭐⭐ DEFAULT PERSONA (K-C — kartu token UID, 17 Des 2026).
+        //
+        // ⭐ Tanpa aktivasi kartu, persona TAK bisa dibaca dari kartu ⇒
+        //   server WAJIB mengisinya sendiri:
+        //
+        //   - `card_expirity` WAJIB terisi (default +1 tahun).
+        //     ⚠️ `TopupService::assertUsable()` HANYA memproteksi expiry
+        //     bila kolom ini tidak kosong ⇒ kosong = kartu tidak pernah
+        //     kedaluwarsa = kebocoran pendapatan.
+        //   - `card_type` default 3 (tipe persona vendor) ⇒ kontrak ke vendor
+        //     tetap sama.
+        //   - `reg_db` default 16 digit (epoch detik + 6 nol) ⇒ penanda
+        //     "kartu terdaftar sejak kapan".
         $expiry = trim((string) (self::field($p, 'card_expirity') ?? ''));
         if ($expiry !== '') {
             $expiry = \Illuminate\Support\Carbon::parse($expiry)->format('Y-m-d');
+        } else {
+            $expiry = now()->addYear()->format('Y-m-d');
+        }
+
+        $cardType = self::field($p, 'card_type');
+        $cardType = ($cardType === null || $cardType === '') ? 3 : (int) $cardType;
+
+        $regDb = trim((string) (self::field($p, 'reg_db') ?? ''));
+        if ($regDb === '') {
+            $regDb = sprintf('%d000000', time());
         }
 
         $card = Card::create([
             'merchant_id'     => $merchantId,
             'card_uid'        => $cardUid,
             'card_number'     => $cardNumber !== '' ? $cardNumber : null,
-            'reg_db'          => self::field($p, 'reg_db'),
+            'reg_db'          => $regDb,
             'bank_type'       => self::field($p, 'bank_type'),
-            'card_type'       => self::field($p, 'card_type'),
+            'card_type'       => $cardType,
             'deposit_amount'  => 0,
-            'card_expirity'   => $expiry !== '' ? $expiry : null,
+            'card_expirity'   => $expiry,
             'ticket_expirity' => self::field($p, 'ticket_expirity'),
             'is_block'        => false,
             'status'          => 'active',
