@@ -432,6 +432,29 @@ Sekarang build debug memakai `android:label="Loket (DEBUG)"`
 
 ⇒ **Di launcher, pilih yang bertuliskan "Loket (DEBUG)".**
 
+✅ **APK debug baru sudah ter-install di tablet asli (18 Des 2026 14:44 WIB):**
+`adb install -r` → **Success** · `lastUpdateTime=2026-12-18 14:44:18` ·
+DataStore **tidak hilang** (upgrade in-place) ⇒ setelah update tetap
+**"Kunci perangkat: OK"** + "Reader: siap — tap kartu" (terverifikasi ulang
+via `uiautomator dump`).
+
+sha256 APK debug yang ter-install =
+`445b97a8b1c0a75899d8cd185790e4b46727dd37ef38c3e7fba6585ce68612ca`
+(identik dengan build output dan dengan file di `APK Baru/` ⇒ label
+"Loket (DEBUG)" pasti ada di APK yang ter-install).
+
+⚠️ Release **tidak** di-install ulang (masih `8f7633c5…`, label "Loket") ⇒
+sekarang ada 2 ikon berbeda di launcher ⇒ pilih yang ada tulisan
+**"(DEBUG)"**.
+
+⚠️ **Link USB tablet tetap flaky** — di sesi ini sempat `offline`/hilang total
+4 kali (Windows tetap melihat "ADB Interface" status OK, tapi adbd di tablet
+tidak merespons). Remedies yang berhasil: `adb reconnect`, start adb server
+di port lain (5037/5038/5043), atau **cabut-colok kabel**. Yang tidak
+berhasil: `Disable-PnpDevice` (power-cycle USB) — butuh admin Windows.
+Dampak ke pilot: `adb reverse` ikut hilang ⇒ tunnel harus dipasang ulang
+lewat `tablet-connect.sh`.
+
 ### ⭐ Data tablet pilot (terverifikasi 18 Des 2026)
 
 | Item | Nilai |
