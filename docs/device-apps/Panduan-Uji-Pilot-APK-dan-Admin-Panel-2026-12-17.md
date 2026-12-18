@@ -86,8 +86,18 @@ Script siap: `device-apps/tools/deploy_loket_tablet.sh` (butuh `ADB` env var).
 | Cara | URL |
 |:--|:--|
 | Dari **browser Windows** | **http://localhost:8010** |
-| Dari **tablet/HP di WiFi yang sama** | **http://192.168.1.24:8010** |
 | Dari **WSL langsung** | http://127.0.0.1:8010 |
+| Dari **tablet (lewat USB + `adb reverse`)** | **http://127.0.0.1:8010** ✅ |
+| Dari **HP/PC lain di WiFi yang sama** | **http://192.168.1.24:8010** ⛔ **TIDAK bisa** |
+
+⚠️ **Kenapa HP di WiFi yang sama tidak bisa?** Server Laravel jalan **di dalam
+WSL2 (mode NAT)** ⇒ hanya `localhost` Windows yang diteruskan. Tablet sudah
+dibuktikan tidak bisa (`ping` 100% loss + `nc` timeout ke `192.168.1.24:8010`,
+padahal ke router `192.168.1.1` bisa). Solusi untuk tablet: **tunnel USB**
+`adb reverse` ⇒ pakai `http://127.0.0.1:8010/`. Helper:
+`bash device-apps/tools/tablet-connect.sh`.
+Untuk HP lain di WiFi ⇒ perlu `netsh interface portproxy` di Windows (admin)
+atau hosting HTTPS klien.
 
 **Server:** `php artisan serve --host=0.0.0.0 --port=8010` (sudah jalan).
 **Login:** username `admin` · password = isi `SEED_ADMIN_PASSWORD` di
@@ -194,7 +204,7 @@ Pada instalasi Gate yang belum dikonfigurasi, layar meminta:
 
 | Field | Isi | Darimana |
 |:--|:--|:--|
-| **Base URL** | mis. `http://192.168.1.24:8010/` (**akhiri `/`**) | URL server di LAN |
+| **Base URL** | `http://127.0.0.1:8010/` (**akhiri `/`**) | tunnel `adb reverse` (server di WSL2 NAT — lihat §2) |
 | **Kode Gate** | integer positif, mis. `1` | Admin → Terminal → mapping wahana |
 | **Kode Pairing** | 6 digit, sekali pakai, berlaku 15 menit | Admin → Terminal → **Terbitkan Kode Pairing** |
 
@@ -241,7 +251,7 @@ Layar asks **7 field** (bukan 4 — ini koreksi terhadap versi panduan sebelumny
 
 | Field | Isi | Wajib? | Darimana |
 |:--|:--|:--|:--|
-| **Base URL server** | `http://192.168.1.24:8010/` (**akhiri `/`**) | ✅ | URL server di LAN |
+| **Base URL server** | `http://127.0.0.1:8010/` (**akhiri `/`**) | ✅ | tunnel `adb reverse` — **bukan** IP LAN (server di WSL2 NAT, lihat §4) |
 | **Merchant ID** | `taman-kyai-langgeng` | ✅ | `Admin → Wahana/Outlet` |
 | **Kode Terminal** | mis. `pos-taman-kyai-langgeng-1-0051` | ✅ | `Admin → Terminal` |
 | **Device Token** | 40 karakter | ✅ | `backend/.env` → `SEED_DEVICE_TOKEN` |
@@ -274,7 +284,7 @@ Tambahkan `--no-secret` kalau hanya mau field non-rahasia.
 
 | Field | Nilai |
 |:--|:--|
-| Base URL | `http://192.168.1.24:8010/` |
+| Base URL | `http://127.0.0.1:8010/` (lewat `adb reverse` — **bukan** `192.168.1.24`) |
 | Merchant ID | `taman-kyai-langgeng` |
 | Kode Terminal | `pos-taman-kyai-langgeng-1-0051` |
 | Nomor Seri (SN) | `TN03201E40006` |
@@ -286,35 +296,96 @@ Tambahkan `--no-secret` kalau hanya mau field non-rahasia.
 > `backend/.env` (khusus device seed) atau pairing Opsi A (khusus Gate). Kalau token di
 > `.env` berubah, tablet harus diisi ulang.
 
+### ⚠️ BASE URL DI TABLET = `http://127.0.0.1:8010/` (BUKAN 192.168.1.24)
+
+⭐⭐ **Penting — terbukti 18 Des 2026 di tablet asli.** Server Laravel jalan
+**DI DALAM WSL2 (mode NAT)** ⇒ tablet di LAN **tidak bisa** menjangkau
+`192.168.1.24:8010`. Bukti dari tablet (`adb shell`):
+
+| Uji dari tablet | Hasil |
+|:--|:--|
+| `ping 192.168.1.24` | 100% packet loss |
+| `nc 192.168.1.24 8010` | **timeout** |
+| `nc 192.168.1.1 80` (router) | ✅ **HTTP/1.1 400** ⇒ jaringan tablet **OK** |
+| `curl http://127.0.0.1:8010/dolan/v1/gate/sync` (lewat `adb reverse`) | ✅ **HTTP 401** ⇒ API hidup |
+
+⇒ Jalannya **tunnel USB** `adb reverse tcp:8010 tcp:8010`: `127.0.0.1:8010` di
+tablet ⇒ forwarded ke PC. **Base URL di form: `http://127.0.0.1:8010/`**
+
+⭐ **Semua ini diotomatis** oleh helper (pilih port adb yang bebas, pasang
+tunnel, verifikasi dari tablet):
+```bash
+cd /home/hype_amd/workspace/ticketing-wahana
+bash device-apps/tools/tablet-connect.sh
+```
+Output Turninggi: `✅ HTTP 401 — API hidup & device.auth aktif`.
+
+⚠️ **Tunnel HILANG** kalau kabel dicabut, adb server di-restart, atau tablet
+di-reboot ⇒ jalankan ulang script itu.
+
+⚠️ **Quirk environment WSL ini:** port `5037` (default adb) **sudah dipakai**
+proses lain di Windows ⇒ error `cannot bind ... (10048)`. Pakai port lain
+(5038/5039/...). Helper sudah menanganinya otomatis.
+
 ### Urutan pasang Loket — PILOT LAN (18 Des 2026)
-1. Pastikan server dev hidup:
+1. **Server dev hidup:**
    ```bash
    cd /home/hype_amd/workspace/ticketing-wahana/backend
    /home/hype_amd/.local/bin/php artisan serve --host=0.0.0.0 --port=8010
    ```
-   (sudah dijalankan Hermes 18 Des — `proc_40c985646367`; probe `POST /dolan/v1/gate/sync`
+   (dijalankan Hermes 18 Des — `proc_40c985646367`; probe `POST /dolan/v1/gate/sync`
    → **401** = API hidup.)
-2. Tablet & PC satu LAN. Dari browser tablet buka `http://192.168.1.24:8010/admin` ⇒
-   harus bisa (kalau tidak ⇒ bukan masalah APK, tapi jaringan).
-3. Pasang APK **debug** untuk pilot:
+2. **Colok tablet ke USB** (kabel DATA, bukan charge-only) & buka
+   Developer Options → **USB debugging ON**.
+3. **Sambungkan tablet + pasang tunnel:**
    ```bash
-   adb -s 192.168.1.22:5555 install -r \
-     "D:\Nugraha Group\Project Ticketing\APK Baru\loket-debug.apk"
+   cd /home/hype_amd/workspace/ticketing-wahana
+   bash device-apps/tools/tablet-connect.sh
    ```
-   (`loket-release.apk` juga boleh dipasang berdua; signature sama ⇒ upgrade in-place aman.)
-4. Ambil 7 field (output berisi secret — jangan di-screenshot/di-share):
+   Harus keluar `✅ HTTP 401`. Kalau `offline` ⇒ cabut-colok kabel, atau
+   matikan/nyalakan USB debugging di tablet.
+4. **Pasang APK** (kalau belum terpasang):
+   ```bash
+   ADB="/mnt/c/bstools/platform-tools/adb.exe -P 5038"
+   "$ADB" install -r 'D:\Nugraha Group\Project Ticketing\APK Baru\loket-debug.apk'
+   ```
+   ⭐ **Status per 18 Des 2026 11:19 — SUDAH TERPASANG di tablet asli:**
+   `id.mdd.ticketing.loket` (release, versionCode 1, targetSdk 35, **tidak**
+   debuggable) **dan** `id.mdd.ticketing.loket.debug`. Keduanya jalan tanpa
+   crash di Android 7.1.1 & layar provisioning 7 field sudah terverifikasi
+   (screenshot). ⇒ Aji **tidak perlu install ulang**.
+5. **Ambil 7 field** (output berisi secret — jangan di-screenshot/di-share):
    ```bash
    cd /home/hype_amd/workspace/ticketing-wahana
    bash device-apps/tools/loket-setup-values.sh
    ```
-   Helper sekarang **mendeteksi port API dengan probe** (bukan asal ambil port listen) —
+   Helper **mendeteksi port API dengan probe** (bukan asal ambil port listen) —
    dan memverifikasi device token ke server (`HTTP 200 — device token diterima server`).
-5. Tempel 7 field ke layar provisioning. **Base URL**: `http://192.168.1.24:8010/`
-   (WAJIB diakhiri `/`).
-6. Ketuk **Simpan & Mulai** → aplikasi masuk layar kasir.
-7. **Cek "Kunci perangkat: OK"** di layar (status key ceremony + parity device↔server).
+6. Tempel 7 field ke layar provisioning **app yang DEBUG**
+   (`id.mdd.ticketing.loket.debug` — ⚠️ bukan yang release!).
+   **Base URL: `http://127.0.0.1:8010/`** (WAJIB diakhiri `/`).
+7. Ketuk **Simpan & Mulai** → aplikasi masuk layar kasir.
+8. **Cek "Kunci perangkat: OK"** di layar (status key ceremony + parity device↔server).
    Ini yang membuktikan device ter-provisioning dengan benar.
-8. Cek status device di `Admin → Device` (kolom online/heartbeat).
+9. Cek status device di `Admin → Device` (kolom online/heartbeat).
+
+### ⭐ Data tablet pilot (terverifikasi 18 Des 2026)
+
+| Item | Nilai |
+|:--|:--|
+| Model | **T2mini** (Windows: `VID_05C6&PID_9039`) |
+| Android | **7.1.1** (SDK 25) — app minSdk 24 ✅ |
+| ABI | `armeabi-v7a` ✅ |
+| Device ID / SN | `TN03201E40006` |
+| IP WiFi | `192.168.1.49/24` |
+| Card reader | ⛔ **belum terpasang** (`dumpsys usb` kosong) — Aji yang colok |
+| APK vendor lama | `com.mdd.dolan_tablet` (v2.0.54) — ada, tidak konflik |
+
+⚠️ **Masalah nyata yang ditemukan:** link USB tablet **flaky** — sempat
+`offline` & hilang total (Windows tetap melihat `ADB Interface` status OK,
+tapi adbd di tablet tidak merespons). Remedies: cabut-colok kabel; kalau
+masih `offline`, restart adb server. `Disable-PnpDevice` (power-cycle USB)
+**butuh admin** ⇒ tidak bisa dari sesi Hermes.
 
 ### Urutan pasang Loket — PRODUKSI (nanti, setelah ada domain + HTTPS)
 1. Siapkan domain klien + sertifikat TLS (Let's Encrypt / CA klien) + reverse proxy
@@ -324,11 +395,16 @@ Tambahkan `--no-secret` kalau hanya mau field non-rahasia.
 4. 나머ian sama (7 field, key ceremony, "Kunci perangkat: OK").
 
 ### Checklist sebelum pasang APK
-- [ ] Tablet & PC berada di jaringan yang dapat saling menjangkau; gunakan IP server, bukan `localhost` pada tablet.
-- [ ] URL server dapat dibuka dari browser tablet; untuk production, endpoint pairing wajib HTTPS.
+- [ ] **Server hidup** di WSL: `php artisan serve --host=0.0.0.0 --port=8010`
+- [ ] **Tunnel aktif**: `bash device-apps/tools/tablet-connect.sh` ⇒ `✅ HTTP 401`
+- [ ] **Tablet & PCHubungkan USB** (kabel DATA) + Developer Options → USB debugging ON
+- [ ] Card reader **tercolok** ke tablet (belum ada per 18 Des 2026)
+- [ ] Base URL diisi `http://127.0.0.1:8010/` (WAJIB diakhiri `/`)
+- [ ] Pakai app **DEBUG** untuk pilot (`id.mdd.ticketing.loket.debug`) — release hanya untuk HTTPS
 - [ ] Terminal Gate sudah dipetakan ke satu wahana dan Kode Gate cocok.
 - [ ] Terbitkan pairing code baru tepat sebelum setup; berlaku 15 menit dan sekali pakai.
 - [ ] Untuk Loket, siapkan credential manual melalui jalur privat yang disetujui.
+- [ ] Untuk production: endpoint pairing **wajib HTTPS** (domain klien + sertifikat TLS).
 
 ---
 
