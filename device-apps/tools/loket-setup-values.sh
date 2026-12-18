@@ -101,9 +101,29 @@ done
 [ -n "$PORT" ] || PORT=8010
 BASEURL="http://${HOSTIP}:${PORT}/"
 
+# ⭐⭐ Base URL untuk TABLET — dua opsi:
+#
+#   (A) `http://127.0.0.1:${PORT}/`  ← LEWAT TUNNEL USB (`adb reverse`)
+#       ⭐ INI YANG BENAR untuk tablet pilot. Server Laravel jalan DI
+#       DALAM WSL2 (mode NAT) ⇒ tablet di LAN TIDAK bisa menjangkau
+#       ${HOSTIP}:${PORT} (dibukti 18 Des: ping 100% loss + TCP timeout,
+#       padahal ke router 192.168.1.1 bisa). Tunnel USBrologicanya:
+#       `127.0.0.1` di tablet ⇒ diteruskan ke PC.
+#
+#   (B) `http://${HOSTIP}:${PORT}/`  ← LAN langsung, HANYA kalau server
+#       dijalankan di Windows (bukan WSL) atau sudah ada `netsh portproxy`
+#       (butuh admin).
+#
+# ⭐ Helper `tablet-connect.sh` memasang tunnel (A) + memverifikasi 401.
+TUNNEL_PORT="$PORT"
+TUNNEL_OK=0
+if command -v adb >/dev/null 2>&1 && adb reverse --list 2>/dev/null | grep -q "tcp:${PORT}"; then
+  TUNNEL_OK=1
+fi
+
 log "Nilai untuk layar provisioning APK LOKET (7 field)"
 cat <<EOF
-Base URL server      : $BASEURL
+Base URL server      : http://127.0.0.1:${TUNNEL_PORT}/   <= ISI INI di tablet (lewat tunnel USB)
 Merchant ID (mid)    : $MID
 Kode Terminal (tid)  : $TID
 Nomor Seri (SN)      : $SN
@@ -115,6 +135,9 @@ if [ "$SHOW_SECRET" = "1" ]; then
 
 Device Token         : $TOKEN
 Shared Key (hex 48)  : $SHARED_HEX
+
+(URL LAN langsung — HANYA kalau server jalan di Windows / ada portproxy)
+                       http://${HOSTIP}:${PORT}/
 EOF
   [ -n "$FINGERPRINT" ] && printf '  (fingerprint server: %s — cocokkan bila perlu)\n' "$FINGERPRINT"
 else

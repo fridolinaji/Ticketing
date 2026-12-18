@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ⭐ KONFIGURASI JARINGAN **DEBUG ONLY** — HANYA untuk trial di emulator.
+
+  ⚠️ File ini HANYA dipakai oleh build `debug`. Build `release` TIDAK
+    pernah membaca folder `src/debug/`, sehingga APK produksi tetap
+    menolak HTTP cleartext (hard rule #10: HTTPS only in production).
+
+  Yang diizinkan HANYA: 3 alamat server dev/pilot di jaringan lokal.
+  Semua host lain tetapolak cleartext (base-config = false).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!-- 10.0.2.2 = alias host dari emulator Android (server dev di PC) -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">10.0.2.2</domain>
+        <!-- 127.0.0.1 dipakai saat `adb reverse tcp:8010 tcp:8010` -->
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+        <!-- IP LAN PC dev (server php artisan serve) -->
+        <domain includeSubdomains="false">192.168.1.24</domain>
+    </domain-config>
+</network-security-config>

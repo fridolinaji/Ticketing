@@ -232,6 +232,7 @@ saat APK di-upgrade (signature & `versionCode` sama ⇒ `adb install -r` tidak m
 | Base URL `https://…` | ✅ | ✅ |
 | Kapan | **produksi** (domain klien + HTTPS) | **pilot LAN sekarang** |
 | Signing | `CN=tkl-ecopark-pilot` | debug key |
+| Label di launcher | `Loket` | **`Loket (DEBUG)`** ⭐ |
 
 ⭐ **Untuk pilot LAN pakai `loket-debug.apk`** — server dev masih HTTP.
 Release **wajib** HTTPS (hard rule #10) dan APK final sudah diverifikasi:
@@ -255,7 +256,7 @@ Layar asks **7 field** (bukan 4 — ini koreksi terhadap versi panduan sebelumny
 | **Merchant ID** | `taman-kyai-langgeng` | ✅ | `Admin → Wahana/Outlet` |
 | **Kode Terminal** | mis. `pos-taman-kyai-langgeng-1-0051` | ✅ | `Admin → Terminal` |
 | **Device Token** | 40 karakter | ✅ | `backend/.env` → `SEED_DEVICE_TOKEN` |
-| **Nomor Seri (SN)** | mis. `TN03201E40006` | ✅ | label device / `Admin → Device` |
+| **Nomor Seri (SN)** | `TN3201E40006` | ✅ | helper `loket-setup-values.sh` (baca dari DB) |
 | **Shared Key (hex 48)** | 48 karakter hex (24 byte) | ✅ | `php artisan gate:device-key export --sn=<SN>` |
 | **Device ID** | id untuk antrean offline | ⬜ | boleh kosong (offline queue belum ada) |
 
@@ -287,10 +288,14 @@ Tambahkan `--no-secret` kalau hanya mau field non-rahasia.
 | Base URL | `http://127.0.0.1:8010/` (lewat `adb reverse` — **bukan** `192.168.1.24`) |
 | Merchant ID | `taman-kyai-langgeng` |
 | Kode Terminal | `pos-taman-kyai-langgeng-1-0051` |
-| Nomor Seri (SN) | `TN03201E40006` |
+| Nomor Seri (SN) | `TN3201E40006` |
 | Device ID | kosong (offline queue belum ada) |
 | Device Token | dari `backend/.env` → `SEED_DEVICE_TOKEN` (40 karakter) |
-| Shared Key | 48 hex dari `php artisan gate:device-key export --sn=TN03201E40006` |
+| Shared Key | 48 hex dari `php artisan gate:device-key export --sn=TN3201E40006` |
+
+> ⚠️ **JANGAN SAMAKAN 2 KODE INI** (beda 1 karakter, keduanya valid):
+> - `TN3201E40006` = **SN kredensial device di DB** ⇒ yang diisi di form Loket.
+> - `TN03201E40006` = **serial ADB/USB tablet** ⇒ hanya untuk `adb devices`, bukan untuk form.
 
 > ⚠️ **Device token tidak bisa dibaca dari DB** (disimpan bcrypt) ⇒ sumbernya hanya
 > `backend/.env` (khusus device seed) atau pairing Opsi A (khusus Gate). Kalau token di
@@ -368,6 +373,64 @@ proses lain di Windows ⇒ error `cannot bind ... (10048)`. Pakai port lain
 8. **Cek "Kunci perangkat: OK"** di layar (status key ceremony + parity device↔server).
    Ini yang membuktikan device ter-provisioning dengan benar.
 9. Cek status device di `Admin → Device` (kolom online/heartbeat).
+
+### ✅ HASIL SETUP DI TABLET ASLI (18 Des 2026, ~14:28 WIB)
+
+Setup **sudah SELESAI dan terverifikasi** di tablet T2mini. Aji **tidak perlu
+mengisi form lagi** (kecuali reinstall APK).
+
+| Item | Status | Bukti |
+|:--|:--|:--|
+| `id.mdd.ticketing.loket` (release) | ✅ terpasang | `pm list packages`, `dumpsys package` |
+| `id.mdd.ticketing.loket.debug` | ✅ terpasang & **ter-provisioning** | layar "LOKET — KASIR" |
+| Base URL | `http://127.0.0.1:8010/` | `adb reverse` aktif, probe → HTTP 401 |
+| Kunci perangkat | ✅ **OK** | banner hijau "Kunci perangkat: OK" |
+| Reader | "siap — tap kartu" | banner hijau (reader USB belum dicolok → belum diuji) |
+| Device token | ✅ diterima server | `POST /dolan/v1/gate/sync` → HTTP 200 |
+
+#### 🩺 Bug yang ditemukan & diperbaiki: device token ketik salah
+
+Gejala: app debug sudah terisi 7 field tapi **"Gagal menghubungi server:
+HTTP 401 Unauthorized"** dan "Kunci perangkat: BELUM SIAP".
+
+Akhirnya (bukan tebakan):
+1. `uiautomator dump` → status app benar-benar 401 (bukan masalah jaringan).
+2. Dump DataStore app (`run-as id.mdd.ticketing.loket.debug cat
+   files/datastore/ticketing_device_config.preferences_pb`) → **token tersimpan
+   ≠ token di `backend/.env`** (beda beberapa karakter ⇒ salah ketik manual).
+3. Perbaikan: **ganti 40 byte token in-place** di file DataStore (panjang sama
+   ⇒ protobuf tetap valid), lalu tulis balik lewat `run-as` + `toybox base64 -d`.
+   Tidak perlu ketik ulang di layar.
+4. Verifikasi: hash token di file = hash token `.env` ✅, lalu app menampilkan
+   **"Kunci perangkat: OK"** ✅.
+
+⚠️ Pelajaran: **device token 40 karakter ⇒ manual ketik rawan salah.**
+Untuk device berikutnya, lebih aman **salin-paste** dari output helper, atau
+biarkan Hermes isi field via ADB (bukan ketik manual).
+
+#### ⚠️ Temuan: SN kredensial bisa ditimpa oleh device
+
+`POST /dolan/v1/key-ceremony` (`GateController::keyCeremony`, baris 157-163)
+melakukan `forceFill(['sn' => $sn ?: $credential->sn])->save()` ⇒ **SN yang
+dikirim device menimpa SN server**. Contoh nyata: SN kredensial DB berubah
+`TN03201E40006` → `TN3201E40006` saat key ceremony tablet jalan.
+
+Dampak **benign** (sudah diverifikasi): SN cuma label — shared key & token
+terikat ke *kredensial*, bukan ke SN, dan key ceremony tetap sukses. Yang
+berubah cuma label inventaris device. Tapi ini **bertentangan dengan prinsip
+"server-authoritative"** ⇒ kalau nanti mau dikeraskan, SN sebaiknya dikunci
+di server (tidak menerima overwrite dari device) dan device cukup
+membaca-nyawanya.
+
+#### 🔖 App debug sekarang punya label sendiri
+
+Sebelum 18 Des, build release & debug **tampil identik** di launcher
+(label "Loket", tanpa ikon kustom) ⇒ operator tidak bisa memilih yang benar.
+Sekarang build debug memakai `android:label="Loket (DEBUG)"`
+(`device-apps/loket/src/debug/AndroidManifest.xml`, perlu
+`tools:replace="android:label"`). Release tetap "Loket" + HTTPS-only.
+
+⇒ **Di launcher, pilih yang bertuliskan "Loket (DEBUG)".**
 
 ### ⭐ Data tablet pilot (terverifikasi 18 Des 2026)
 

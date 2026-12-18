@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ⭐ Manifest **DEBUG ONLY** — trial emulator (BlueStacks).
+
+  Yang ditambahkan: `android:networkSecurityConfig` yang mengizinkan
+  HTTP cleartext HANYA ke 3 alamat server dev (lihat
+  `res/xml/network_security_config.xml`).
+
+  ⚠️ Manifest `release` (src/main/AndroidManifest.xml) TIDAK diubah →
+    APK produksi tetap menolak HTTP cleartext.
+
+  ℹ️ `android:usesCleartextTraffic` sengaja TIDAK di-set di sini.
+     Android 7.0+ mengabaikan atribut itu ketika Network Security Config
+     tersedia, jadi NSC di atas adalah satu-satunya sumber kebenaran.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      ⭐⭐ LABEL KHUSUS DEBUG (18 Des 2026).
+
+      ⚠️ MASALAH YANG DIPERBAIKI: build `release` & `debug` sama-sama
+      memakai `android:label="Loket"` dari manifest `src/main` ⇒ di
+      launcher tablet keduanya tampil dengan NAMA & IKON IDENTIK
+      (bahkan tidak ada ikon kustom sama sekali). Operator tidak bisa
+      membedakan mana yang harus dipakai ⇒ riskalah salah mengisi
+      form provisioning di app yang salah (terbukti 18 Des: token
+      ketik salah di app debug ⇒ HTTP 401 "Perangkat tidak dikenali").
+
+      ⇒ Di build debug, labelnya diganti jadi "Loket (DEBUG)" supaya
+      jelas di daftar aplikasi.
+
+      Bukti kebutuhan (18 Des 2026, tablet T2mini TN03201E40006):
+      - Kedua app terpasang & TAMPIL IDENTIK di launcher (label "Loket",
+        tanpa ikon kustom) ⇒ operator tidak bisa memilih dengan benar.
+      - Akibatnya device token diketik manual ke app → SALAH ketik 1-2
+        karakter ⇒ server balas HTTP 401 "Perangkat tidak dikenali"
+        ⇒ app debug tidak mau jalan sampe tokennya dicocokkan ulang.
+      - Perbaikan token dilakukan manual via DataStore (bukan ketik ulang).
+      `tools:replace="android:label"` wajib karena manifest `src/main`
+      sudah punya `android:label="Loket"` ⇒ tanpa itu manifest merger
+      GAGAL (error: "Attribute application@label ... is also present").
+      ⚠️ Build `release` TIDAK tersentuh — labelnya tetap "Loket".
+    -->
+    <application
+        android:label="Loket (DEBUG)"
+        android:networkSecurityConfig="@xml/network_security_config"
+        tools:replace="android:label" />
+
+</manifest>
