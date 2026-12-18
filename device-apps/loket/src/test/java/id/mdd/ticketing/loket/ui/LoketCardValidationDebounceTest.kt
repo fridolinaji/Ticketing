@@ -10,6 +10,10 @@ import id.mdd.ticketing.shared.api.DataTopupAmountList
 import id.mdd.ticketing.shared.api.DataTopupConfirm
 import id.mdd.ticketing.shared.api.DataTopupInquiry
 import id.mdd.ticketing.shared.api.DeductPrepaidRequest
+import id.mdd.ticketing.shared.api.GateCardData
+import id.mdd.ticketing.shared.api.GateCardDeductRequest
+import id.mdd.ticketing.shared.api.GateCardInquiryRequest
+import id.mdd.ticketing.shared.api.GateCardRollbackRequest
 import id.mdd.ticketing.shared.api.PrepaidApi
 import id.mdd.ticketing.shared.api.RegisterCardData
 import id.mdd.ticketing.shared.api.RegisterCardRequest
@@ -107,6 +111,19 @@ class LoketCardValidationDebounceTest {
 
         override suspend fun registerCard(body: RegisterCardRequest): ApiEnvelope<RegisterCardData> =
             throw UnsupportedOperationException()
+
+        // ⭐⭐ Endpoint kartu Gate (server-authoritative) — TIDAK dipakai LOKET.
+        override suspend fun cardInquiry(
+            body: GateCardInquiryRequest,
+        ): ApiEnvelope<GateCardData> = throw UnsupportedOperationException()
+
+        override suspend fun cardDeduct(
+            body: GateCardDeductRequest,
+        ): ApiEnvelope<GateCardData> = throw UnsupportedOperationException()
+
+        override suspend fun cardRollback(
+            body: GateCardRollbackRequest,
+        ): ApiEnvelope<GateCardData> = throw UnsupportedOperationException()
     }
 
     /**
@@ -157,6 +174,19 @@ class LoketCardValidationDebounceTest {
 
         override suspend fun registerCard(body: RegisterCardRequest): ApiEnvelope<RegisterCardData> =
             throw UnsupportedOperationException()
+
+        // ⭐⭐ Endpoint kartu Gate (server-authoritative) — TIDAK dipakai LOKET.
+        override suspend fun cardInquiry(
+            body: GateCardInquiryRequest,
+        ): ApiEnvelope<GateCardData> = throw UnsupportedOperationException()
+
+        override suspend fun cardDeduct(
+            body: GateCardDeductRequest,
+        ): ApiEnvelope<GateCardData> = throw UnsupportedOperationException()
+
+        override suspend fun cardRollback(
+            body: GateCardRollbackRequest,
+        ): ApiEnvelope<GateCardData> = throw UnsupportedOperationException()
     }
 
     @Test

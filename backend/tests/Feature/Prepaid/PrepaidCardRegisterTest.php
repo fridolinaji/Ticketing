@@ -87,10 +87,19 @@ class PrepaidCardRegisterTest extends TestCase
     }
 
     /**
-     * ⭐⭐⭐ T3.5 — request TANPA persona tetap jalan (kompatibilitas).
+     * ⭐⭐⭐ T3.5 — request TANPA persona tetap jalan, **persona diisi server**.
      *
-     * `card_expirity` kosong ⇒ proteksi expiry tidak aktif — itu perilaku
-     * lama dan **wajib** tetap bekerja (device lama / kartu tanpa persona).
+     * ⭐⭐⭐ K-C (kartu token UID, 17 Des 2026): persona **TIDAK lagi**
+     * dibaca dari kartu ⇒ server WAJIB mengisinya sendiri:
+     *
+     *  - `card_expirity` default = **+1 tahun** dari sekarang.
+     *    ⚠️ WAJIB terisi — `TopupService::assertUsable()` hanya memproteksi
+     *    expiry bila kolom ini tidak kosong ⇒ kosong = kebocoran pendapatan.
+     *  - `card_type` default = 3 (tipe persona vendor).
+     *  - `reg_db` default = 16 digit (epoch detik + 6 nol).
+     *
+     * ⭐ Perilaku LAMA (kosong ⇒ proteksi expiry mati) sudah **diubah
+     * sengaja** oleh Task 2.3 plan kartu-token-uid.
      */
     public function test_registrasi_tanpa_persona_tetap_berhasil(): void
     {
@@ -107,8 +116,21 @@ class PrepaidCardRegisterTest extends TestCase
         $card = Card::query()->where('card_uid', 'AABBCCDDEEFF')->first();
 
         $this->assertNotNull($card);
-        $this->assertNull($card->card_expirity, 'card_expirity kosong bila tidak dikirim.');
-        $this->assertNull($card->reg_db);
+
+        // ⭐ `card_expirity` default server = +1 tahun (WIB).
+        $expectedExpiry = now()->addYear()->format('Y-m-d');
+        $this->assertSame(
+            $expectedExpiry,
+            $card->card_expirity,
+            'card_expirity WAJIB diisi server (+1 tahun) bila tidak dikirim.',
+        );
+
+        // ⭐ `card_type` default 3.
+        $this->assertSame(3, (int) $card->card_type, 'card_type default = 3.');
+
+        // ⭐ `reg_db` default 16 digit (epoch detik + 6 nol).
+        $this->assertNotNull($card->reg_db);
+        $this->assertMatchesRegularExpression('/^\d{16}$/', (string) $card->reg_db);
     }
 
     public function test_merchant_diambil_dari_terminal_bukan_dari_payload(): void

@@ -7,7 +7,6 @@ import androidx.lifecycle.viewModelScope
 import id.mdd.ticketing.loket.data.LoketRepository
 import id.mdd.ticketing.loket.data.LoketResult
 import id.mdd.ticketing.loket.domain.LoketCardCoordinator
-import id.mdd.ticketing.loket.domain.CardExpiryFormatter
 import id.mdd.ticketing.loket.domain.LoketFlow
 import id.mdd.ticketing.loket.domain.LoketState
 import id.mdd.ticketing.loket.domain.Operation
@@ -289,15 +288,16 @@ class LoketViewModel(
     /**
      * ⭐⭐⭐ DAFTARKAN KARTU (device LOKET).
      *
-     * ⭐ URUTAN (fail-closed, Opsi A disetujui Aji 4 Des 2026):
+     * ⭐ URUTAN (arsitektur kartu token UID, K-C):
      * ```
-     * 1) coordinator.registerCard()  → baca UID + AKTIVASI kartu fisik
-     * 2) repository.registerCard()    → daftarkan ke server
+     * 1) coordinator.registerCard()  → BACA UID saja (tanpa aktivasi, tanpa write)
+     * 2) repository.registerCard()    → daftarkan UID ke server
      * 3) validateCardNow()            → kartu jadi "terdaftar" (isExists=true)
      * ```
-     * ⚠️ Kalau aktivasi fisik GAGAL ⇒ **server TIDAK boleh dipanggil**
-     *    (jangan sampai ada kartu terdaftar di server tanpa kartu aktif).
-     * ⚠️ Registrasi server TIDAK mengaktifkan kartu fisik — itu langkah 1.
+     * ⭐ **Tidak ada aktivasi kartu fisik.** Kartu hanya token identitas
+     *   pasif. Persona (`reg_db` / `card_type` / `card_expirity`) diisi
+     *   **server** saat registrasi, bukan dibaca dari kartu.
+     * ⚠️ Kalau baca UID GAGAL ⇒ **server TIDAK boleh dipanggil**.
      */
     fun registerCard() {
         val current = _state.value as? LoketState.CardReady ?: return
@@ -316,7 +316,7 @@ class LoketViewModel(
         _registeringCard.value = true
 
         viewModelScope.launch {
-            // 1) Aktivasi fisik (fail-closed di dalam coordinator).
+            // 1) Baca UID (fail-closed di dalam coordinator).
             val outcome = try {
                 coord.registerCard(cardNumber = current.cardNumber)
             } catch (e: CardException) {
@@ -324,7 +324,7 @@ class LoketViewModel(
                 _state.value = LoketFlow.onError(
                     Operation.REGISTER_CARD,
                     e.ticketingCode,
-                    e.message ?: "Aktivasi kartu gagal.",
+                    e.message ?: "Pembacaan UID kartu gagal.",
                 )
                 return@launch
             }
@@ -334,30 +334,21 @@ class LoketViewModel(
                 _state.value = LoketFlow.onError(
                     Operation.REGISTER_CARD,
                     TicketingCode.ERROR_UNKNOWN,
-                    "Aktivasi kartu fisik gagal — kartu tidak didaftarkan.",
+                    "Kartu tidak terbaca — kartu tidak didaftarkan.",
                 )
                 return@launch
             }
 
             // 2) Daftar ke server (merchant di server = merchant terminal).
             //
-            // ⭐⭐⭐ PROFIL PERSONA ikut dikirim (read-back dari kartu fisik):
-            // `reg_db` / `card_type` / `card_expirity` ⇒ backend menyimpannya
-            // ke `cards` ⇒ proteksi expiry di server (`TopupService::assertUsable`)
-            // AKTIF. Tanpa ini, kartu kedaluwarsa masih bisa di-top-up.
+            // ⭐⭐⭐ PERSONA TIDAK lagi dibaca dari kartu (arsitektur kartu
+            // token UID, K-C). `reg_db` / `card_type` / `card_expirity`
+            // diisi **server** saat registrasi (lihat backend
+            // `CardRegistrationService`) ⇒ proteksi expiry di server tetap
+            // AKTIF tanpa perlu baca kartu.
             //
-            // ⚠️ `card_expirity` format `Y-m-d` (backend: Carbon::parse → Y-m-d),
-            //    sama seperti nilai yang dipakai kartu venue.
-            //
-            // ⭐⭐⭐ JANGAN pakai `java.time.Instant` — API 26+, sedangkan tablet
-            //    ini API 25 (Android 7.1) dan project TANPA core library
-            //    desugaring ⇒ `NoClassDefFoundError` ⇒ APP CRASH saat registrasi
-            //    (bukti 16 Des 2026 16:24:52, `LoketViewModel.kt:352`).
-            //    Pakai [CardExpiryFormatter] (SimpleDateFormat, API 1).
-            val persona = outcome.persona
-            val personaExpiry = runCatching {
-                persona?.cardExpiry?.let { CardExpiryFormatter.format(it) }.orEmpty()
-            }.getOrElse { "" }
+            // ⚠️ kolom persona dikirim kosong ⇒ backend memakai default
+            //    server (+1 tahun, card_type 3, reg_db epoch).
 
             // ⭐⭐⭐ FAIL-CLOSED: exception apa pun di tahap ini ⇒ **error bisnis**,
             //    BUKAN crash app. Bukti: 16 Des 2026 `NoClassDefFoundError`
@@ -368,9 +359,10 @@ class LoketViewModel(
                     tid = tid,
                     cardUid = outcome.cardUidHex,
                     cardNumber = outcome.cardNumber.ifBlank { current.cardNumber },
-                    regDb = persona?.regDb.orEmpty(),
-                    cardType = persona?.cardType,
-                    cardExpirity = personaExpiry,
+                    // ⭐ Kosong ⇒ server yang mengisi default persona (K-C).
+                    regDb = "",
+                    cardType = null,
+                    cardExpirity = "",
                 )) {
                     is LoketResult.Success -> {
                         // 3) Validasi ulang ⇒ kartu sekarang isExists=true.
@@ -438,19 +430,21 @@ class LoketViewModel(
     /**
      * ⭐⭐⭐ FASE 2 top-up — confirm. ⭐ BARU DI SINI SALDO DIKREDITKAN.
      *
-     * ⭐⭐⭐ URUTAN WAJIB — **KARTU DULU, SERVER SUSUL**:
+     * ⭐⭐⭐ ARSITEKTUR KARTU TOKEN UID (K-C) — **SERVER YANG OTORITATIF**:
      * ```
-     * 1. Tulis value block kartu (LoketCardCoordinator.writeTopUpToCard)
-     * 2. Konfirmasi ke server (POST /topup-confirm)
+     * 1. Konfirmasi ke server (POST /topup-confirm)
+     * 2. Saldo berubah di SERVER (bucket gate terminal)
      * ```
      *
-     * ⚠️ Kalau langkah 1 gagal ⇒ langkah 2 **TIDAK** boleh dipanggil
-     *   (server nambah saldo, tapi kartu tidak ⇒ uang hilang).
-     *   Kalau langkah 2 gagal ⇒ saldo kartu **sudah** bertambah ⇒
-     *   harus ada jalur kirim ulang (sync batch), persis pola vendor.
+     * ⭐ **Kartu tidak pernah ditulis.** Tidak ada value block, tidak ada
+     *   increment counter, tidak ada top-up fisik. Kartu hanya membawa
+     *   UID sebagai pengenal.
      *
-     * ⭐ **Kartu = sumber kebenaran saldo.** Setelah langkah 1 sukses,
-     *   pelanggan sudah punya saldo baru, apa pun yang terjadi di server.
+     * ⭐ Konsekuensi: kartu **tidak** bisa "kehilangan" saldo — saldo
+     *   ada di server. Rollback/refund ⇒ kembali ke server, bukan kartu.
+     *
+     * ⭐ Fail-closed: kalau server tak terjangkau ⇒ top-up **ditolak**
+     *   (tidak ada pencatatan parsial).
      */
     fun confirmTopup(paymentMethod: String = "cash") {
         val current = _state.value as? LoketState.TopupAwaitingConfirm ?: return
@@ -459,7 +453,7 @@ class LoketViewModel(
         viewModelScope.launch {
             // ── ⭐⭐⭐ FAIL-CLOSED: kunci perangkat harus terverifikasi ──
             //
-            // Dicek SEBELUM kartu disentuh & sebelum server disentuh.
+            // Dicek SEBELUM server disentuh.
             if (!ensureKeyReady()) {
                 _state.value = LoketFlow.onError(
                     Operation.TOPUP_CONFIRM,
@@ -470,43 +464,7 @@ class LoketViewModel(
                 return@launch
             }
 
-            // ── Langkah 1: TULIS KARTU (dulu) ────────────────────────────
-            //
-            // ⛔ Tanpa coordinator ⇒ TIDAK BOLEH menyentuh server.
-            //    Kalau diteruskan, server nambah saldo tapi kartu tidak ⇒
-            //    uang pelanggan hilang. Fail-closed, bukan fail-open.
-            val coordinatorRef = coordinator
-            if (coordinatorRef == null) {
-                _state.value = LoketFlow.onError(
-                    Operation.TOPUP_CONFIRM,
-                    code = TicketingCode.ERROR_CRC_ERROR,
-                    message = "Reader kartu tidak siap — top-up dibatalkan agar saldo " +
-                        "tidak tercatat di server tapi hilang di kartu.",
-                )
-                return@launch
-            }
-
-            val cardOutcome = runCatching {
-                coordinatorRef.writeTopUpToCard(
-                    amount = current.amount,
-                    timeoutMs = CARD_TIMEOUT_MS,
-                    expectedUidHex = cardUid.ifBlank { null },
-                )
-            }
-
-            val writeError = cardOutcome.exceptionOrNull()
-            if (writeError != null) {
-                // ⛔ Kartu gagal ditulis ⇒ jangan sentuh server.
-                _state.value = LoketFlow.onError(
-                    Operation.TOPUP_CONFIRM,
-                    code = TicketingCode.ERROR_CRC_ERROR,
-                    message = "Gagal menulis ke kartu: ${writeError.message}. " +
-                        "Server tidak disentuh agar saldo tidak dobel.",
-                )
-                return@launch
-            }
-
-            // ── Langkah 2: KONFIRMASI SERVER (sesudah kartu-written) ────
+            // ── Konfirmasi ke SERVER (tidak ada tulis kartu) ────────────
             val request = TopupConfirmRequest(
                 approvalCode = current.approvalCode,
                 cardNumber = current.cardNumber,
@@ -518,23 +476,18 @@ class LoketViewModel(
             when (val result = repository.topupConfirm(request)) {
                 is LoketResult.Success -> {
                     val d = result.data
-                    // ⭐ Saldo kartu = sumber kebenaran. Kalau server kirim
-                    //   angka berbeda, tampilkan yang dari KARTU.
-                    val cardBalance = cardOutcome.getOrNull()?.balance
+                    // ⭐ Saldo otoritatif = dari server.
                     _state.value = LoketFlow.onTopupConfirmed(
                         cardNumber = d.cardNumber.ifBlank { current.cardNumber },
                         amount = current.amount,
-                        lastBalance = cardBalance
-                            ?: d.lastBalance.toIntOrNull()
-                            ?: 0,
+                        lastBalance = d.lastBalance.toIntOrNull() ?: 0,
                         reffNo = d.reffNo.ifBlank { current.reffNo },
                     )
                 }
 
                 is LoketResult.Failure ->
-                    // ⚠️ Kartu SUDAH berisi saldo baru ⇒ server tinggal
-                    //   melakukan sinkronisasi ulang (tidak boleh rollback
-                    //   kartu di sini).
+                    // ⚠️ Server yang menolak ⇒ saldo TIDAK berubah.
+                    //    Tidak ada jalur tulis kartu yang perlu di-rollback.
                     _state.value = LoketFlow.onError(
                         Operation.TOPUP_CONFIRM, result.code, result.message,
                     )
@@ -618,8 +571,6 @@ class LoketViewModel(
         /** Tag log untuk ViewModel LOKET. */
         const val TAG = "LoketViewModel"
 
-        /** Timeout pencarian/pembacaan kartu (ms). */
-        const val CARD_TIMEOUT_MS = 8000
 
         /**
          * ⭐⭐⭐ Jeda diam sebelum validasi kartu ke server (ms).

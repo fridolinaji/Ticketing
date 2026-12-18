@@ -11,21 +11,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * ⭐⭐⭐ TEST URUTAN WAJIB — **KARTU DULU, SERVER SUSUL**.
+ * ⭐⭐⭐ TEST URUTAN WAJIB — **SERVER YANG OTORITATIF** (K-C).
  *
- * ⭐⭐⭐ Ini aturan anti-kehilangan-uang:
+ * ⭐⭐⭐ Ini aturan anti-kehilangan-uang pada arsitektur kartu token UID:
  * ```
- * 1. tulis value block kartu
- * 2. konfirmasi ke server
+ * 1. inquiry ke server   → approval_code (saldo BELUM berubah)
+ * 2. confirm ke server   → saldo berubah di SERVER
  * ```
- * Kalau langkah 1 gagal ⇒ langkah 2 **TIDAK** boleh jalan.
- * Kalau langkah 1 sukses tapi langkah 2 gagal ⇒ kartu **sudah** berisi
- * saldo baru ⇒ tidak boleh di-rollback di kartu (sync ulang yang
- * menyusul), tapi juga tidak boleh diklaim "gagal total" tanpa catatan.
+ * **Kartu tidak pernah ditulis di antara langkah 1 dan 2** — dan juga
+ * tidak setelahnya. Kartu hanya membawa UID.
  *
- * ⚠️ Test ini memakai **domain** (`LoketCardCoordinator` +
- * `LoketFlow`), bukan mock HTTP — jadi aturan yang diuji persis sama
- * dengan yang dipakai ViewModel produksi.
+ * ⭐ Konsekuensi: tidak ada lagi "saldo kartu sudah naik tapi server
+ * belum". Saldo ada di satu tempat saja ⇒ tidak bisa dobel, tidak bisa
+ * hilang diam-diam.
+ *
+ * ⚠️ Test ini memakai **domain** (`LoketCardCoordinator` + `LoketFlow`),
+ * bukan mock HTTP — aturan yang diuji persis sama dengan ViewModel
+ * produksi.
  */
 class LoketTopUpOrderingTest {
 
@@ -33,7 +35,6 @@ class LoketTopUpOrderingTest {
 
     private class RecordingReader(
         initialBalance: Int = 0,
-        var failWrite: Boolean = false,
     ) : CardReader {
         val calls = mutableListOf<String>()
 
@@ -57,7 +58,6 @@ class LoketTopUpOrderingTest {
 
         override fun writeBlock(handle: CardHandle, block: Int, data: ByteArray): Boolean {
             calls += "writeBlock($block)"
-            if (failWrite) return false
             stored = ValueBlock().parse(data)
             return true
         }
@@ -75,78 +75,46 @@ class LoketTopUpOrderingTest {
     private fun service(reader: RecordingReader) =
         CardService(reader = reader, keys = CardKeys())
 
-    // ── Aturan: kartu ditulis SEBELUM server disentuh ─────────────────
+    // ── Aturan: kartu TIDAK PERNAH ditulis ────────────────────────────
 
     @Test
-    fun `top up - penulisan kartu SELALU terjadi sebelum server disentuh`() {
+    fun `registrasi - tidak ada penulisan value block sama sekali`() {
         val reader = RecordingReader(initialBalance = 10_000)
         val coordinator = LoketCardCoordinator(service(reader), deviceReady = { true })
 
-        // Sesi simulasi: kartu ditulis dulu...
-        coordinator.writeTopUpToCard(amount = 25_000)
+        coordinator.registerCard(cardNumber = "CARD-001")
 
-        // ...lalu server dipanggil (dalam ViewModel, setelah fungsi ini).
-        val serverCalled = true
-
-        val writeIndex = reader.calls.indexOfFirst { it.startsWith("writeBlock") }
-        assertTrue("kartu harus ditulis", writeIndex >= 0)
         assertTrue(
-            "server hanya boleh dipanggil setelah penulisan kartu",
-            serverCalled && writeIndex >= 0,
-        )
-    }
-
-    @Test
-    fun `top up - penulisan kartu benar-benar mengubah saldo kartu`() {
-        val reader = RecordingReader(initialBalance = 10_000)
-        val coordinator = LoketCardCoordinator(service(reader), deviceReady = { true })
-
-        val outcome = coordinator.writeTopUpToCard(amount = 25_000)
-
-        assertEquals("saldo kartu harus naik", 35_000, outcome.balance)
-        assertEquals("kartu harus menyimpan saldo baru", 35_000, reader.stored.balance)
-    }
-
-    @Test
-    fun `top up gagal - saldo kartu TIDAK berubah sehingga server tidak boleh dikreditkan`() {
-        val reader = RecordingReader(initialBalance = 10_000, failWrite = true)
-        val coordinator = LoketCardCoordinator(service(reader), deviceReady = { true })
-
-        var thrown = false
-        try {
-            coordinator.writeTopUpToCard(amount = 25_000)
-        } catch (e: Exception) {
-            thrown = true
-        }
-
-        assertTrue("gagal tulis harus melempar exception (fail-fast)", thrown)
-        assertEquals(
-            "⭐⭐ saldo kartu HARUS tetap — kalau berubah, server tak boleh dikreditkan",
-            10_000,
-            reader.stored.balance,
-        )
-    }
-
-    @Test
-    fun `top up - UID yang tidak cocok ditolak SEBELUM menulis apa pun ke kartu`() {
-        val reader = RecordingReader(initialBalance = 10_000)
-        val coordinator = LoketCardCoordinator(service(reader), deviceReady = { true })
-
-        var thrown = false
-        try {
-            coordinator.writeTopUpToCard(
-                amount = 25_000,
-                expectedUidHex = "AABBCCDDEEFF",
-            )
-        } catch (e: Exception) {
-            thrown = true
-        }
-
-        assertTrue("UID salah harus ditolak", thrown)
-        assertEquals("saldo kartu tidak boleh berubah", 10_000, reader.stored.balance)
-        assertTrue(
-            "⭐ tidak boleh ada penulisan value block untuk UID salah",
+            "⭐⭐ registrasi tidak boleh menulis value block",
             reader.calls.none { it.startsWith("writeBlock") },
+        )
+    }
+
+    @Test
+    fun `registrasi - tidak ada pembacaan value block yang jadi sumber saldo`() {
+        val reader = RecordingReader(initialBalance = 10_000)
+        val coordinator = LoketCardCoordinator(service(reader), deviceReady = { true })
+
+        coordinator.registerCard(cardNumber = "CARD-002")
+
+        assertTrue(
+            "⭐⭐ value block tidak lagi otoritatif — tidak perlu dibaca",
+            reader.calls.none { it.startsWith("readBlock") },
+        )
+        assertEquals("saldo kartu fisik tidak berubah", 10_000, reader.stored.balance)
+    }
+
+    @Test
+    fun `registrasi - hanya findCard yang dijalankan`() {
+        val reader = RecordingReader(initialBalance = 10_000)
+        val coordinator = LoketCardCoordinator(service(reader), deviceReady = { true })
+
+        coordinator.registerCard(cardNumber = "CARD-003")
+
+        assertEquals(
+            "⭐ hanya operasi baca UID",
+            listOf("findCard"),
+            reader.calls.toList(),
         )
     }
 
@@ -155,7 +123,6 @@ class LoketTopUpOrderingTest {
     @Test
     fun `inquiry tidak pernah mengubah saldo kartu`() {
         val reader = RecordingReader(initialBalance = 10_000)
-        val coordinator = LoketCardCoordinator(service(reader), deviceReady = { true })
 
         // Fase 1 = inquiry → di domain ini tidak ada operasi kartu sama sekali.
         val state = LoketFlow.onTopupInquiry(
@@ -198,19 +165,31 @@ class LoketTopUpOrderingTest {
         assertTrue("fase 2 = saldo SUDAH berubah", LoketFlow.balanceChanged(confirmed))
     }
 
-    // ── Aturan: rollback harus menulis ke kartu, bukan ke server ──────
+    // ── Aturan: refund ke SERVER, bukan ke kartu ──────────────────────
 
     @Test
-    fun `refund menulis balik ke kartu bukan ke server`() {
+    fun `tidak ada refund ke kartu - saldo hanya di server`() {
         val reader = RecordingReader(initialBalance = 35_000)
         val coordinator = LoketCardCoordinator(service(reader), deviceReady = { true })
 
-        val outcome = coordinator.refundToCard(amount = 25_000)
+        // ⭐ Tidak ada `refundToCard` — refund adalah urusan server.
+        val methods = coordinator.javaClass.methods.map { it.name }.toSet()
 
-        assertEquals("saldo kartu harus kembali", 60_000, outcome.balance)
         assertTrue(
-            "⭐ refund harus menulis ke KARTU",
-            reader.calls.any { it.startsWith("writeBlock") },
+            "⭐ refund ke kartu harus dihapus",
+            !methods.contains("refundToCard"),
+        )
+        assertTrue(
+            "⭐ writeTopUpToCard harus dihapus",
+            !methods.contains("writeTopUpToCard"),
+        )
+        assertTrue(
+            "⭐ restoreAfterFailedDeduct harus dihapus",
+            !methods.contains("restoreAfterFailedDeduct"),
+        )
+        assertTrue(
+            "⭐ tidak boleh ada penulisan value block",
+            reader.calls.none { it.startsWith("writeBlock") },
         )
     }
 }

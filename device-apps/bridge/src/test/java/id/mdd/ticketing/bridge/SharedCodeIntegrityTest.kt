@@ -198,7 +198,7 @@ class SharedCodeIntegrityTest {
 //   `GateCardCoordinatorTest` ("kunci perangkat belum terverifikasi -
 //   tap ditolak, kartu TIDAK disentuh").
             "gate/src/main/java/id/mdd/ticketing/gate/domain/CardGateFlow.kt" to
-                "a00659fac57963318366b782ac6e02a59ffca328980008086d07331141778f15",
+                "103d860f452312f6196ed31ca0dedf5a30b5f3d7b835f692d30630180483da2a",
         )
 
         val problems = mutableListOf<String>()

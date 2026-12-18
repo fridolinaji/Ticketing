@@ -13,6 +13,10 @@ import id.mdd.ticketing.shared.api.DataRefundPrepaid
 import id.mdd.ticketing.shared.api.DataTopupAmountList
 import id.mdd.ticketing.shared.api.DataTopupConfirm
 import id.mdd.ticketing.shared.api.DataTopupInquiry
+import id.mdd.ticketing.shared.api.GateCardData
+import id.mdd.ticketing.shared.api.GateCardDeductRequest
+import id.mdd.ticketing.shared.api.GateCardInquiryRequest
+import id.mdd.ticketing.shared.api.GateCardRollbackRequest
 import id.mdd.ticketing.shared.api.PrepaidApi
 import id.mdd.ticketing.shared.api.PrepaidBlockListRequest
 import id.mdd.ticketing.shared.api.RefundPrepaidRequest
@@ -23,7 +27,6 @@ import id.mdd.ticketing.shared.api.TopupConfirmRequest
 import id.mdd.ticketing.shared.api.TopupInquiryRequest
 import id.mdd.ticketing.shared.api.ValidationCardData
 import id.mdd.ticketing.shared.api.ValidationRequest
-import id.mdd.ticketing.shared.card.CardActivator
 import id.mdd.ticketing.shared.card.CardHandle
 import id.mdd.ticketing.shared.card.CardKeys
 import id.mdd.ticketing.shared.card.CardReader
@@ -131,30 +134,46 @@ class LoketCardRegistrationTest {
 
         override suspend fun blockList(body: PrepaidBlockListRequest): ApiEnvelope<DataBlockList> =
             throw UnsupportedOperationException()
+
+        // ⭐⭐ Endpoint kartu Gate (server-authoritative) — TIDAK dipakai LOKET.
+        override suspend fun cardInquiry(
+            body: GateCardInquiryRequest,
+        ): ApiEnvelope<GateCardData> = throw UnsupportedOperationException()
+
+        override suspend fun cardDeduct(
+            body: GateCardDeductRequest,
+        ): ApiEnvelope<GateCardData> = throw UnsupportedOperationException()
+
+        override suspend fun cardRollback(
+            body: GateCardRollbackRequest,
+        ): ApiEnvelope<GateCardData> = throw UnsupportedOperationException()
     }
 
-    // ── fake reader + activator ──────────────────────────────────────
+    // ── fake reader ───────────────────────────────────────────────
 
-    private class FakeReader : CardReader {
-        override fun findCard(timeoutMs: Int): CardHandle? =
-            CardHandle(uid = UID, tech = CardTech.MIFARE_CLASSIC)
+    private class FakeReader(
+        /** ⭐ `true` ⇒ `findCard` mengembalikan null (kartu tidak terbaca). */
+        var cardAbsent: Boolean = false,
+    ) : CardReader {
+        var findCalls = 0
+        var writeCalls = 0
+
+        override fun findCard(timeoutMs: Int): CardHandle? {
+            findCalls++
+            return if (cardAbsent) null else CardHandle(uid = UID, tech = CardTech.MIFARE_CLASSIC)
+        }
 
         override fun authenticate(handle: CardHandle, sector: Int, key: ByteArray): Boolean = true
 
         override fun readBlock(handle: CardHandle, block: Int): ByteArray =
             ValueBlock(balance = 0, counter = 0).signedWithCounter(0).toRaw()
 
-        override fun writeBlock(handle: CardHandle, block: Int, data: ByteArray): Boolean = true
-
-        override fun isPresent(handle: CardHandle): Boolean = true
-    }
-
-    private class FakeActivator(private val ok: Boolean) : CardActivator {
-        var calls = 0
-        override fun activate(): Boolean {
-            calls++
-            return ok
+        override fun writeBlock(handle: CardHandle, block: Int, data: ByteArray): Boolean {
+            writeCalls++
+            return true
         }
+
+        override fun isPresent(handle: CardHandle): Boolean = !cardAbsent
     }
 
     private companion object {
@@ -164,12 +183,16 @@ class LoketCardRegistrationTest {
         )
     }
 
-    private fun coordinator(activator: CardActivator, deviceReady: Boolean = true) =
-        LoketCardCoordinator(
-            cardService = CardService(reader = FakeReader(), keys = CardKeys()),
-            activator = activator,
-            deviceReady = { deviceReady },
-        )
+    private fun coordinator(
+        deviceReady: Boolean = true,
+        cardAbsent: Boolean = false,
+    ) = LoketCardCoordinator(
+        cardService = CardService(
+            reader = FakeReader(cardAbsent = cardAbsent),
+            keys = CardKeys(),
+        ),
+        deviceReady = { deviceReady },
+    )
 
     private fun viewModel(
         api: PrepaidApi,
@@ -187,8 +210,7 @@ class LoketCardRegistrationTest {
     @Test
     fun `registrasi sukses - aktivasi dulu lalu server lalu validasi ulang`() = runTest(dispatcher) {
         val api = FakeRegisterApi()
-        val activator = FakeActivator(ok = true)
-        val vm = viewModel(api, coordinator(activator), dispatcher)
+        val vm = viewModel(api, coordinator(), dispatcher)
 
         // Kartu sudah dibaca tapi BELUM terdaftar.
         vm.onCardRead("4B0502B9112233")
@@ -202,7 +224,6 @@ class LoketCardRegistrationTest {
         vm.registerCard()
         advanceUntilIdle()
 
-        assertEquals("aktivasi fisik harus dipanggil", 1, activator.calls)
         assertEquals("server harus dipanggil tepat sekali", 1, api.registerCalls)
         assertEquals("UID kartu harus terkirim", "4B0502B9112233", api.lastRegisteredUid)
         assertFalse("flag registering harus dimatikan", vm.registeringCard.value)
@@ -214,10 +235,11 @@ class LoketCardRegistrationTest {
     }
 
     @Test
-    fun `aktivasi fisik gagal - server TIDAK boleh dipanggil`() = runTest(dispatcher) {
+    fun `kartu tidak terbaca - server TIDAK boleh dipanggil`() = runTest(dispatcher) {
         val api = FakeRegisterApi()
-        val activator = FakeActivator(ok = false)
-        val vm = viewModel(api, coordinator(activator), dispatcher)
+        // ⭐ Reader mengembalikan null ⇒ `detectCard` melempar
+        //   `CardException.notFound()` ⇒ registrasi berhenti SEBELUM server.
+        val vm = viewModel(api, coordinator(cardAbsent = true), dispatcher)
 
         vm.onCardRead("4B0502B9112233")
         advanceUntilIdle()
@@ -225,8 +247,7 @@ class LoketCardRegistrationTest {
         vm.registerCard()
         advanceUntilIdle()
 
-        assertEquals("aktivasi tetap dicoba", 1, activator.calls)
-        assertEquals("⛔ server TIDAK boleh dipanggil kalau aktivasi gagal", 0, api.registerCalls)
+        assertEquals("⛔ server TIDAK boleh dipanggil kalau kartu tidak terbaca", 0, api.registerCalls)
         assertFalse("flag registering harus dimatikan", vm.registeringCard.value)
 
         val state = vm.state.value
@@ -236,10 +257,9 @@ class LoketCardRegistrationTest {
     @Test
     fun `kunci perangkat belum siap - registrasi ditolak dan server tidak dipanggil`() = runTest(dispatcher) {
         val api = FakeRegisterApi()
-        val activator = FakeActivator(ok = true)
         val vm = viewModel(
             api,
-            coordinator(activator, deviceReady = false),
+            coordinator(deviceReady = false),
             dispatcher,
         )
 
@@ -249,7 +269,6 @@ class LoketCardRegistrationTest {
         vm.registerCard()
         advanceUntilIdle()
 
-        assertEquals("⛔ aktivasi tidak boleh jalan tanpa kunci terverifikasi", 0, activator.calls)
         assertEquals("⛔ server tidak boleh dipanggil", 0, api.registerCalls)
         assertFalse("flag registering harus dimatikan", vm.registeringCard.value)
     }
@@ -257,8 +276,7 @@ class LoketCardRegistrationTest {
     @Test
     fun `server menolak - flag registering tetap dimatikan dan kartu belum terdaftar`() = runTest(dispatcher) {
         val api = FakeRegisterApi(registerCode = 65488, registerMessage = "Kartu tidak ditemukan")
-        val activator = FakeActivator(ok = true)
-        val vm = viewModel(api, coordinator(activator), dispatcher)
+        val vm = viewModel(api, coordinator(), dispatcher)
 
         vm.onCardRead("4B0502B9112233")
         advanceUntilIdle()
@@ -266,7 +284,7 @@ class LoketCardRegistrationTest {
         vm.registerCard()
         advanceUntilIdle()
 
-        assertEquals("server tetap dipanggil (aktivasi sukses)", 1, api.registerCalls)
+        assertEquals("server tetap dipanggil (kartu terbaca)", 1, api.registerCalls)
         assertFalse("flag registering harus dimatikan walau server error", vm.registeringCard.value)
         assertTrue("harus error", vm.state.value is LoketState.Error)
     }

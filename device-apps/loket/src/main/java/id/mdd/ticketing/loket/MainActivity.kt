@@ -250,13 +250,11 @@ private class LoketViewModelFactory(
             )
             LoketCardCoordinator(
                 cardService = cardService,
-                // ⭐⭐⭐ Aktivasi kartu lewat JALUR INTERNAL
-                // (`ValueBlockActivator`) — bukan vendor JNI
-                // (`mddTicketingActivate`) yang butuh hierarki kunci vendor
-                // (MK/MC/WK) yang tidak tersedia.
-                activator = cardService.activator,
                 // ⭐⭐⭐ FAIL-CLOSED: tanpa parity device↔server yang
-                // terbukti, loket tidak boleh menulis/aktivasi kartu.
+                // terbukti, loket tidak boleh mendaftarkan UID kartu.
+                //
+                // ⭐⭐⭐ TIDAK ADA `activator` lagi — kartu **tidak pernah
+                // ditulis** (arsitektur kartu token UID, K-C).
                 deviceReady = { keyReadiness?.isVerified == true },
             )
         }.onFailure {
