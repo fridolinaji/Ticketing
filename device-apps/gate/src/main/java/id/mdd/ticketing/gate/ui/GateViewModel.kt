@@ -6,8 +6,6 @@ import id.mdd.ticketing.gate.data.GateRepository
 import id.mdd.ticketing.gate.data.GateResult
 import id.mdd.ticketing.gate.domain.CardGateState
 import id.mdd.ticketing.gate.domain.GateCardCoordinator
-import id.mdd.ticketing.gate.domain.GateDeductSync
-import id.mdd.ticketing.gate.domain.GateDeductSyncPolicy
 import id.mdd.ticketing.gate.domain.GateFlow
 import id.mdd.ticketing.gate.domain.GateState
 import id.mdd.ticketing.gate.domain.Operation
@@ -36,25 +34,6 @@ class GateViewModel(
      * Kalau `null`, tap kartu tidak boleh diklaim berhasil (fail-closed).
      */
     private val cardCoordinator: GateCardCoordinator? = null,
-    /**
-     * ⭐⭐⭐ PENYINKRON DEDUCT — melapor potong saldo ke server.
-     *
-     * ⭐ Kenapa wajib: `GateCardCoordinator` hanya memotong di **kartu
-     * fisik**. Tanpa penyinkron, `cards.balance_cached` di server tidak
-     * pernah sinkron ⇒ laporan pendapatan kartu selalu salah.
-     *
-     * Nullable supaya unit test & mode tiket-QR-only tetap jalan.
-     * Kalau `null`, tap kartu **tetap boleh** memotong di kartu (palang
-     * tidak boleh bergantung server) — tapi sync server dilewati.
-     */
-    private val deductSync: GateDeductSync? = null,
-    /**
-     * ⭐ Generator `reff_no` idempoten per tap (timestamp + UID).
-     * Default: `System.currentTimeMillis()` — cukup unik untuk satu device.
-     */
-    private val reffNoFactory: (String) -> String = { uid ->
-        "GATE-${System.currentTimeMillis()}-${uid.takeLast(6).uppercase()}"
-    },
     /**
      * ⭐⭐⭐ PENAGA KUNCI PERANGKAT — fail-closed.
      *
@@ -266,24 +245,21 @@ class GateViewModel(
     // ── JALUR KARTU ───────────────────────────────────────────────────
 
     /**
-     * ⭐⭐⭐ TAP KARTU DI GERBANG — alur yang Aji minta.
+     * ⭐⭐⭐ TAP KARTU DI GERBANG — alur server-authoritative (K-C).
      *
      * ```
      * 1. kartu ditap
-     * 2. baca kartu (UID, saldo, counter)
-     * 3. cek saldo >= biaya gate
-     * 4. ⭐ POTONG di kartu   ← value block ditulis
-     * 5. buka palang
-     * 6. catat lokal (antrean)
-     * 7. sync ke server (async, boleh offline)
+     * 2. ⭐ BACA UID saja (tidak ada write ke kartu)
+     * 3. ⭐ DEDUCT di SERVER (server yang memotong saldo)
+     * 4. buka palang (hanya kalau server bilang boleh)
      * ```
      *
-     * ⭐ **Palang TIDAK menunggu server** — ditentukan oleh sukses di kartu.
+     * ⭐ **Palang menunggu jawaban server** — server yang otoritatif atas
+     *   saldo. Kalau server tak terjangkau ⇒ tap DITOLAK (fail-closed K-A1).
      *
-     * @param expectedUidHex UID yang diharapkan (dari server). Null = tanpa cek.
      * @param timeoutMs timeout pencarian & operasi kartu.
      */
-    fun onCardTapped(expectedUidHex: String? = null, timeoutMs: Int = 8000) {
+    fun onCardTapped(timeoutMs: Int = 8000) {
         val coordinatorRef = cardCoordinator
 
         // ⛔ Tanpa coordinator ⇒ tap kartu tidak boleh diklaim berhasil.
@@ -313,10 +289,7 @@ class GateViewModel(
             }
 
             val outcome = runCatching {
-                coordinatorRef.processTap(
-                    timeoutMs = timeoutMs,
-                    expectedUidHex = expectedUidHex,
-                )
+                coordinatorRef.processTap(timeoutMs = timeoutMs)
             }
 
             val tap = outcome.getOrElse { e ->
@@ -330,14 +303,10 @@ class GateViewModel(
 
             _state.value = when (val s = tap.state) {
                 is CardGateState.Deducted -> {
-                    // ⭐⭐⭐ LAPOR KE SERVER — setelah potong di kartu sukses.
-                    //
-                    // ⚠️ Palang sudah terbuka & saldo sudah terpotong ⇒
-                    //   kegagalan sync TIDAK boleh membatalkan hasil tap.
-                    //   Sync dijalankan di dalam coroutine yang sama tapi
-                    //   hasilnya hanya memengaruhi antrean, bukan state UI.
-                    syncDeductToServer(tap)
-
+                    // ⭐⭐⭐ Server sudah yang memotong saldo (server-authoritative).
+                    // Tidak ada lagi sync async: deduct terjadi di server
+                    // SEBELUM palang dibuka, jadi tidak ada laporan yang
+                    // bisa tertinggal saat device offline.
                     GateFlow.onCardTapSuccess(
                         balanceAfter = tap.balanceAfter ?: 0,
                     )
@@ -361,41 +330,6 @@ class GateViewModel(
                     operation = Operation.CARD_TAP,
                 )
             }
-        }
-    }
-
-    /**
-     * ⭐⭐⭐ Laporkan potong saldo ke server.
-     *
-     * ⭐ Aturan:
-     *  - Hanya state `Deducted` yang dilaporkan (dicek di policy).
-     *  - Kegagalan sync **tidak** melempar & **tidak** mengubah state UI —
-     *    kartu sudah terpotong, palang sudah terbuka.
-     *  - `reff_no` dihitung SEBELUM request lalu dipakai ulang saat retry.
-     */
-    private suspend fun syncDeductToServer(tap: GateCardCoordinator.TapOutcome) {
-        val sync = deductSync ?: return
-        val uid = tap.uidHex.orEmpty()
-        if (uid.isBlank()) return
-
-        val reffNo = reffNoFactory(uid)
-
-        // ⭐ `runCatching` — kegagalan sync tidak boleh membatalkan tap.
-        val queued = runCatching {
-            GateDeductSyncPolicy.reportDeduct(sync, tap, reffNo)
-        }.getOrElse { e ->
-            android.util.Log.w(
-                "GateViewModel",
-                "Sync deduct ke server gagal: ${e.javaClass.simpleName}: ${e.message}",
-            )
-            true
-        }
-
-        if (queued) {
-            android.util.Log.w(
-                "GateViewModel",
-                "Deduct belum terkirim ke server (antrean offline) — reffNo=$reffNo",
-            )
         }
     }
 

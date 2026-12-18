@@ -46,4 +46,24 @@ interface PrepaidApi {
      */
     @POST("api/v1/card/register")
     suspend fun registerCard(@Body body: RegisterCardRequest): ApiEnvelope<RegisterCardData>
+
+    // ── KARTU UNTUK DEVICE GATE (server-authoritative) ────────────────────
+    //
+    // ⭐⭐⭐ Arsitektur kartu token UID (K-C): device Gate TIDAK menulis
+    // kartu lagi. Alur: tap → baca UID → deduct di server → palang.
+    //
+    // ⭐ Prefix `dolan/v1` (BUKAN `api/v1/`) — path relatif ke base URL
+    // device, sama seperti `dolan/v1/edc/card-history` yang sudah dipakai.
+
+    /** ⭐ Baca saldo bucket gate — tidak mengubah apa pun. */
+    @POST("dolan/v1/card/inquiry")
+    suspend fun cardInquiry(@Body body: GateCardInquiryRequest): ApiEnvelope<GateCardData>
+
+    /** ⭐ Potong saldo SERVER. `may_open_barrier` = izin buka palang. */
+    @POST("dolan/v1/card/deduct")
+    suspend fun cardDeduct(@Body body: GateCardDeductRequest): ApiEnvelope<GateCardData>
+
+    /** ⭐ Rollback — palang gagal dibuka ⇒ kembalikan saldo ke bucket yang sama. */
+    @POST("dolan/v1/card/rollback")
+    suspend fun cardRollback(@Body body: GateCardRollbackRequest): ApiEnvelope<GateCardData>
 }

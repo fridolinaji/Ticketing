@@ -39,7 +39,7 @@ fun GateScreen(
     onQrDetected: (String) -> Unit,
     onExitDetected: () -> Unit,
     onReset: () -> Unit,
-    /** ⭐⭐⭐ Trigger tap kartu di gerbang (baca → potong saldo → palang). */
+    /** ⭐⭐⭐ Trigger tap kartu di gerbang (baca UID → potong saldo server → palang). */
     onCardTapped: () -> Unit = {},
     /**
      * ⭐⭐⭐ Status kesiapan kunci perangkat.
@@ -125,7 +125,7 @@ fun GateScreen(
                             id.mdd.ticketing.gate.domain.Operation.REDEEM -> "Menukar tiket..."
                             id.mdd.ticketing.gate.domain.Operation.EXIT -> "Mencatat keluar..."
                             id.mdd.ticketing.gate.domain.Operation.CARD_TAP ->
-                                "Membaca kartu, memotong saldo..."
+                                "Membaca kartu, memotong saldo di server..."
                         },
                         color = Color.White,
                         fontSize = 22.sp,
@@ -156,7 +156,7 @@ fun GateScreen(
                 detail = state.ticketNo,
             )
 
-            // ⭐⭐⭐ TAP KARTU — saldo sudah terpotong di kartu, palang dibuka.
+            // ⭐⭐⭐ TAP KARTU — saldo sudah terpotong di SERVER, palang dibuka.
             is GateState.CardGateOpen -> StatusPanel(
                 title = "KARTU DITERIMA",
                 subtitle = "SILAKAN MASUK — GERBANG DIBUKA",

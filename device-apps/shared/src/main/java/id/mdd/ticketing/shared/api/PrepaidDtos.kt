@@ -207,3 +207,62 @@ data class ValidationCardData(
     @SerialName("is_exists") val isExists: Boolean = false,
     @SerialName("is_suspect") val isSuspect: Boolean = false,
 )
+
+// ── KARTU UNTUK DEVICE GATE (server-authoritative) ─────────────────────────
+
+/**
+ * ⭐⭐⭐ DTO endpoint kartu Gate — arsitektur kartu token UID (K-C).
+ *
+ * ⭐ Kontrak: prefix `dolan/v1` ⇒ envelope `DolanResponse`
+ *   (`response.code`, HTTP 200 untuk error bisnis).
+ *
+ * ⭐ Device Gate **TIDAK** menulis kartu lagi. Alurnya:
+ *   tap → baca UID → POST deduct ke server → palang (kalau `may_open_barrier`).
+ */
+@Serializable
+data class GateCardInquiryRequest(
+    @SerialName("card_uid") val cardUid: String,
+    @SerialName("tid") val tid: String = "",
+)
+
+@Serializable
+data class GateCardDeductRequest(
+    @SerialName("card_uid") val cardUid: String,
+    @SerialName("reff_no") val reffNo: String,
+    /**
+     * ⭐ Sesi tap. Device mengirim ulang `session_id` yang SAMA kalau
+     * retry ⇒ server memperlakukannya sebagai replay (bukan tap ganda).
+     */
+    @SerialName("session_id") val sessionId: String = "",
+    @SerialName("tid") val tid: String = "",
+)
+
+@Serializable
+data class GateCardRollbackRequest(
+    @SerialName("card_uid") val cardUid: String,
+    @SerialName("reff_no") val reffNo: String,
+    @SerialName("session_id") val sessionId: String = "",
+    @SerialName("tid") val tid: String = "",
+)
+
+@Serializable
+data class GateCardData(
+    @SerialName("card_id") val cardId: Int = 0,
+    @SerialName("card_uid") val cardUid: String = "",
+    @SerialName("card_number") val cardNumber: String? = null,
+    @SerialName("kode_gate") val kodeGate: Int = 0,
+    @SerialName("balance_before") val balanceBefore: Int = 0,
+    @SerialName("balance_after") val balanceAfter: Int = 0,
+    @SerialName("fee") val fee: Int = 0,
+    /** Hanya ada di `inquiry`. */
+    @SerialName("sufficient") val sufficient: Boolean = false,
+    /** `null` kalau `fee <= 0` atau saldo negatif (backend `GateScope::remainingQuota`). */
+    @SerialName("quota_remaining") val quotaRemaining: Int? = null,
+    /**
+     * ⭐⭐ Izin buka palang. HANYA `true` kalau server SUDAH memotong saldo.
+     * `false` ⇒ palang TIDAK boleh dibuka (fail-closed K-A1).
+     */
+    @SerialName("may_open_barrier") val mayOpenBarrier: Boolean = false,
+    @SerialName("session_id") val sessionId: String = "",
+    @SerialName("reff_no") val reffNo: String = "",
+)

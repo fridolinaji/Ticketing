@@ -1,43 +1,45 @@
 package id.mdd.ticketing.gate.domain
 
-import id.mdd.ticketing.bridge.card.CardService
 import id.mdd.ticketing.shared.api.TicketingCode
-import id.mdd.ticketing.shared.card.CardException
 
 /**
- * ⭐⭐⭐ ORKESTRATOR TAP KARTU — GATE.
+ * ⭐⭐⭐ ORKESTRATOR TAP KARTU — GATE (server-authoritative).
  *
- * ⭐⭐⭐ URUTAN WAJIB (terverifikasi dari decompile vendor `2.0.54-D8-TKL`,
- * `Design-Trial-Kartu-End-to-End.md` §1 + §2.8):
+ * ⭐⭐⭐ URUTAN WAJIB (arsitektur kartu token UID — K-C, 17 Des 2026):
  *
  * ```
  * 1. kartu ditap
- * 2. device baca kartu (UID, saldo, counter)
- * 3. device cek: saldo >= biaya gate?
- * 4. ⭐ device POTONG di kartu        ← value block ditulis, counter++
- * 5. device buka palang
- * 6. device catat LOKAL (antrean)
- * 7. device sync ke server            ← ASYNC, boleh offline
+ * 2. device BACA UID saja            ← TIDAK ada write ke kartu
+ * 3. device deduct di SERVER         ← server yang memotong saldo
+ * 4. device buka palang              ← HANYA kalau server bilang boleh
  * ```
  *
- * ⭐ **Tiga aturan turunan yang WAJIB dijaga di sini:**
+ * ⭐ **Perubahan fundamental vs. versi lama:**
+ *
+ * | | Versi lama | Versi sekarang |
+ * |:--|:--|:--|
+ * | Sumber saldo | value block kartu | **server** (`card_gate_balances`) |
+ * | Potong | `cardService.deduct()` → WRITE kartu | `gateApi.cardDeduct()` → HTTP |
+ * | Sync | async, boleh offline | **sync, wajib online** (fail-closed K-A1) |
+ * | Anti tap ganda | counter MIFARE di kartu | **server** (idempotency + session + jendela 5 detik) |
+ * | Rollback | refund ke KARTU | **rollback ke SERVER** |
+ *
+ * ⭐ **Tiga aturan turunan yang WAJIB dijaga:**
  *
  * | # | Aturan | Diterapkan di |
  * |:-:|:--|:--|
- * | A | ⭐ Palang **TIDAK BOLEH** terbuka kalau potong saldo gagal | [processTap] — palang dipanggil HANYA setelah potong sukses |
- * | B | ⭐ Potong berhasil tapi palang gagal ⇒ **refund LANGSUNG KE KARTU** | [processTap] — catch palang → restore ke kartu |
- * | C | ⭐ Potong harus idempoten (anti tap ganda) | `MifareCardSession` punya counter anti-replay + `CardService` cek UID |
+ * | A | ⭐ Palang **TIDAK BOLEH** terbuka kalau server menolak / tidak terjangkau | [processTap] — `openBarrier()` dipanggil HANYA setelah `may_open_barrier == true` |
+ * | B | ⭐ Potong berhasil tapi palang gagal ⇒ **rollback ke server** | [processTap] — `gateApi.cardRollback()` |
+ * | C | ⭐ Kunci perangkat belum terverifikasi ⇒ tolak **sebelum kartu disentuh** | [processTap] — penjaga `deviceReady()` |
  *
- * ⭐⭐ **Palang TIDAK boleh menunggu server.** Server sync boleh offline.
- * Pembukaan palang ditentukan oleh sukses di **KARTU**.
- *
- * ⚠️ Class ini **tidak menyentuh HTTP** — pemanggil yang menangani sync
- * ke server (async, boleh offline).
+ * ⚠️ Class ini **tidak menulis kartu** — tidak ada `writeBlock`, tidak ada
+ * `dc_write_hex`, tidak ada aktivasi. Kartu dibaca UID-nya saja.
  */
 class GateCardCoordinator(
-    private val cardService: CardService,
-    /** Biaya gate (integer rupiah) — dari `product_price` hasil `gate/sync`. */
-    private val feeProvider: () -> Int,
+    /** ⭐ Reader HANYA untuk baca UID — tidak pernah menulis kartu. */
+    private val uidReader: UidReader,
+    /** ⭐ Server = sumber kebenaran saldo. */
+    private val gateApi: GateCardApi,
     /** Aksi buka palang. Return true kalau berhasil. */
     private val openBarrier: () -> Boolean,
     /**
@@ -49,7 +51,7 @@ class GateCardCoordinator(
      * (bahaya). Production **wajib** mengoper callback yang benar.
      *
      * Implementasi produksi: `DeviceKeyReadiness.isVerified` — true hanya
-     * kalau parity device↔server terbukti (lihat `DeviceKeyReadiness`).
+     * kalau parity device↔server terbukti.
      */
     private val deviceReady: () -> Boolean = { false },
 ) {
@@ -59,37 +61,29 @@ class GateCardCoordinator(
         val state: CardGateState,
         /** Saldo sebelum potong (null kalau kartu tidak terbaca). */
         val balanceBefore: Int? = null,
-        /** Saldo setelah potong / refund. */
+        /** Saldo setelah potong / rollback. */
         val balanceAfter: Int? = null,
-        /** Biaya gate yang dipakai. */
+        /** Biaya gate yang dipakai (dari server). */
         val fee: Int = 0,
         /** UID kartu (hex). */
         val uidHex: String? = null,
     )
 
     /**
-     * ⭐⭐⭐ Proses satu tap kartu — inti alur gate.
+     * ⭐⭐⭐ Proses satu tap kartu — inti alur gate (server-authoritative).
      *
      * @param timeoutMs timeout pencarian & operasi kartu.
-     * @param expectedUidHex UID yang diharapkan (dari server). Kalau diberikan
-     *   dan kartu yang ditap berbeda ⇒ **ditolak sebelum potong**.
      * @return hasil tap, termasuk state final untuk UI.
      */
-    fun processTap(
-        timeoutMs: Int = 5000,
-        expectedUidHex: String? = null,
-    ): TapOutcome {
-        val fee = feeProvider()
-
+    suspend fun processTap(timeoutMs: Int = 5000): TapOutcome {
         // ── ⭐⭐⭐ LANGKAH 0: PENJAGA KUNCI PERANGKAT (fail-closed) ────
         //
         // Dicek **SEBELUM kartu disentuh sama sekali**: tidak ada baca
-        // saldo, tidak ada potong saldo, tidak ada buka palang.
+        // UID, tidak ada deduct, tidak ada buka palang.
         //
         // Alasan: kalau kunci perangkat tidak terverifikasi, kita tidak
-        // tahu apakah value block kartu bisa ditafsirkan & ditulis dengan
-        // benar. Menyetor/motong dengan kunci yang salah = saldo rusak
-        // tanpa jejak.
+        // tahu apakah reader bisa membaca UID dengan benar. Membaca UID
+        // dengan kunci yang salah = deduct ke kartu yang salah.
         if (!deviceReady()) {
             return TapOutcome(
                 state = CardGateState.Error(
@@ -98,96 +92,74 @@ class GateCardCoordinator(
                         "tap. Jalankan provisioning / periksa key ceremony.",
                     stage = CardStage.DEVICE_KEY,
                 ),
-                fee = fee,
             )
         }
 
-        // ── ⭐⭐⭐ LANGKAH 0b: HARGA GATE BELUM DIKETAHUI ─────────────
-        //
-        // `feeProvider()` mengembalikan `GateFeeCache.fee`. Nilai 0 berarti
-        // **"harga belum diketahui"** — BUKAN "gratis" (lihat `GateFeeCache`).
-        //
-        // Kenapa wajib fail-closed:
-        // - Kalau diteruskan, `require(amount > 0)` di `MifareCardSession`
-        //   melempar exception generik ("Nominal potong harus > 0") —
-        //   tidak informatif untuk operator.
-        // - Kalau filter itu dihapus, saldo TIDAK berkurang tapi palang
-        //   tetap terbuka ⇒ pelanggan masuk gratis & pendapatan hilang.
-        //
-        // Dicek **SEBELUM kartu disentuh** — sama seperti penjaga kunci
-        // perangkat di atas. Harga tidak diketahui ⇒ tidak ada transaksi.
-        if (fee <= 0) {
+        // ── LANGKAH 1: BACA UID SAJA (TIDAK menulis kartu) ───────────
+        val uid = try {
+            uidReader.detectUid(timeoutMs).uppercase()
+        } catch (e: Exception) {
             return TapOutcome(
                 state = CardGateState.Error(
-                    code = TicketingCode.GATE_FEE_NOT_READY,
-                    message = "Harga gerbang belum diketahui — gerbang menolak tap. " +
-                        "Sync master gagal atau belum pernah dijalankan.",
+                    code = TicketingCode.ERROR_INVALID_CARD,
+                    message = e.message ?: "Kartu tidak terbaca — tap ulang.",
                     stage = CardStage.READ,
                 ),
-                fee = fee,
             )
         }
 
-        // ── Langkah 2: baca kartu ──────────────────────────────────
-        val read = try {
-            cardService.read(expectedUidHex = expectedUidHex, timeoutMs = timeoutMs)
-        } catch (e: CardException) {
+        // ── LANGKAH 2: DEDUCT DI SERVER (otoritatif) ──────────────────
+        //
+        // ⭐ `reff_no` dihitung SEBELUM request dan dipakai ulang saat
+        //   retry ⇒ idempotency server mencegah potong ganda.
+        // ⭐ `session_id` likewise — retry memakai sesi yang sama ⇒ server
+        //   memperlakukannya sebagai replay, bukan tap baru.
+        val reffNo = "GATE-${System.currentTimeMillis()}-$uid"
+        val sessionId = "SES-$reffNo"
+
+        val envelope = try {
+            gateApi.cardDeduct(
+                id.mdd.ticketing.shared.api.GateCardDeductRequest(
+                    cardUid = uid,
+                    reffNo = reffNo,
+                    sessionId = sessionId,
+                )
+            )
+        } catch (e: Exception) {
+            // ⭐ K-A1 fail-closed total: server tak terjangkau ⇒ tap DITOLAK,
+            //   palang TIDAK boleh dibuka. Ini yang berbeda dari versi lama
+            //   (yang boleh offline & potong di kartu).
             return TapOutcome(
                 state = CardGateState.Error(
-                    code = e.ticketingCode,
-                    message = e.message ?: "Gagal membaca kartu",
-                    stage = CardStage.READ,
+                    code = TicketingCode.ERROR_HOST_VALIDATION_FAILED,
+                    message = "Server tidak terjangkau — gerbang menolak tap. " +
+                        "Coba lagi atau hubungi operator.",
+                    stage = CardStage.SYNC,
                 ),
-                fee = fee,
-            )
-        }
-
-        val uid = read.uidHex
-
-        // ── Langkah 3: cek saldo cukup ─────────────────────────────
-        val readState = CardGateFlow.onCardRead(
-            uidHex = uid,
-            balance = read.balance,
-            fee = fee,
-            counter = read.counter,
-        )
-
-        if (readState is CardGateState.InsufficientFund) {
-            // ⭐ Aturan A: palang TIDAK dibuka. Fungsi `openBarrier` tidak
-            //   dipanggil sama sekali di jalur ini.
-            return TapOutcome(
-                state = readState,
-                balanceBefore = read.balance,
-                fee = fee,
                 uidHex = uid,
             )
         }
 
-        val cardRead = readState as CardGateState.CardRead
+        val data = envelope.data
 
-        // ── Langkah 4: POTONG di kartu ─────────────────────────────
-        val deducted = try {
-            cardService.deduct(
-                amount = fee,
-                timeoutMs = timeoutMs,
-                expectedUidHex = expectedUidHex,
-            )
-        } catch (e: CardException) {
+        if (data == null || !data.mayOpenBarrier) {
+            // ⭐ Server menolak ⇒ palang TIDAK boleh dibuka (aturan A).
+            //   Kode bisnis server (mis. 4099 saldo kurang, 4116 tap ganda,
+            //   65488 kartu tak terdaftar) diteruskan ke operator.
             return TapOutcome(
                 state = CardGateState.Error(
-                    code = e.ticketingCode,
-                    message = e.message ?: "Gagal memotong saldo",
+                    code = envelope.response?.code ?: TicketingCode.ERROR_UNKNOWN,
+                    message = envelope.response?.message
+                        ?: "Deduct ditolak server — gerbang menolak tap.",
                     stage = CardStage.DEDUCT,
                 ),
-                balanceBefore = read.balance,
-                fee = fee,
+                balanceAfter = data?.balanceAfter,
+                fee = data?.fee ?: 0,
                 uidHex = uid,
             )
         }
 
-        val afterDeduct = CardGateFlow.onDeductSuccess(cardRead) as CardGateState.Deducted
-
-        // ── Langkah 5: buka palang ─────────────────────────────────
+        // ── LANGKAH 3: BUKA PALANG ────────────────────────────────────
         val barrierOk = try {
             openBarrier()
         } catch (t: Throwable) {
@@ -195,49 +167,60 @@ class GateCardCoordinator(
         }
 
         if (!barrierOk) {
-            // ⭐⭐ Aturan B: potong berhasil tapi palang gagal ⇒
-            //   refund LANGSUNG KE KARTU (bukan ke server).
-            val restored = try {
-                cardService.topUp(
-                    amount = fee,
-                    timeoutMs = timeoutMs,
-                    expectedUidHex = expectedUidHex,
+            // ⭐⭐ Aturan B: potong berhasil tapi palang gagal ⇒ ROLLBACK
+            //   ke SERVER (bukan refund ke kartu — kartu tidak pernah
+            //   disentuh). `cardRollback` idempoten per `reff_no`.
+            try {
+                gateApi.cardRollback(
+                    id.mdd.ticketing.shared.api.GateCardRollbackRequest(
+                        cardUid = uid,
+                        reffNo = reffNo,
+                        sessionId = sessionId,
+                    )
                 )
-                true
-            } catch (e: CardException) {
-                // ⛔ Gagal refund — ini kondisi SERIUS: saldo hilang di kartu
-                //   tapi palang juga tidak terbuka. Harus dilaporkan operator
-                //   (tidak boleh diswallpaper diam-diam).
+            } catch (e: Exception) {
+                // ⛔ Rollback gagal — kondisi SERIUS: saldo terpotong di
+                //   server tapi palang juga tidak terbuka. Harus dilaporkan
+                //   operator (tidak boleh diswallpaper diam-diam).
                 return TapOutcome(
                     state = CardGateState.Error(
-                        code = e.ticketingCode,
-                        message = "PALANG GAGAL DAN REFUND KE KARTU GAGAL — " +
-                            "minta bantuan teknisi (saldo kartu berkurang ${fee})",
+                        code = TicketingCode.ERROR_UNKNOWN,
+                        message = "PALANG GAGAL DAN ROLLBACK KE SERVER GAGAL — " +
+                            "minta bantuan teknisi (saldo kartu berkurang " +
+                            "${data.fee})",
                         stage = CardStage.ROLLBACK,
                     ),
-                    balanceBefore = read.balance,
-                    balanceAfter = deducted.balance,
-                    fee = fee,
+                    balanceBefore = data.balanceBefore,
+                    balanceAfter = data.balanceAfter,
+                    fee = data.fee,
                     uidHex = uid,
                 )
             }
 
-            val barrierFailed = CardGateFlow.onBarrierFailed(afterDeduct) as CardGateState.BarrierFailed
             return TapOutcome(
-                state = CardGateFlow.onRollbackSuccess(barrierFailed),
-                balanceBefore = read.balance,
-                balanceAfter = read.balance,
-                fee = fee,
+                state = CardGateState.RolledBack(
+                    uidHex = uid,
+                    restoredBalance = data.balanceBefore,
+                ),
+                balanceBefore = data.balanceBefore,
+                balanceAfter = data.balanceBefore,
+                fee = data.fee,
                 uidHex = uid,
             )
         }
 
-        // ── Berhasil: palang terbuka, saldo terpotong ──────────────
+        // ── Berhasil: palang terbuka, saldo terpotong di server ──────
         return TapOutcome(
-            state = afterDeduct,
-            balanceBefore = read.balance,
-            balanceAfter = deducted.balance,
-            fee = fee,
+            state = CardGateState.Deducted(
+                uidHex = uid,
+                balanceBefore = data.balanceBefore,
+                balanceAfter = data.balanceAfter,
+                fee = data.fee,
+                counter = 0,
+            ),
+            balanceBefore = data.balanceBefore,
+            balanceAfter = data.balanceAfter,
+            fee = data.fee,
             uidHex = uid,
         )
     }
@@ -253,7 +236,7 @@ class GateCardCoordinator(
         CardGateFlow.canOpenBarrier(outcome.state)
 
     /**
-     * ⭐ Apakah perlu refund ke kartu?
+     * ⭐ Apakah perlu rollback ke server?
      *
      * Delegasikan ke [CardGateFlow.needsRollback].
      */

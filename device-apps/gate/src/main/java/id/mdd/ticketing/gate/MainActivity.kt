@@ -15,12 +15,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.mdd.ticketing.gate.data.GateRepository
-import id.mdd.ticketing.gate.data.PrepaidDeductSync
 import id.mdd.ticketing.gate.ui.GateScreen
 import id.mdd.ticketing.gate.ui.GateViewModel
+import id.mdd.ticketing.gate.domain.CardServiceUidReader
 import id.mdd.ticketing.gate.domain.GateBarrierController
 import id.mdd.ticketing.gate.domain.GateCardCoordinator
 import id.mdd.ticketing.gate.domain.GateFeeCache
+import id.mdd.ticketing.gate.domain.PrepaidGateCardApi
 import id.mdd.ticketing.bridge.android.BridgeLauncher
 import id.mdd.ticketing.bridge.card.CardServiceFactory
 import id.mdd.ticketing.shared.api.PrepaidApi
@@ -140,20 +141,14 @@ private class GateViewModelFactory(
         val retrofit = ApiClientFactory.retrofit(settings.baseUrl, client)
         val api = retrofit.create(GateApi::class.java)
 
-        // ⭐⭐⭐ API prepaid — untuk LAPOR potong saldo ke server.
+        // ⭐⭐⭐ API KARTU GATE — server-authoritative (K-C).
         //
-        // ⚠️ Gate memakai `api/v1/deduct` (bukan `gate/transaction`):
-        // `gate/transaction` hanya insert ke `card_transactions` dan
-        // **TIDAK** update `cards.balance_cached` ⇒ laporan pendapatan
-        // kartu selalu salah. `api/v1/deduct` lewat `ledger->debit` yang
-        // memperbarui saldo cache.
+        // Gate TIDAK menulis kartu lagi: tap → baca UID → deduct di
+        // server → palang. Endpoint `dolan/v1/card/*` (device.auth);
+        // `kode_gate` ditentukan server dari mapping terminal.
         val prepaidApi = retrofit.create(PrepaidApi::class.java)
 
-        val deductSync = PrepaidDeductSync(
-            api = prepaidApi,
-            mid = settings.mid,
-            tid = settings.tid,
-        )
+        val gateCardApi = PrepaidGateCardApi(prepaidApi)
 
         // ⭐⭐⭐ KOORDINATOR KARTU — jalur tap kartu di gerbang.
         //
@@ -212,11 +207,10 @@ private class GateViewModelFactory(
             )
 
             GateCardCoordinator(
-                cardService = cardService,
-                // ⭐⭐⭐ FASE 7 — fee memakai harga GATE INI (bukan harga
-                //   global). 1 terminal bisa melayani beberapa wahana ⇒
-                //   harga tiap wahana bisa BEDA.
-                feeProvider = { GateFeeCache.activeFee(GateFeeCache.PrefsStore(ctx)) },
+                // ⭐ Reader HANYA untuk baca UID — TIDAK ada write ke kartu.
+                uidReader = CardServiceUidReader(cardService),
+                // ⭐ Server = sumber kebenaran saldo.
+                gateApi = gateCardApi,
                 openBarrier = { GateBarrierController.open(ctx) },
                 // ⭐⭐⭐ FAIL-CLOSED: palang hanya boleh terbuka kalau kunci
                 // perangkat terverifikasi (parity device = server).
@@ -233,7 +227,6 @@ private class GateViewModelFactory(
             repository = GateRepository(api),
             terminal = settings.tid,
             cardCoordinator = coordinator,
-            deductSync = deductSync,
             keyReadiness = keyReadiness,
             deviceSettingsProvider = { settings },
             // ⭐⭐⭐ Simpan harga gate dari master ke cache lokal device,

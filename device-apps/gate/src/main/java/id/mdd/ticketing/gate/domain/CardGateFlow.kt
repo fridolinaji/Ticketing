@@ -90,6 +90,16 @@ enum class CardStage {
     /** Mencatat transaksi lokal. */
     RECORD,
 
+    /**
+     * ⭐⭐⭐ Menunggu jawaban server (deduct / inquiry / rollback).
+     *
+     * ⭐ Mikroskopi arsitektur kartu token UID (K-C): server yang otoritatif
+     * atas saldo, jadi device HARUS menunggu jawaban server. Nilai ini
+     * menggantikan `RECORD` (mencatat transaksi lokal) yang sudah dihapus
+     * karena device tidak lagi mencatat apa pun ke kartu.
+     */
+    SYNC,
+
     /** Mengembalikan saldo ke kartu (rollback). */
     ROLLBACK,
 
