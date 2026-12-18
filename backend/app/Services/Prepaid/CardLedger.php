@@ -78,8 +78,9 @@ class CardLedger
         ?string $idempotencyKey = null,
         ?string $deviceId = null,
         string $description = 'Deduct balance',
+        ?callable $guard = null,
     ): array {
-        return $this->mutate($card, -$amount, $type, $reffNo, $terminalId, $outletId, $kodeGate, $acak, $idempotencyKey, $deviceId, $description);
+        return $this->mutate($card, -$amount, $type, $reffNo, $terminalId, $outletId, $kodeGate, $acak, $idempotencyKey, $deviceId, $description, $guard);
     }
 
     /**
@@ -97,6 +98,7 @@ class CardLedger
         ?string $idempotencyKey,
         ?string $deviceId,
         string $description,
+        ?callable $guard = null,
     ): array {
         if ($kodeGate !== null) {
             return $this->mutatePerGate(
@@ -111,6 +113,7 @@ class CardLedger
                 $idempotencyKey,
                 $deviceId,
                 $description,
+                $guard,
             );
         }
 
@@ -208,6 +211,7 @@ class CardLedger
         ?string $idempotencyKey,
         ?string $deviceId,
         string $description,
+        ?callable $guard = null,
     ): array {
         if ($kodeGate <= CardGateBalance::UNALLOCATED_GATE) {
             throw PrepaidBusinessException::hostValidation(
@@ -232,6 +236,7 @@ class CardLedger
             $deviceId,
             $description,
             $need,
+            $guard,
         ) {
             $locked = Card::query()->whereKey($card->getKey())->first();
             if (! $locked) {
@@ -326,6 +331,20 @@ class CardLedger
 
             if ($need > 0 && $last < 0) {
                 throw PrepaidBusinessException::insufficientFund();
+            }
+
+            // ⭐⭐⭐ GUARD — dieksekusi DI DALAM transaksi ini.
+            //
+            // Posisi ini yang menjamin ATOMIC (Hard Rule 11):
+            //  - baris `Card` & bucket `card_gate_balances` sudah di-lock
+            //    (`lockForUpdate`) ⇒ request konkuren untuk kartu+gate yang
+            //    sama akan BERHENTI di lock, bukan race.
+            //  - idempotency check sudah lewat ⇒ REPLAY tidak pernah sampai
+            //    ke sini (replay dikembalikan lebih awal, bukan error).
+            //  - transaksi belum ditulis ⇒ guard yang melempar exception
+            //    ⇒ seluruh mutasi rollback, saldo TIDAK berubah.
+            if ($guard !== null) {
+                $guard($locked, $kodeGate, $type);
             }
 
             $transaction = CardTransaction::create([

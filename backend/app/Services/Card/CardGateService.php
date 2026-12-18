@@ -5,10 +5,12 @@ namespace App\Services\Card;
 use App\Exceptions\PrepaidBusinessException;
 use App\Models\Card;
 use App\Models\CardGateBalance;
+use App\Models\CardSession;
 use App\Models\CardTransaction;
 use App\Services\Prepaid\CardLedger;
 use App\Services\Prepaid\PrepaidContext;
 use App\Support\Prepaid\TicketingCode;
+use Carbon\Carbon;
 
 /**
  * ⭐⭐ FASE 4 — Orchestrasi tap kartu di gerbang, **per-gate**.
@@ -33,6 +35,17 @@ use App\Support\Prepaid\TicketingCode;
  */
 class CardGateService
 {
+    /**
+     * ⭐ Jendela anti-double-scan (detik).
+     *
+     * ⭐ Nilai 5 detik dipilih karena `CardReaderPoller` sudah menunggu kartu
+     *   dicabut (`cardRemovalTimeoutMs = 2500L`) ⇒ kartu tertinggal tidak
+     *   memicu tap ulang dari sisi device. Jendela server ini hanya menutup
+     *   tap ganda yang SENGAJA (pelanggan tap 2x dalam 1 detik) tanpa
+     *   menolak tap sah kedua (mis. pelanggan keluar-masuk wahana).
+     */
+    public const DOUBLE_SCAN_WINDOW_SEC = 5;
+
     public function __construct(
         private readonly CardLedger $ledger,
         private readonly CardSessionWriter $sessions,
@@ -128,6 +141,43 @@ class CardGateService
             throw PrepaidBusinessException::insufficientFund();
         }
 
+        $sessionId = $this->sessionIdFor($p, $reffNo);
+
+        // ⭐⭐ REPLAY BY SESSION (G2).
+        //
+        // `session_id` yang sama = sesi fisik yang sama (mis. device retry
+        // dengan `reff_no` baru). Itu BUKAN tap ganda ⇒ perlakukan sebagai
+        // replay: jangan potong lagi, jangan buka palang lagi, jangan 4116.
+        //
+        // Dicek SEBELUM guard double-scan supaya sesi yang sama tidak salah
+        // dianggap double-scan.
+        $existingSession = CardSession::query()
+            ->where('merchant_id', (int) $ctx->merchant->id)
+            ->where('session_id', $sessionId)
+            ->first();
+
+        if ($existingSession) {
+            $lastTx = CardTransaction::query()
+                ->where('card_id', (int) $card->id)
+                ->where('kode_gate', $scope->kodeGate)
+                ->where('transaction_type', 'deduct')
+                ->orderByDesc('created_at')
+                ->first();
+
+            return [
+                'card_id'         => (int) $card->id,
+                'card_uid'        => (string) $card->card_uid,
+                'kode_gate'       => $scope->kodeGate,
+                'balance_before'  => (int) ($lastTx->prev_balance ?? $balanceBefore),
+                'balance_after'   => (int) ($lastTx->last_balance ?? $balanceBefore),
+                'fee'             => (int) $scope->fee,
+                'reff_no'         => $reffNo,
+                'session_id'      => $sessionId,
+                'quota_remaining' => $scope->remainingQuota((int) ($lastTx->last_balance ?? $balanceBefore)),
+                'may_open_barrier'=> false,
+            ];
+        }
+
         $result = $this->ledger->debit(
             card: $card,
             amount: $scope->fee,
@@ -139,9 +189,11 @@ class CardGateService
             idempotencyKey: $idempotencyKey,
             deviceId: $ctx->terminal?->terminal_code,
             description: 'Deduct kartu di gate',
+            // ⭐⭐⭐ GUARD ANTI-DOUBLE-SCAN — dieksekusi DI DALAM transaksi ledger
+            //   (setelah bucket terkunci, sebelum transaksi ditulis) ⇒ ATOMIC.
+            guard: fn (Card $locked, int $kodeGate, string $type) =>
+                $this->assertNotDoubleScan($locked, $kodeGate, $type),
         );
-
-        $sessionId = $this->sessionIdFor($p, $reffNo);
 
         $this->sessions->write(
             merchantId: (int) $ctx->merchant->id,
@@ -246,6 +298,70 @@ class CardGateService
     }
 
     // ── helper ────────────────────────────────────────────────────────────
+
+    /**
+     * ⭐⭐⭐ GUARD ANTI-DOUBLE-SCAN (server-side).
+     *
+     * ⭐ Latar: pada arsitektur kartu-token-UID (K-C) kartu **tidak pernah
+     *   ditulis** lagi ⇒ counter MIFARE yang dulu mencegah tap ganda sudah
+     *   mati. Proteksi WAJIB pindah ke server (Hard Rule 11).
+     *
+     * ⭐ Aturan:
+     *   - Hanya `deduct` yang diblokir. `refund` (rollback palang gagal)
+     *     TIDAK boleh memblokir tap berikutnya.
+     *   - `session_id` sama ⇒ sesi yang sama ⇒ REPLAY, bukan double-scan.
+     *     (Replay ditangani idempotency `reff_no`; `session_id` yang sama
+     *     tanpa `reff_no` sama diperlakukan sebagai replay juga.)
+     *   - Selain itu, tap sebelumnya < 5 detik di kartu+gate yang sama ⇒
+     *     DOUBLE-SCAN ⇒ tolak dengan kode 4116.
+     *
+     * ⭐ Dipanggil dari dalam transaksi `CardLedger::mutatePerGate()` —
+     *   setelah baris `Card` & bucket terkunci (`lockForUpdate`) dan
+     *   SEBELUM transaksi ditulis ⇒ check + write ATOMIC (bukan
+     *   read-then-write yang race).
+     *
+     * @param Card    $locked    Baris `Card` yang sudah terkunci.
+     * @param int     $kodeGate  Gate tujuan.
+     * @param string  $type      Jenis mutasi ('deduct'/'topup'/'refund').
+     */
+    private function assertNotDoubleScan(
+        Card $locked,
+        int $kodeGate,
+        string $type,
+    ): void {
+        // ⭐ Hanya 'deduct' — refund (rollback) tidak boleh diblokir.
+        if ($type !== 'deduct') {
+            return;
+        }
+
+        $last = CardTransaction::query()
+            ->where('card_id', (int) $locked->id)
+            ->where('kode_gate', $kodeGate)
+            ->where('transaction_type', 'deduct')
+            ->orderByDesc('created_at')
+            ->first();
+
+        if (! $last) {
+            return; // ⭐ Belum pernah deduct di gate ini — sah.
+        }
+
+        // ⭐ Catatan: G1 (`reff_no` sama) & G2 (`session_id` sama) sudah
+        //   tertangani SEBELUM guard dipanggil (idempotency key & cek
+        //   session) ⇒ sampai ke titik ini, `reff_no` & `session_id` sudah
+        //   pasti BERBEDA dari tap sebelumnya. Jadi apa yang tersisa di sini
+        //   tepat satu kasus: TAP GANDA yang disengaja.
+
+        $lastAt = Carbon::parse($last->created_at);
+
+        if ($lastAt->diffInSeconds(now()) >= self::DOUBLE_SCAN_WINDOW_SEC) {
+            return; // ⭐ Tap sah (≥ 5 detik) — boleh potong.
+        }
+
+        // ⭐⭐ Tap kedua dalam jendela waktu ⇒ DOUBLE-SCAN.
+        throw PrepaidBusinessException::doubleScan(
+            'Kartu baru saja dipakai di gerbang ini — tap kedua ditolak.'
+        );
+    }
 
     /**
      * ⭐ Turunan idempotency key per gate.

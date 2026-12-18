@@ -54,4 +54,15 @@ class PrepaidBusinessException extends RuntimeException
     {
         return new self(TicketingCode::ERROR_HOST_VALIDATION_FAILED, $message);
     }
+
+    /**
+     * ⭐ Tap ganda di gate yang sama ditolak (Hard Rule 11).
+     *
+     * Dipakai `CardGateService::assertNotDoubleScan()` — kartu tidak lagi
+     * ditulis, jadi counter MIFARE tidak bisa lagi mencegah tap ganda.
+     */
+    public static function doubleScan(string $message = 'Tap kedua ditolak.'): self
+    {
+        return new self(TicketingCode::ERROR_DOUBLE_SCAN, $message);
+    }
 }
