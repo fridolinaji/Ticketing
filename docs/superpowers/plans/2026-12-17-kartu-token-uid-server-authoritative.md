@@ -2,6 +2,20 @@
 
 > **For Hermes:** Use `subagent-driven-development` skill to implement this plan task-by-task.
 
+> ## ✅ STATUS: SELESAI (18 Des 2026) — Fase 1–5 semua hijau
+>
+> | Fase | Isi | Status | Commit |
+> |:--|:--|:--|:--|
+> | 1 | Guard anti-double-scan server-side (atomik, jendela 5 detik, kode 4116) | ✅ | `e3c6e9f` · `4a6ff70` · `8806ede` |
+> | 2 | Endpoint `dolan/v1/card/*` device-auth · tutup P0 `api/v1/*` (`vendor.device`) · default persona server | ✅ | `9bf64a5` · `7fca21b` |
+> | 3 | Gate server-authoritative (baca UID → deduct server → palang) | ✅ | `5334871` |
+> | 4 | Loket nol write (baca UID + top-up server-authoritative) | ✅ | `0c6073d` |
+> | 5 | E2E 10 skenario · bukti nol write · regresi · dokumentasi | ✅ | `0c6073d` |
+>
+> **Angka terukur:** backend **792 / 2985** (baseline 754) · device **574 methods/varian × 2** (baseline 588, delta −14 ter-audit) · JS **66/66** · E2E **10/10** · DB live **tidak berubah**.
+> Detail + tabel perubahan + P0 yang ditutup ⇒ design doc **§10**.
+> ⛔ **Sisa go-live (field work):** uji tablet + reader DECARD · mapping 99 terminal · hosting+HTTPS · LAN 99 gerbang · **build APK release UID-only** · durable offline queue.
+
 **Goal:** Ubah Gate & Loket APK supaya kartu **hanya dibaca UID-nya**; seluruh pencatatan
 saldo & transaksi berada di server (`card_gate_balances` + `card_transactions`).
 

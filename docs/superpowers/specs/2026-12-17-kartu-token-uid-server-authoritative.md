@@ -1,8 +1,7 @@
 # Design Doc — Arsitektur Kartu Token UID (Server-Authoritative, Nol Write Kartu)
 
-> **STATUS: ✅ DISETUJUI Aji (17 Des 2026) — plan implementasi sudah ditulis**
-> (`Plan-Kartu-Token-UID-Server-Authoritative-2026-12-17.md`).
-> **Belum ada kode produk ditulis untuk arsitektur ini.**
+> **STATUS: ✅ IMPLEMENTASI SELESAI (18 Des 2026) — K-C terbukti di kode & test**
+> Plan: `Plan-Kartu-Token-UID-Server-Authoritative-2026-12-17.md` (Fase 1–5 ✅).
 > Keputusan arsitektur besar: **Opsi 1 disetujui Aji (17 Des 2026)** —
 > *"semuanya pencatatan tersimpan di server, kartu hanya membawa identitas UID
 > sebagai pengenal di server, tidak ada aktivitas write apapun di kartu."*
@@ -11,6 +10,14 @@
 >
 > **Keputusan final 17 Des 2026 (§6):** K-A = **fail-closed total** · K-B = **kartu lama
 > hangus, top-up ulang** · K-C = **tanpa aktivasi kartu** (nol write sepenuhnya).
+>
+> **Bukti implementasi (lihat §10):** regresi backend **792 passed / 2985
+> assertions** · device **574 methods/varian × 2 (Debug+Release), 0 gagal** ·
+> JS **66/66** · E2E alur kartu token UID **10/10 skenario PASS** ·
+> grep "nol write" di `gate/src/main` + `loket/src/main` ⇒ **kosong** ·
+> DB live **tidak berubah** (cards 2 · transactions 4 · balances 2 ·
+> sessions 0 · credentials 1).
+> Commit: `5334871` (Gate) · `0c6073d` (Loket + E2E).
 
 **Tanggal:** 17 Des 2026 · **Sesi:** lanjutan trial emulator · **Milik:** Hermes · **Untuk:** Aji
 **Source of truth:** dokumen ini (Obsidian) + mirror repo
@@ -492,10 +499,9 @@ hanya sebagai penanda "kartu terdaftar sejak kapan" — aman dibuat di server.
 
 ### 9.1 Status persetujuan
 
-> ⏳ **Menunggu persetujuan Aji atas design doc ini** — khususnya §6 (isi keputusan K-A/K-B/K-C)
-> + catatan risiko (anti-double-tap, `card_expirity`, `card_type`).
-> Setelah disetujui ⇒ tulis plan implementasi (task kecil-kecil + TDD red/green) di
-> `docs/superpowers/plans/2026-12-17-kartu-token-uid-server-authoritative.md`.
+✅ **Disetujui Aji 17 Des 2026** (K-A / K-B / K-C terkunci) ⇒ plan implementasi ditulis di
+`Plan-Kartu-Token-UID-Server-Authoritative-2026-12-17.md` (Fase 1–5) dan
+**selesai diimplementasikan 18 Des 2026** — lihat §10 untuk buktinya.
 
 ### 9.2 Ringkasan keputusan yang sudah terkunci
 
@@ -505,3 +511,99 @@ hanya sebagai penanda "kartu terdaftar sejak kapan" — aman dibuat di server.
 | K-B | Kartu lama | **Hangus, top-up ulang** | Tidak ada migrasi. Kartu yang saldonya sudah di server tetap utuh |
 | K-C | Aktivasi kartu | **Tidak perlu** | Nol write ke kartu sepenuhnya. Reader hanya untuk baca UID |
 | Arsitektur | Opsi A | **Device = HTTP client tipis** | Backend sudah server-side; yang di-rewrite hanya device APK + 2 endpoint baru |
+
+
+---
+
+## 10. ✅ HASIL IMPLEMENTASI (18 Des 2026)
+
+Plan: `Plan-Kartu-Token-UID-Server-Authoritative-2026-12-17.md` — **Fase 1–5 selesai**.
+Commit: `e3c6e9f` · `4a6ff70` · `8806ede` (Fase 1) · `9bf64a5` · `7fca21b` (Fase 2) ·
+`5334871` (Fase 3 Gate) · `0c6073d` (Fase 4 Loket + E2E).
+
+### 10.1 Yang berubah di kode
+
+| # | Area | Sebelum | Sesudah |
+|:--|:--|:--|:--|
+| 1 | Gate tap | baca kartu → **potong di kartu** → palang → sync async server | baca **UID** → **deduct di server** → palang (hanya kalau `may_open_barrier`) |
+| 2 | Gate server | — | `POST /dolan/v1/card/{inquiry,deduct,rollback}` (middleware `device.auth`) |
+| 3 | Anti-double-tap | rapuh (rentang di device) | **server-side, atomik** di dalam transaksi ledger (`CardLedger::mutatePerGate()`), jendela **5 detik**, kode **4116** |
+| 4 | Loket top-up | **tulis value block kartu** → konfirmasi server ("kartu dulu, server susul") | konfirmasi **server langsung** — kartu tidak pernah ditulis |
+| 5 | Loket registrasi | aktivasi kartu + baca persona dari kartu | baca **UID saja**; persona (expiry / `card_type` / `reg_db`) diisi **server** |
+| 6 | Legacy `api/v1/*` | **tanpa auth** (P0 — siapa pun bisa top-up) | middleware `vendor.device` (terminal dikenal + aktif; merchant dari server) |
+| 7 | Persona server | kosong ⇒ proteksi expiry mati | default: expiry **+1 tahun**, `card_type` **3**, `reg_db` **16 digit** |
+
+### 10.2 Bukti "nol write kartu" (Task 5.3)
+
+Grep di `device-apps/gate/src/main/java/` + `device-apps/loket/src/main/java/`:
+
+| Pola | Hasil |
+|:--|:--|
+| `writeTopUpToCard` · `cardService.deduct` | **kosong** ✅ |
+| `writeBlock` · `dc_write_hex` | **kosong** ✅ |
+| `activate()` | **kosong** ✅ |
+| `activateLibrary` · `activateNative` | **kosong** ✅ |
+| `ValueBlockActivator` · `NativeCardActivator` · `MifareCardSession` | **kosong** ✅ |
+
+⚠️ Jalur tulis **masih ada** di `:bridge` & `:card-reader-vendor` — itu **tool/diagnostic**,
+bukan jalur produksi Gate/Loket (sesuai batas plan). Invariant I1 =
+"tidak dipanggil di jalur produksi Gate/Loket".
+
+### 10.3 Angka regresi terukur
+
+| Suite | Baseline | Hasil (18 Des) | Status |
+|:--|:--|:--|:--|
+| Backend (`php artisan test`) | 754 / 2868 | **792 / 2985** | ✅ 0 gagal |
+| Device Debug | 588 methods | **574** | ✅ 0 gagal |
+| Device Release | 588 methods | **574** | ✅ 0 gagal |
+| JS (`node --test tests/js/*.test.mjs`) | 66 | **66** | ✅ 0 gagal |
+| E2E alur kartu token UID | — | **10 / 10 skenario** | ✅ |
+
+⭐ **Angka device turun 14 (588 → 574) itu WAJIB & ter-audit**: test yang hilang
+menguji kode yang **sudah dihapus** (`PrepaidDeductSyncTest` 9 + `GateDeductSyncTest` 9),
+diganti test kontrak baru (`GateCardCoordinatorServerTest` 7 + `LoketCardCoordinatorServerTest` 7
++ `GateCardApiContractTest` 4). Tidak ada coverage yang hilang tanpa pengganti.
+
+### 10.4 E2E 10 skenario (semua PASS)
+
+| # | Skenario | Hasil |
+|:--|:--|:--|
+| E1 | Register UID → inquiry | saldo **belum** berubah ✅ |
+| E2 | Top-up confirm (fase inquiry → confirm) | saldo bucket naik **1×** ✅ |
+| E3 | Confirm ulang, `approval_code` sama | saldo **tidak** naik lagi ✅ |
+| E4 | Gate deduct | saldo server turun, `may_open_barrier = true` ✅ |
+| E5 | Deduct ulang `reff_no` sama | **replay** — saldo tidak turun ✅ |
+| E6 | Deduct < 5 detik, `reff_no` + `session_id` baru | **4116**, saldo tidak turun ✅ |
+| E7 | Gate berbeda | bucket lain, bucket 1 tidak tersentuh ✅ |
+| E8 | Tanpa device token | **401** ✅ |
+| E9 | Dengan device token | sukses, saldo server berubah ✅ |
+| E10 | Kartu tak terdaftar | **65488**, saldo tidak berubah ✅ |
+
+### 10.5 DB live tidak berubah
+
+`cards 2` · `card_transactions 4` · `card_gate_balances 2` · `card_sessions 0` ·
+`device_credentials 1` — identik sebelum & sesudah (E2E jalan di DB terisolasi).
+
+### 10.6 Temuan keamanan P0 yang ditutup
+
+| # | Temuan | Penutup |
+|:--|:--|:--|
+| P0-1 | `api/v1/*` mutasi **tanpa auth** | middleware `vendor.device` — `tid` wajib, terminal terdaftar + aktif, merchant dari server, tenant lain ditolak |
+| P0-2 | `card_expirity` kosong ⇒ proteksi expiry mati | default server **+1 tahun** saat registrasi |
+| P0-3 | Tap ganda bisa terpotong 2× | guard server-side atomik, jendela 5 detik, kode 4116 |
+| P0-4 | `kode_gate` bisa dipilih device | `kode_gate` **hanya** dari mapping `gate_sectors` server |
+
+### 10.7 Yang MASIH belum selesai (field work /go-live)
+
+| # | Item | Status |
+|:--|:--|:--|
+| 1 | **Uji tablet asli + reader DECARD** (tap kartu fisik) | ⛔ Butuh Aji |
+| 2 | **Mapping 99 terminal** (kode terminal ↔ wahana) | ⛔ Butuh input klien |
+| 3 | **HTTPS + hosting klien** | ⛔ Domain klien belum final |
+| 4 | **LAN 99 gerbang + runbook + supervisor** | ⛔ K-A1 fail-closed ⇒ gerbang wajib online |
+| 5 | **Build & verifikasi APK release baru** (arsitektur UID-only) | ⏳ Belum — release lama masih arsitektur tulis-kartu |
+| 6 | **Durable offline queue** | ⛔ K-A1 memblokir go-live (bukan butuh) |
+| 7 | Kartu lama (K-B) | ⛔ Top-up ulang oleh pelanggan |
+
+⚠️ **APK release yang ada di `/mnt/d/Nugraha Group/Project Ticketing/APK Baru`
+masih arsitektur lama (tulis kartu).** Release UID-only belum dibangun & diverifikasi.
