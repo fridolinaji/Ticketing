@@ -46,6 +46,13 @@ final class TicketingCode
     public const ERROR_TICKET_EXPIRED              = 4113;
     public const ERROR_HOST_VALIDATION             = 4114;
     public const ERROR_DAILY_VALIDATION            = 4115;
+    /**
+     * ⭐ Tap ganda di gate yang sama ditolak.
+     *
+     * Kode 4116 (dipilih karena 4111–4115 & 4135 sudah dipakai vendor;
+     * 4116 terverifikasi bebas di `TicketingCode.php` 17 Des 2026).
+     */
+    public const ERROR_DOUBLE_SCAN                 = 4116;
     public const ERROR_CRC_ERROR                   = 4135;
     public const ERROR_MIFARE_AUTH                 = 20481;
     public const ERROR_WRONG_CARD_TYPE             = 20482;
