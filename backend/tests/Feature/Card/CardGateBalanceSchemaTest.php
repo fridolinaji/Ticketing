@@ -174,4 +174,19 @@ class CardGateBalanceSchemaTest extends TestCase
         // `card_transactions.kode_gate` tetap ada (dipakai, bukan diubah DDL-nya).
         $this->assertTrue(Schema::hasColumn('card_transactions', 'kode_gate'));
     }
+
+    public function test_index_anti_double_tap_ada(): void
+    {
+        // ⭐ Index pendukung query guard anti-double-scan:
+        //   "tap terakhir kartu ini di gate ini kapan?"
+        $idx = DB::selectOne(
+            "SELECT indexname FROM pg_indexes
+              WHERE tablename = 'card_transactions' AND indexname = 'ix_card_tx_card_gate_time'"
+        );
+
+        $this->assertNotNull(
+            $idx,
+            'index ix_card_tx_card_gate_time wajib ada (guard anti-double-scan).'
+        );
+    }
 }
