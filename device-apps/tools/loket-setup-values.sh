@@ -79,15 +79,25 @@ fi
 # ── 4. Base URL ──────────────────────────────────────────────────────────
 HOSTIP="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^192\.168\.' | head -1 || true)"
 [ -n "$HOSTIP" ] || HOSTIP="192.168.1.24"
-# ⭐ Deteksi port dari server yang SEDANG listening (bukan dari dokumen —
-#   supaya_BASE URL_ selalu menunjuk server yang benar-benar hidup).
+# ⭐ Deteksi port API — **TIDAK asal ambil port yang listen**.
+#
+# ⚠️ Bug lama (18 Des 2026): fallback mengambil port listen pertama ⇒ bisa
+#    menunjuk server FILE STATIS (SimpleHTTP) yang bukan API Laravel.
+#    Gejalanya: verifikasi token balas HTTP 501 "Not Implemented".
+#
+# ⭐ Fix: probe tiap kandidat. Endpoint device-auth `/dolan/v1/gate/sync`
+#    harus balas **401** (device.auth menolak) ⇒ itu pasti API Laravel.
 PORT=""
-if command -v ss >/dev/null 2>&1; then
-  PORT="$(ss -ltn 2>/dev/null | awk '/php|artisan/ {print $4}' | sed -E 's/.*:([0-9]+)$/\1/' | head -1 || true)"
-fi
-if [ -z "$PORT" ]; then
-  PORT="$(ss -ltn 2>/dev/null | awk '$4 ~ /:(8010|8000|8080)$/ {print $4}' | sed -E 's/.*:([0-9]+)$/\1/' | head -1 || true)"
-fi
+for cand in 8010 8000 8080; do
+  command -v ss >/dev/null 2>&1 || break
+  ss -ltn 2>/dev/null | awk -v p=":$cand" '$4 ~ p"$" {found=1} END {exit !found}' || continue
+  code="$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:${cand}/dolan/v1/gate/sync" \
+    -H 'Content-Type: application/json' -d '{}' --max-time 5 2>/dev/null || echo 000)"
+  if [ "$code" = "401" ]; then
+    PORT="$cand"
+    break
+  fi
+done
 [ -n "$PORT" ] || PORT=8010
 BASEURL="http://${HOSTIP}:${PORT}/"
 
