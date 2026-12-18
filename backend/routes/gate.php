@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\Device\DevicePairingController;
+use App\Http\Controllers\Api\Gate\GateCardController;
 use App\Http\Controllers\Api\Gate\GateController;
 use App\Http\Controllers\Api\Gate\TicketController;
 use Illuminate\Support\Facades\Route;
@@ -38,4 +39,14 @@ Route::middleware(['device.auth', 'throttle:device'])->group(function () {
     Route::post('/dolan/v1/gate/sync',      [GateController::class, 'sync']);
     Route::post('/dolan/v1/key-ceremony',   [GateController::class, 'keyCeremony']);
     Route::post('/gate/transaction',        [GateController::class, 'transaction']);
+
+    // ⭐⭐⭐ KARTU UNTUK DEVICE GATE — server-authoritative.
+    //
+    // ⭐ Device TIDAK menulis kartu lagi (arsitektur kartu token UID):
+    //   tap → baca UID → deduct di server → palang.
+    // ⭐ `kode_gate` selalu dari mapping `gate_sectors` (server), bukan payload.
+    // ⭐ Prefix `dolan/v1` ⇒ envelope `DolanResponse`.
+    Route::post('/dolan/v1/card/inquiry',   [GateCardController::class, 'inquiry']);
+    Route::post('/dolan/v1/card/deduct',    [GateCardController::class, 'deduct']);
+    Route::post('/dolan/v1/card/rollback',  [GateCardController::class, 'rollback']);
 });
