@@ -922,6 +922,11 @@ git commit -m "feat(gate): endpoint device-auth /dolan/v1/card/{inquiry,deduct} 
 
 #### Task 2.2 — Tutup temuan keamanan `api/v1/*` tanpa `device.auth`
 
+> ✅ **SELESAI 18 Des 2026** — commit `9bf64a5`.
+> Middleware `vendor.device` (`AuthenticateVendorDevice`) + `PrepaidContext`
+> prioritaskan merchant server. Test: `VendorDeviceSessionTest` 8/8.
+> Regresi: full backend **779 tests / 2932 assertions — 0 failure, 0 error**.
+
 **Files:** Modify `backend/routes/prepaid.php`
 
 **⭐ Kenapa:** ditemukan 17 Des 2026 — `POST /api/v1/deduct` **tanpa token** diproses
@@ -1700,7 +1705,7 @@ P0 yang ditutup · update `Project-Map.md` §kartu.
 
 | # | Risiko | Mitigasi | Status |
 |:--|:--|:--|:--|
-| R1 | `api/v1/*` + `device.auth` ⇒ APK loket **existing** di lapangan bisa break | Task 2.2 Step 1 probe DEX dulu; Step 5 regresi; kalau FAIL ⇒ STOP & laporkan | ⛔ Cek di Task 2.2 |
+| R1 | `api/v1/*` + `device.auth` ⇒ APK loket **existing** di lapangan bisa break | ✅ **TERBUKTI** (DEX vendor, 18 Des): vendor APK **tidak** kirim token. Solusi: middleware `vendor.device` (bukan `device.auth`). Commit `9bf64a5` | ✅ RESOLVED — backward-compatible |
 | R2 | Android device yang tap 2× dalam 1 detik ⇒ terpotong 2× | Guard Task 1.3 (session_id + jendela 5 detik), atomic di dalam transaksi ledger | ✅ |
 | R3 | `card_expirity` kosong ⇒ proteksi expiry mati | Default +1 thn (Task 2.3) | ✅ |
 | R4 | UID bisa dikloning (bearer token) | `member_id` + `is_block` + audit `card_sessions`/`card_transactions` + expiry wajib | ⚠️ Risiko residual diterima (proposal §5.4) |
