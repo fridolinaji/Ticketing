@@ -4,6 +4,7 @@ use App\Exceptions\PrepaidBusinessException;
 use App\Http\Controllers\Api\Gate\GateController;
 use App\Http\Middleware\AuthenticateDevice;
 use App\Http\Middleware\AuthenticateInternalService;
+use App\Http\Middleware\AuthenticateVendorDevice;
 use App\Http\Middleware\EnsureLicenseIsActive;
 use App\Http\Middleware\ForceHttps;
 use App\Http\Middleware\RequirePermission;
@@ -68,6 +69,11 @@ return Application::configure(basePath: dirname(__DIR__))
             'license'    => EnsureLicenseIsActive::class,
             'permission' => RequirePermission::class,
             'device.auth'=> AuthenticateDevice::class,
+            // ⭐ Device VENDOR (APK loket existing `com.mdd.dolan_tablet`) —
+            //   tidak kirim device token, jadi tidak bisa pakai `device.auth`.
+            //   Proteksi: `tid` WAJIB terminal aktif + merchant dari mapping
+            //   server (anti cross-tenant). Lihat `AuthenticateVendorDevice`.
+            'vendor.device' => AuthenticateVendorDevice::class,
             'internal.auth' => AuthenticateInternalService::class,
             'tls.cert'   => TrustSiteCertificate::class,
         ]);

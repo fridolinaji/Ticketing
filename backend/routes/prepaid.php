@@ -12,18 +12,43 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::prefix('api/v1')->group(function () {
+    // ⭐ Endpoint BACA — tetap terbuka (backward compatible).
     // Top-up 2 fase
     Route::post('/topup-amount-list', [PrepaidController::class, 'amountList']);
-    Route::post('/topup-inquiry',      [PrepaidController::class, 'inquiry']);
-    Route::post('/topup-confirm',      [PrepaidController::class, 'confirm']);
-
-    // Transaksi
-    Route::post('/deduct',              [PrepaidController::class, 'deduct']);
-    Route::post('/pos/refund',          [PrepaidController::class, 'refund']);
 
     // Referensi
     Route::post('/get-block-list',      [PrepaidController::class, 'blockList']);
-    Route::post('/card-validation',     [PrepaidController::class, 'cardValidation']);
+
+    // ⭐⭐⭐ Top-up 2 fase & transaksi — WAJIB device-auth.
+    //
+    // TEMUAN KEAMANAN P0 (17 Des 2026, curl nyata):
+    //   `POST /api/v1/deduct` TANPA token diproses sampai "Card not found"
+    //   (HTTP 200, code=65488) ⇒ auth TIDAK dicek sama sekali.
+    //
+    // ⚠️ BACKWARD COMPATIBILITY — BUKAN device.auth, TAPI vendor-session:
+    //
+    //   ⛔ APK loket existing di lapangan (`com.mdd.dolan_tablet` v2.0.54)
+    //      **TIDAK** mengirim device token. Bukti dari DEX vendor
+    //      (17 Des 2026, `TopupInquiryRequest`/`DeductPrepaidRequest`):
+    //      field yang dikirim hanya `amount, bid, cardNumber,
+    //      deviceTimestamp, outletId, persoReff, prevBalance, reffNo,
+    //      requestTimestamp, tid, username` — TIDAK ADA `debug_token`.
+    //      `X-Device-Token` juga tidak ada di kedua DEX vendor.
+    //      ⇒ memasang `device.auth` di sini **PASTI break** perangkat
+    //      yang sedang dipakai pelanggan.
+    //
+    //   ⇒ Solusi: proteksi lewat **middleware `vendor.device`** yang
+    //     mewajibkan identitas perangkat **dan** memverifikasi merchant
+    //     dari mapping server (bukan dari payload `mid`/`bid`).
+    //     Lihat `AuthenticateVendorDevice`.
+    Route::middleware('vendor.device')->group(function () {
+        Route::post('/topup-inquiry',  [PrepaidController::class, 'inquiry']);
+        Route::post('/topup-confirm',  [PrepaidController::class, 'confirm']);
+        Route::post('/deduct',         [PrepaidController::class, 'deduct']);
+        Route::post('/pos/refund',     [PrepaidController::class, 'refund']);
+        Route::post('/card-validation',[PrepaidController::class, 'cardValidation']);
+    });
+
     // ⭐ Registrasi kartu dari device LOKET. WAJIB device-auth: merchant
     //   diambil dari terminal device, bukan dari payload ⇒ tidak ada
     //   permukaan cross-tenant (device A tidak bisa daftar kartu ke

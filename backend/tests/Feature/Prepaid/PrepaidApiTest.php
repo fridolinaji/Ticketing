@@ -79,6 +79,10 @@ class PrepaidApiTest extends TestCase
             'reff_no'    => 'REFF-'.uniqid(),
             // ⭐ O1 — top-up/deduct generic WAJIB memilih wahana (gate).
             'kode_gate'  => 1,
+            // ⭐⭐ `username` = login vendor (APK loket existing mengirimnya;
+            //   bukti DEX vendor `TopupInquiryRequest.username`). WAJIB ada
+            //   untuk middleware `vendor.device` — jejak audit.
+            'username'   => 'kasir01',
         ], $extra);
     }
 
@@ -169,6 +173,8 @@ class PrepaidApiTest extends TestCase
             'reff_no'       => 'REFF-CONFIRM-1',
             'tid'           => 'pos-taman-kyai-langgeng-1-0051',
             'paymentMethod' => 'cash',
+            // ⭐ middleware `vendor.device` butuh username vendor (login).
+            'username'      => 'kasir01',
         ])->assertOk()->json();
 
         $this->assertSame(TicketingCode::NO_ERROR, $body['response']['code']);
@@ -202,6 +208,7 @@ class PrepaidApiTest extends TestCase
             'approval_code' => $inquiry['approval_code'],
             'card_number'   => '6281000000000001',
             'tid'           => 'pos-taman-kyai-langgeng-1-0051',
+            'username'      => 'kasir01',
         ];
 
         $first  = $this->postJson('/api/v1/topup-confirm', $payload)->assertOk()->json('data');
@@ -216,7 +223,11 @@ class PrepaidApiTest extends TestCase
 
     public function test_confirm_without_approval_code_is_business_error_http_200(): void
     {
-        $res = $this->postJson('/api/v1/topup-confirm', ['card_number' => '6281000000000001']);
+        $res = $this->postJson('/api/v1/topup-confirm', [
+            'card_number' => '6281000000000001',
+            'tid'         => 'pos-taman-kyai-langgeng-1-0051',
+            'username'    => 'kasir01',
+        ]);
 
         $res->assertOk();
         $this->assertSame(
@@ -231,6 +242,8 @@ class PrepaidApiTest extends TestCase
         $res = $this->postJson('/api/v1/topup-confirm', [
             'approval_code' => 'AP-DOES-NOT-EXIST',
             'card_number'   => '6281000000000001',
+            'tid'           => 'pos-taman-kyai-langgeng-1-0051',
+            'username'      => 'kasir01',
         ]);
 
         $res->assertOk();
@@ -249,6 +262,8 @@ class PrepaidApiTest extends TestCase
         $res = $this->postJson('/api/v1/topup-confirm', [
             'approval_code' => $inquiry['approval_code'],
             'card_number'   => '6281000000000001',
+            'tid'           => 'pos-taman-kyai-langgeng-1-0051',
+            'username'      => 'kasir01',
         ]);
 
         $res->assertOk();
@@ -352,6 +367,7 @@ class PrepaidApiTest extends TestCase
             'amount'      => '20000',
             'reff_no'     => 'WIRE-SNAKE-1',
             'kode_gate'   => 1,
+            'username'    => 'kasir01',
         ])->assertOk()->json();
 
         $this->assertSame(TicketingCode::NO_ERROR, $res['response']['code']);
@@ -366,6 +382,7 @@ class PrepaidApiTest extends TestCase
             'amount'      => '20000',
             'reff_no'     => 'WIRE-SNAKE-1',
             'kode_gate'   => 1,
+            'username'    => 'kasir01',
         ])->assertOk();
 
         $this->assertSame(80000, (int) $this->card->fresh()->balance_cached, 'reff_no idempoten');
@@ -385,6 +402,8 @@ class PrepaidApiTest extends TestCase
         $this->assertSame('WIRE-INQ-1', $inq['reff_no']);
 
         $cnf = $this->postJson('/api/v1/topup-confirm', [
+            'tid'           => 'pos-taman-kyai-langgeng-1-0051',
+            'username'      => 'kasir01',
             'approval_code' => $inq['approval_code'],
             'card_number'   => '6281000000000001',
             'tid'           => 'pos-taman-kyai-langgeng-1-0051',
@@ -431,6 +450,9 @@ class PrepaidApiTest extends TestCase
             'card_number' => '6281000000000001',
             'card_uid'    => 'CARDUID0001',
             'bin'         => '6281',
+            // ⭐ middleware `vendor.device`: identitas perangkat wajib.
+            'tid'         => 'pos-taman-kyai-langgeng-1-0051',
+            'username'    => 'kasir01',
         ])->assertOk()->json();
 
         $data = $body['data'];
@@ -467,6 +489,8 @@ class PrepaidApiTest extends TestCase
         $body = $this->postJson('/api/v1/card-validation', [
             'card_number' => '6281000000000001',
             'card_uid'    => 'CARDUID0001',
+            'tid'         => 'pos-taman-kyai-langgeng-1-0051',
+            'username'    => 'kasir01',
         ])->assertOk()->json();
 
         $data = $body['data'];
@@ -492,6 +516,8 @@ class PrepaidApiTest extends TestCase
         $body = $this->postJson('/api/v1/card-validation', [
             'card_number' => '0000000000000000',
             'card_uid'    => 'NOPE',
+            'tid'         => 'pos-taman-kyai-langgeng-1-0051',
+            'username'    => 'kasir01',
         ])->assertOk()->json();
 
         $this->assertFalse($body['data']['is_exists']);
@@ -590,7 +616,7 @@ class PrepaidApiTest extends TestCase
             'amount'      => '50000',
             'bid'         => 'taman-kyai-langgeng',
             'card_number' => '6281000000000001',
-            'tid'         => 'TERM-01',
+            'tid'         => 'pos-taman-kyai-langgeng-1-0051',
             'username'    => 'kasir01',
             // ⭐ O1 — generic top-up wajib pilih wahana (gate).
             'kode_gate'   => 1,
@@ -614,24 +640,26 @@ class PrepaidApiTest extends TestCase
      */
     public function test_unknown_merchant_is_rejected_instead_of_silent_fallback(): void
     {
+        // ⭐⭐ merchant tak dikenal / tenant silang ⇒ middleware `vendor.device`
+        //   MENOLAK duluan (401) — merchant sudah ditentukan dari mapping
+        //   terminal, jadi payload `mid` tak bisa memilih merchant lain.
         $response = $this->postJson('/api/v1/topup-inquiry', [
             'amount'      => '50000',
             'mid'         => 'MERCHANT-YANG-TIDAK-ADA',
             'card_number' => '6281000000000001',
-            'tid'         => 'TERM-01',
+            'tid'         => 'pos-taman-kyai-langgeng-1-0051',
+            'username'    => 'kasir01',
         ]);
 
-        $response->assertOk();
-        $body = $response->json();
-
-        $this->assertNotSame(
-            0,
-            $body['response']['code'],
+        $this->assertSame(
+            401,
+            $response->status(),
             'merchant tak dikenal harus DITOLAK, bukan fallback diam-diam'
         );
-        $this->assertStringContainsString(
-            'Merchant tidak ditemukan',
-            (string) ($body['response']['message'] ?? ''),
+        $this->assertNotSame(
+            0,
+            $response->json('response.code'),
+            'merchant tak dikenal tidak boleh dianggap sukses'
         );
     }
 

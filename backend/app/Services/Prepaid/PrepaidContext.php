@@ -27,6 +27,16 @@ class PrepaidContext
     {
         $payload = $request->all();
 
+        // ⭐⭐⭐ PRIORITAS 1 — merchant dari middleware `vendor.device`.
+        //
+        // ⭐ Middleware sudah memverifikasi `tid` → terminal aktif, dan
+        //   merchant diambil dari mapping SERVER. Ini yang menutup celah
+        //   cross-tenant: payload `mid`/`bid` TIDAK boleh memilih merchant.
+        $serverMerchant = $request->attributes->get('prepaid_merchant');
+        if ($serverMerchant instanceof Merchant) {
+            return self::forMerchant($serverMerchant, $payload, $request);
+        }
+
         // ⭐⭐ `bid` = alias `mid`.
         //    Kontrak device existing (dari DEX): `topup-inquiry` mengirim
         //    `bid`, sedangkan endpoint lain mengirim `mid`. Keduanya harus
@@ -73,6 +83,41 @@ class PrepaidContext
         if (! $terminal && is_numeric($tid)) {
             $terminal = Terminal::query()->where('merchant_id', $merchant->id)->find($tid);
         }
+
+        $outlet = null;
+        if (is_string($outId) && $outId !== '') {
+            $outlet = Outlet::query()->where('merchant_id', $merchant->id)->where('code', $outId)->first();
+        }
+        if (! $outlet && is_numeric($outId)) {
+            $outlet = Outlet::query()->where('merchant_id', $merchant->id)->find($outId);
+        }
+        if (! $outlet && $terminal?->outlet_id) {
+            $outlet = Outlet::query()->find($terminal->outlet_id);
+        }
+
+        return new self($merchant, $outlet, $terminal);
+    }
+
+    /**
+     * ⭐⭐⭐ Bangun konteks dari merchant yang SUDAH diverifikasi server.
+     *
+     * ⭐ Dipakai middleware `vendor.device` (`AuthenticateVendorDevice`):
+     *   merchant & terminal berasal dari mapping server, bukan dari payload.
+     *   Ini yang menutup celah cross-tenant (P0 17 Des 2026).
+     *
+     * ⭐ Terminal TIDAK lagi dicari dari payload `tid` — middleware sudah
+     *   memverifikasinya (terminal terdaftar + aktif). Outlet tetap boleh
+     *   dari payload, tapi HARUS milik merchant yang sama.
+     */
+    private static function forMerchant(Merchant $merchant, array $payload, Request $request): self
+    {
+        /** @var Terminal|null $terminal */
+        $terminal = $request->attributes->get('vendor_terminal');
+        if (! $terminal instanceof Terminal) {
+            $terminal = null;
+        }
+
+        $outId = $payload['outlet_id'] ?? $payload['outletId'] ?? null;
 
         $outlet = null;
         if (is_string($outId) && $outId !== '') {

@@ -122,6 +122,9 @@ class CardPerGateSurfaceTest extends TestCase
 
         $response = $this->postJson('/api/v1/card-validation', [
             'card_number' => '6281000000007002',
+            // ⭐ middleware `vendor.device`: identitas perangkat wajib.
+            'tid'         => $this->terminal->terminal_code,
+            'username'    => 'kasir01',
         ]);
 
         $response->assertOk();
@@ -146,6 +149,8 @@ class CardPerGateSurfaceTest extends TestCase
     {
         $response = $this->postJson('/api/v1/card-validation', [
             'card_number' => '6281000000009999',
+            'tid'         => $this->terminal->terminal_code,
+            'username'    => 'kasir01',
         ]);
 
         $response->assertOk();
