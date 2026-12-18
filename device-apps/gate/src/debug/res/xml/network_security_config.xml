@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ⭐ KONFIGURASI JARINGAN **DEBUG ONLY** — HANYA untuk trial pilot LAN.
+
+  ⚠️ File ini HANYA dipakai oleh build `debug`. Build `release` TIDAK
+    pernah membaca folder `src/debug/`, sehingga APK produksi tetap
+    menolak HTTP cleartext (hard rule #10: HTTPS only in production).
+
+  ⭐ BUG YANG DIPERBAIKI (18 Des 2026):
+    `gate-debug.apk` SEBELUMNYA TIDAK punya file ini sama sekali ⇒
+    tidak ada `networkSecurityConfig` di APK debug. Karena `targetSdk`
+    = 35, Android **menolak cleartext secara default** ⇒ APK debug
+    TIDAK PERNAH bisa konek ke server dev HTTP, walau paketnya
+    `id.mdd.ticketing.gate.debug`. Terverifikasi dengan aapt2:
+      gate-debug   → cleartext=0 nsc=0  (tidak bisa HTTP)
+      gate-release → cleartext=0 nsc=0  (memang harus HTTPS)
+    Gate & Loket harus HANYA, karena keduanya device pilot yang sama
+    (tablet / perangkat gerbang) memakai konfigurasi jaringan yang sama
+    saat pilot LAN.
+
+  Yang diizinkan HANYA: 4 alamat server dev/pilot di jaringan lokal.
+  Semua host lain tetapolak cleartext (base-config = false).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!-- 10.0.2.2 = alias host dari emulator Android (server dev di PC) -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">10.0.2.2</domain>
+        <!-- 127.0.0.1 dipakai saat `adb reverse tcp:8010 tcp:8010` -->
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+        <!-- IP LAN PC dev (server php artisan serve) -->
+        <domain includeSubdomains="false">192.168.1.24</domain>
+    </domain-config>
+</network-security-config>

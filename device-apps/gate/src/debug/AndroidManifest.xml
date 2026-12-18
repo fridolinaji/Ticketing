@@ -1,0 +1,30 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      ⭐⭐ MANIFEST KHUSUS DEBUG (18 Des 2026) — Gate.
+
+      1) `networkSecurityConfig` → tanpa ini build debug TIDAK bisa
+         konek ke server dev HTTP (targetSdk 35 ⇒ cleartext ditolak
+         secara default). Bukti: aapt2 pada `gate-debug.apk` versi lama
+         menunjukkan nsc=0. Detail & daftar host yang diizinkan ada di
+         `res/xml/network_security_config.xml` (file ini).
+         ⚠️ Build `release` TIDAK pernah membaca folder `src/debug/` ⇒
+         APK produksi tetap HTTPS-only (hard rule #10).
+
+      2) `android:label="Gate (DEBUG)"` → build release & debug tadinya
+         sama-sama label "Gate" dan tanpa ikon kustom ⇒ di launcher
+         keduanya IDENTIK, operator tidak bisa memilih yang benar.
+         `tools:replace="android:label"` wajib karena manifest `src/main`
+         sudah punya `android:label="Gate"` ⇒ tanpa itu manifest merger
+         GAGAL ("Attribute application@label ... is also present").
+
+      ⚠️ Build `release` TIDAK tersentuh: label tetap "Gate", tetap
+        tanpa cleartext, signer tetap CN=tkl-ecopark-pilot.
+    -->
+    <application
+        android:label="Gate (DEBUG)"
+        android:networkSecurityConfig="@xml/network_security_config"
+        tools:replace="android:label" />
+
+</manifest>

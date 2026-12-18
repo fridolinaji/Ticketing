@@ -48,8 +48,25 @@ Lokasi: `D:\Nugraha Group\Project Ticketing\APK Baru\`
 |:--|:--|--:|:--|:--|
 | `gate-release.apk` | `id.mdd.ticketing.gate` | 46,750,410 B | `fe4497611db112297e7381d20a64e21d5aa0ee3283b62cbb54dfd2ed913d459d` | **DITOLAK** |
 | `loket-release.apk` | `id.mdd.ticketing.loket` | 23,092,271 B | `8f7633c5754c89a55500fd2ac779a0f6eae4147159796c484a2b7fffc2350656` | **DITOLAK** |
-| `gate-debug.apk` | `id.mdd.ticketing.gate.debug` | 53,870,646 B | `cd33b68275fd436dc93ffac51c339ea273fc1a00acf4e680a4317557a5213962` | BOLEH (IP dev) |
-| `loket-debug.apk` | `id.mdd.ticketing.loket.debug` | 29,803,926 B | `7f223f370ff40fcf0698dff4ce42f083b9dbd9f0f77f28a3566490186dc62bba` | BOLEH (IP dev) |
+| `gate-debug.apk` | `id.mdd.ticketing.gate.debug` | 54,639,581 B | `324488fefa0d423c36592cb75b73d51757edfc6049fc4b729922306af179ff0a` | BOLEH (IP dev) |
+| `loket-debug.apk` | `id.mdd.ticketing.loket.debug` | 29,803,926 B | `445b97a8b1c0a75899d8cd185790e4b46727dd37ef38c3e7fba6585ce68612ca` | BOLEH (IP dev) |
+
+ⓘ **Perbaikan 18 Des 2026 — `gate-debug.apk` versi SEBELUMNYA TIDAK bisa HTTP.**
+Ditemukan lewat `aapt2 dump xmltree` pada APK final: `gate-debug` **tidak punya**
+`networkSecurityConfig` (nsc=0). Karena `targetSdk=35`, Android **menolak
+cleartext secara default** ⇒ APK debug itu praktis tidak pernah bisa konek ke
+server dev HTTP, walau paketnya `id.mdd.ticketing.gate.debug`. Loket sudah aman
+sejak awal (nsc=1), Gate tertinggal ⇒ **build debug Gate sekarang dibuat sama
+dengan Loket** (NSC + label "Gate (DEBUG)").
+
+Terverifikasi setelah perbaikan:
+
+| Build | label | nsc | HTTP pilot | Catatan |
+|:--|:--|--:|:--|:--|
+| `loket-debug` | `Loket (DEBUG)` | 1 | ✅ | sudah terinstall di tablet |
+| `gate-debug` | `Gate (DEBUG)` | 1 | ✅ | **baru** — wajib install ulang |
+| `loket-release` | `Loket` | 0 | ❌ | HTTPS-only (hard rule #10) |
+| `gate-release` | `Gate` | 0 | ❌ | HTTPS-only, **tidak berubah** (`fe449761…`) |
 
 Signature release terverifikasi `apksigner verify` → exit 0, **v2 = true**,
 signer `CN=tkl-ecopark-pilot` — **SAMA** dengan APK 17 Des ⇒ **upgrade in-place
