@@ -105,16 +105,28 @@ Script siap: `device-apps/tools/deploy_loket_tablet.sh` (butuh `ADB` env var).
 | Dari **browser Windows** | **http://localhost:8010** |
 | Dari **WSL langsung** | http://127.0.0.1:8010 |
 | Dari **tablet (lewat USB + `adb reverse`)** | **http://127.0.0.1:8010** ✅ |
-| Dari **HP/PC lain di WiFi yang sama** | **http://192.168.1.24:8010** ⛔ **TIDAK bisa** |
+| Dari **HP/PC lain di WiFi yang sama** | **http://192.168.1.24:8010** ✅ (setelah firewall rule dibuat) |
 
-⚠️ **Kenapa HP di WiFi yang sama tidak bisa?** Server Laravel jalan **di dalam
-WSL2 (mode NAT)** ⇒ hanya `localhost` Windows yang diteruskan. Tablet sudah
-dibuktikan tidak bisa (`ping` 100% loss + `nc` timeout ke `192.168.1.24:8010`,
-padahal ke router `192.168.1.1` bisa). Solusi untuk tablet: **tunnel USB**
-`adb reverse` ⇒ pakai `http://127.0.0.1:8010/`. Helper:
-`bash device-apps/tools/tablet-connect.sh`.
-Untuk HP lain di WiFi ⇒ perlu `netsh interface portproxy` di Windows (admin)
-atau hosting HTTPS klien.
+✅ **UPDATE 19 Des 2026 — tablet/HP di WiFi yang sama SEKARANG BISA.**
+Dulu gagal karena firewall Windows memblokir inbound. Setelah rule
+`ticketing-dev-8010` (inbound TCP 8010, `RemoteAddress LocalSubnet`) dibuat,
+tablet terbukti **HTTP 200 OK** ke `http://192.168.1.24:8010/`.
+
+Helper (sekali saja, butuh admin → popup UAC):
+```powershell
+# jalankan sebagai Administrator di Windows
+New-NetFirewallRule -DisplayName 'ticketing-dev-8010' -Direction Inbound `
+  -Action Allow -Protocol TCP -LocalPort 8010 -Profile Any -RemoteAddress LocalSubnet
+```
+Atau via WSL: `bash device-apps/tools/open-lan-firewall.ps1`
+
+⭐ **Konsekuensi:** tablet **tidak lagi butuh `adb reverse`**. Tunnel USB
+(`adb reverse tcp:8010 tcp:8010`) tetap bisa dipakai sebagai fallback, tapi
+untuk operasional reader **tunnel tidak relevan** — Micro-USB boleh dicabut
+agar USB-A menjadi host (syarat reader enumerate).
+
+**Base URL di tablet jadi `http://192.168.1.24:8010/`** (lihat §4 & §6).
+Untuk HP lain di WiFi ⇒ rule firewall yang sama sudah cukup.
 
 **Server:** `php artisan serve --host=0.0.0.0 --port=8010` (sudah jalan).
 **Login:** username `admin` · password = isi `SEED_ADMIN_PASSWORD` di
@@ -221,7 +233,7 @@ Pada instalasi Gate yang belum dikonfigurasi, layar meminta:
 
 | Field | Isi | Darimana |
 |:--|:--|:--|
-| **Base URL** | `http://127.0.0.1:8010/` (**akhiri `/`**) | tunnel `adb reverse` (server di WSL2 NAT — lihat §2) |
+| **Base URL** | `http://192.168.1.24:8010/` (**akhiri `/`**) | IP LAN PC dev — butuh firewall rule (lihat §2). Alternatif: `http://127.0.0.1:8010/` bila pakai tunnel `adb reverse` |
 | **Kode Gate** | integer positif, mis. `1` | Admin → Terminal → mapping wahana |
 | **Kode Pairing** | 6 digit, sekali pakai, berlaku 15 menit | Admin → Terminal → **Terbitkan Kode Pairing** |
 
@@ -269,7 +281,7 @@ Layar asks **7 field** (bukan 4 — ini koreksi terhadap versi panduan sebelumny
 
 | Field | Isi | Wajib? | Darimana |
 |:--|:--|:--|:--|
-| **Base URL server** | `http://127.0.0.1:8010/` (**akhiri `/`**) | ✅ | tunnel `adb reverse` — **bukan** IP LAN (server di WSL2 NAT, lihat §4) |
+| **Base URL server** | `http://192.168.1.24:8010/` (**akhiri `/`**) | ✅ | IP LAN PC dev (firewall rule sudah dibuat — lihat §2). `http://127.0.0.1:8010/` juga bisa bila pakai tunnel `adb reverse` |
 | **Merchant ID** | `taman-kyai-langgeng` | ✅ | `Admin → Wahana/Outlet` |
 | **Kode Terminal** | mis. `pos-taman-kyai-langgeng-1-0051` | ✅ | `Admin → Terminal` |
 | **Device Token** | 40 karakter | ✅ | `backend/.env` → `SEED_DEVICE_TOKEN` |
@@ -302,7 +314,7 @@ Tambahkan `--no-secret` kalau hanya mau field non-rahasia.
 
 | Field | Nilai |
 |:--|:--|
-| Base URL | `http://127.0.0.1:8010/` (lewat `adb reverse` — **bukan** `192.168.1.24`) |
+| Base URL | `http://192.168.1.24:8010/` (IP LAN PC dev, firewall rule sudah dibuat — lihat §2) |
 | Merchant ID | `taman-kyai-langgeng` |
 | Kode Terminal | `pos-taman-kyai-langgeng-1-0051` |
 | Nomor Seri (SN) | `TN3201E40006` |
@@ -318,21 +330,34 @@ Tambahkan `--no-secret` kalau hanya mau field non-rahasia.
 > `backend/.env` (khusus device seed) atau pairing Opsi A (khusus Gate). Kalau token di
 > `.env` berubah, tablet harus diisi ulang.
 
-### ⚠️ BASE URL DI TABLET = `http://127.0.0.1:8010/` (BUKAN 192.168.1.24)
+### ✅ BASE URL DI TABLET = `http://192.168.1.24:8010/` (LAN langsung)
 
-⭐⭐ **Penting — terbukti 18 Des 2026 di tablet asli.** Server Laravel jalan
-**DI DALAM WSL2 (mode NAT)** ⇒ tablet di LAN **tidak bisa** menjangkau
-`192.168.1.24:8010`. Bukti dari tablet (`adb shell`):
+⭐⭐ **Penting — diperbarui 19 Des 2026.** Dulu Base URL harus
+`http://127.0.0.1:8010/` lewat tunnel USB karena WSL2 NAT memblokir tablet.
+**Sekarang blokirnya hilang** setelah rule firewall Windows
+`ticketing-dev-8010` dibuat (inbound TCP 8010, `RemoteAddress LocalSubnet`).
+
+Bukti dari tablet (`adb shell`), 19 Des 2026:
 
 | Uji dari tablet | Hasil |
 |:--|:--|
-| `ping 192.168.1.24` | 100% packet loss |
-| `nc 192.168.1.24 8010` | **timeout** |
-| `nc 192.168.1.1 80` (router) | ✅ **HTTP/1.1 400** ⇒ jaringan tablet **OK** |
-| `curl http://127.0.0.1:8010/dolan/v1/gate/sync` (lewat `adb reverse`) | ✅ **HTTP 401** ⇒ API hidup |
+| `curl http://192.168.1.24:8010/dolan/v1/gate/sync` | ✅ **HTTP 405** ⇒ sampai ke Laravel |
+| `curl http://127.0.0.1:8010/.../gate/sync` (lewat `adb reverse`) | ✅ **HTTP 401** ⇒ tunnel USB juga masih hidup |
+| logcat APK: `POST http://192.168.1.24:8010/dolan/v1/key-ceremony` | ✅ **200 OK** |
 
-⇒ Jalannya **tunnel USB** `adb reverse tcp:8010 tcp:8010`: `127.0.0.1:8010` di
-tablet ⇒ forwarded ke PC. **Base URL di form: `http://127.0.0.1:8010/`**
+⇒ **Base URL di form: `http://192.168.1.24:8010/`**
+
+⭐ **Tunnel USB jadi opsional.** Still boleh dipakai sebagai fallback, tapi
+untuk operasional **reader** tunnel tidak relevan: Micro-USB boleh dicabut
+agar USB-A menjadi host ⇒ reader enumerate ⇒ APK tetap talk ke server lewat
+WiFi. Ini menghapus hambatan lama "harus pilih debugging atau reader".
+
+⚠️ **Rule firewall harus sudah ada** sebelum(Base URL LAN dipakai. Cek:
+```powershell
+Get-NetFirewallRule -DisplayName 'ticketing-dev-8010'
+```
+Kalau belum ada → jalankan `bash device-apps/tools/open-lan-firewall.ps1`
+(popup UAC → klik Yes).
 
 ⭐ **Semua ini diotomatis** oleh helper (pilih port adb yang bebas, pasang
 tunnel, verifikasi dari tablet):
@@ -401,7 +426,9 @@ proses lain di Windows ⇒ error `cannot bind ... (10048)`. Pakai port lain
    dan memverifikasi device token ke server (`HTTP 200 — device token diterima server`).
 6. Tempel 7 field ke layar provisioning **app yang DEBUG**
    (`id.mdd.ticketing.loket.debug` — ⚠️ bukan yang release!).
-   **Base URL: `http://127.0.0.1:8010/`** (WAJIB diakhiri `/`).
+   **Base URL: `http://192.168.1.24:8010/`** (WAJIB diakhiri `/`) — butuh rule
+   firewall `ticketing-dev-8010` di PC dev (lihat §2). Alternatif
+   `http://127.0.0.1:8010/` bila memakai tunnel `adb reverse`.
 7. Ketuk **Simpan & Mulai** → aplikasi masuk layar kasir.
 8. **Cek "Kunci perangkat: OK"** di layar (status key ceremony + parity device↔server).
    Ini yang membuktikan device ter-provisioning dengan benar.
@@ -416,10 +443,11 @@ mengisi form lagi** (kecuali reinstall APK).
 |:--|:--|:--|
 | `id.mdd.ticketing.loket` (release) | ✅ terpasang | `pm list packages`, `dumpsys package` |
 | `id.mdd.ticketing.loket.debug` | ✅ terpasang & **ter-provisioning** | layar "LOKET — KASIR" |
-| Base URL | `http://127.0.0.1:8010/` | `adb reverse` aktif, probe → HTTP 401 |
+| Base URL | `http://192.168.1.24:8010/` (19 Des) | probe dari tablet → HTTP 405 (sampai ke Laravel) + logcat APK 200 OK |
 | Kunci perangkat | ✅ **OK** | banner hijau "Kunci perangkat: OK" |
 | Reader | "siap — tap kartu" | banner hijau (reader USB belum dicolok → belum diuji) |
 | Device token | ✅ diterima server | `POST /dolan/v1/gate/sync` → HTTP 200 |
+| Koneksi server (19 Des) | ✅ **LAN langsung, tanpa tunnel** | logcat: `POST http://192.168.1.24:8010/dolan/v1/key-ceremony` → **200 OK** |
 
 #### 🩺 Bug yang ditemukan & diperbaiki: device token ketik salah
 
@@ -523,7 +551,7 @@ masih `offline`, restart adb server. `Disable-PnpDevice` (power-cycle USB)
 - [ ] **Tunnel aktif**: `bash device-apps/tools/tablet-connect.sh` ⇒ `✅ HTTP 401`
 - [ ] **Tablet & PCHubungkan USB** (kabel DATA) + Developer Options → USB debugging ON
 - [ ] Card reader **tercolok** ke tablet (belum ada per 18 Des 2026)
-- [ ] Base URL diisi `http://127.0.0.1:8010/` (WAJIB diakhiri `/`)
+- [ ] Base URL diisi `http://192.168.1.24:8010/` (WAJIB diakhiri `/`) — pastikan rule firewall `ticketing-dev-8010` sudah ada
 - [ ] Pakai app **DEBUG** untuk pilot (`id.mdd.ticketing.loket.debug`) — release hanya untuk HTTPS
 - [ ] Terminal Gate sudah dipetakan ke satu wahana dan Kode Gate cocok.
 - [ ] Terbitkan pairing code baru tepat sebelum setup; berlaku 15 menit dan sekali pakai.
