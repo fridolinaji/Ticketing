@@ -345,6 +345,22 @@ Output Turninggi: `✅ HTTP 401 — API hidup & device.auth aktif`.
 ⚠️ **Tunnel HILANG** kalau kabel dicabut, adb server di-restart, atau tablet
 di-reboot ⇒ jalankan ulang script itu.
 
+⭐ **Troubleshooting: probe dari tablet balas `HTTP 000`, bukan 401**
+Artinya **server dev sudah MATI**, bukan masalah tunnel. `artisan serve` adalah
+proses background ⇒ mati sendiri saat sesi Hermes yang memulainya berakhir.
+Gejalanya khas: `adb reverse --list` masih menampilkan tunnel, tapi probe
+balas **000** (koneksi gagal), bukan **401** (API hidup & device.auth aktif).
+Cek dari WSL dulu:
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" -X POST http://127.0.0.1:8010/dolan/v1/gate/sync \
+  -H "Content-Type: application/json" -d '{}'
+# 401 = hidup | 000 = server mati -> start ulang:
+cd /home/hype_amd/workspace/ticketing-wahana/backend
+/home/hype_amd/.local/bin/php artisan serve --host=0.0.0.0 --port=8010
+```
+⚠️ `artisan serve` = PHP built-in server, **single-worker** ⇒ request paralel
+antrian (server Laravel + probe) bisa saling menunggu.
+
 ⚠️ **Quirk environment WSL ini:** port `5037` (default adb) **sudah dipakai**
 proses lain di Windows ⇒ error `cannot bind ... (10048)`. Pakai port lain
 (5038/5039/...). Helper sudah menanganinya otomatis.
@@ -448,6 +464,11 @@ Sekarang build debug memakai `android:label="Loket (DEBUG)"`
 `tools:replace="android:label"`). Release tetap "Loket" + HTTPS-only.
 
 ⇒ **Di launcher, pilih yang bertuliskan "Loket (DEBUG)".**
+
+✅ **TERBUKTI VISUAL di launcher tablet asli (18 Des 2026, screenshot):**
+terlihat dua ikon berlabel **"Loket"** (release) dan **"Loket (DEBUG)"** —
+ikonnya memang sama-sama robot default Android, tapi **labelnya jelas
+berbeda** ⇒ tidak ada lagi keraguan memilih APK yang benar.
 
 ✅ **APK debug baru sudah ter-install di tablet asli (18 Des 2026 14:44 WIB):**
 `adb install -r` → **Success** · `lastUpdateTime=2026-12-18 14:44:18` ·
