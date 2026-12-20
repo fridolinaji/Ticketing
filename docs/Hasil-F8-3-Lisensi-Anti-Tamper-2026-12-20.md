@@ -223,11 +223,29 @@ repository sungguhan via `PrepaidApi` fake).
 
 | Item | Status |
 |:--|:--|
-| Full suite backend | dijalankan (hasil menyusul) |
-| Commit | belum — 41 file sudah di-stage, siap commit |
+| Full suite backend | ✅ **806 pass / 3015 assertions, 0 failure** (run-1: 805 pass / 1 fail = audit bool-env, sudah diperbaiki) |
+| Commit | ✅ `42ed6ff` (paket deploy + tools vendor) · ✅ `d02a34c` (backend lisensi + device) |
 | Uji di server klien nyata | belum |
 | `deploy/dist/` | sudah di-ignore (44 MB tidak masuk git) |
 | Rotasi kunci | belum diuji end-to-end |
+
+### ✅ Angka Test Final (F8.3)
+
+| Suite | Hasil |
+|:--|:--|
+| Backend full | **806 pass / 3015 assertions / 0 failure** |
+| Device (12 task: 6 modul × debug+release) | **1122 test / 0 failure / 0 error** |
+| ↳ `shared` debug 201 · `shared` release 201 | `ApiErrorMapperTest` 6/6 di kedua variant |
+| ↳ `loket` release 59 · `loket` debug 3 | `LoketRepositoryLicenseErrorTest` 3/3 |
+| Lisensi (backend) | `LicenseGrantIntegrityTest` 10/10 · `LicenseRedeemCommandTest` 4/4 · suite existing 108 pass |
+| Audit P0 | 17/17 pass |
+
+### ✅ Commit
+
+| Commit | Isi |
+|:--|:--|
+| `42ed6ff` | paket deploy (291 file, audit LOLOS) + tools vendor + panduan lisensi + laporan ini |
+| `d02a34c` | backend lisensi anti-tamper (17 file) + device (15 file) — full suite 806 pass / 0 failure |
 
 ### ⚠️ PENTING: Konflik DB test (diagnosis)
 

@@ -32,7 +32,16 @@ DEST="${APK_DEST:-/mnt/d/Nugraha Group/Project Ticketing/APK Baru}"
 [ -n "$AAPT" ] || die "aapt2 tidak ditemukan"
 [ -n "$APKSIGNER" ] || die "apksigner tidak ditemukan"
 
-cd "$(dirname "$0")/../.." || die "harus dijalankan dari device-apps/"
+# ⭐ Resolusi path ABSOLUT: $0 bisa dipanggil relatif (mis.
+#   `bash ../deploy/scripts/build-release-apk.sh`) ⇒ dirname/../.. tidak
+#   tentu repo root. Ambil path absolut lebih dulu.
+SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_PATH/../.." && pwd)"
+# ⭐ Gradle project ada di device-apps/ (bukan repo root).
+DEVICE_APPS="$REPO_ROOT/device-apps"
+cd "$DEVICE_APPS" || die "gagal cd ke $DEVICE_APPS"
+echo "  repo root : $REPO_ROOT"
+echo "  build dir : $DEVICE_APPS"
 
 echo "════════════════════════════════════════════════════════════"
 echo "  Build APK Release — Ticketing Wahana"
