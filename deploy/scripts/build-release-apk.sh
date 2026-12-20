@@ -53,8 +53,11 @@ head_ "1. Build"
 ok "assembleRelease selesai"
 
 # ── 2. Verifikasi tiap APK ─────────────────────────────────────────────────
+# ⭐ PENTING: jangan pipe output producer panjang ke `grep -m1`/`head -1`.
+#   Producer menutup pipe duluan => SIGPIPE (exit 141) => `set -e` +
+#   `pipefail` membunuh skrip. Ambil output ke variabel dulu, baru grep.
 for APP in loket gate; do
-  APK="device-apps/$APP/build/outputs/apk/release/$APP-release.apk"
+  APK="$APP/build/outputs/apk/release/$APP-release.apk"
   [ -f "$APK" ] || die "APK tidak ditemukan: $APK"
 
   echo
@@ -62,59 +65,136 @@ for APP in loket gate; do
 
   # a) signature
   if "$APKSIGNER" verify "$APK" >/dev/null 2>&1; then
-    DN=$("$APKSIGNER" verify --print-certs "$APK" 2>/dev/null | grep -m1 "certificate DN" | sed 's/.*certificate DN: //')
+    CERTS=$("$APKSIGNER" verify --print-certs "$APK" 2>/dev/null)
+    DN=$(printf '%s\n' "$CERTS" | grep "certificate DN" | head -1 | sed 's/.*certificate DN: //')
     ok "signature valid — $DN"
   else
     die "signature TIDAK valid"
   fi
 
   # b) package ID (harus tanpa .debug)
-  PKG=$("$AAPT" dump badging "$APK" 2>/dev/null | grep -m1 "package:" | awk '{print $2}' | tr -d "'")
+  BADGING=$("$AAPT" dump badging "$APK" 2>/dev/null)
+  PKG=$(printf '%s\n' "$BADGING" | grep "package:" | head -1 | awk '{print $2}' | tr -d "'" | sed 's/^name=//')
   if [[ "$PKG" == *.debug ]]; then
     die "package ID '$PKG' contain .debug — ini build debug, bukan release!"
   fi
   ok "package ID = $PKG (release)"
 
-  # c) networkSecurityConfig terpasang
-  NSC=$("$AAPT" dump xmltree --file AndroidManifest.xml "$APK" 2>/dev/null | grep -c "networkSecurityConfig")
-  if [ "$NSC" -ge 1 ]; then
+  # c) networkSecurityConfig terpasang di manifest
+  MANIFEST=$("$AAPT" dump xmltree --file AndroidManifest.xml "$APK" 2>/dev/null)
+  if printf '%s\n' "$MANIFEST" | grep -q "networkSecurityConfig"; then
     ok "networkSecurityConfig terpasang"
   else
     die "networkSecurityConfig TIDAK terpasang — CA internal klien tak akan dipercaya"
   fi
 
   # d) cleartext harus MATI + trust user CA
-  RES=$("$AAPT" dump resources "$APK" 2>/dev/null | grep -oE "res/xml/[a-zA-Z0-9_]*\.xml" | head -1)
-  NSCFILE=$(for f in $($AAPT dump resources "$APK" 2>/dev/null | grep -oE "res/[a-zA-Z0-9_/]*\.xml" | sort -u); do
-    if unzip -p "$APK" "$f" 2>/dev/null | strings | grep -q "network-security-config"; then echo "$f"; break; fi
-  done)
+  RESOUT=$("$AAPT" dump resources "$APK" 2>/dev/null)
+  NSCFILE=""
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    if unzip -p "$APK" "$f" 2>/dev/null | strings | grep -q "network-security-config"; then
+      NSCFILE="$f"; break
+    fi
+  done < <(printf '%s\n' "$RESOUT" | grep -oE "res/[a-zA-Z0-9_/.-]*\.xml" | sort -u)
+
   if [ -n "$NSCFILE" ]; then
+    ok "file config = $NSCFILE"
     CFG=$("$AAPT" dump xmltree --file "$NSCFILE" "$APK" 2>/dev/null)
-    echo "$CFG" | grep -q 'cleartextTrafficPermitted.*=.*"false"' \
-      && ok "cleartextTrafficPermitted=false (HTTPS-only)" \
-      || { echo "$CFG" | grep -q "cleartextTrafficPermitted" && die "cleartext PERNAH diizinkan"; }
-    echo "$CFG" | grep -qE 'A: src.*"user"' \
-      && ok "trust-anchors: user (CA internal klien dipercaya)" \
-      || die "trust-anchors tidak memuat CA user — self-signed akan GAGAL"
-    echo "$CFG" | grep -qE 'A: src.*"system"' \
-      && ok "trust-anchors: system (tetap pakai CA bawaan)"
+
+    # ⭐ aapt2 xmltree mencetak `A: cleartextTrafficPermitted=false` TANPA kutip
+    if printf '%s\n' "$CFG" | grep -qE 'cleartextTrafficPermitted=(false|"false")'; then
+      ok "cleartextTrafficPermitted=false (HTTPS-only)"
+    elif printf '%s\n' "$CFG" | grep -q "cleartextTrafficPermitted"; then
+      die "cleartext PERNAH diizinkan"
+    else
+      die "cleartextTrafficPermitted tidak ditemukan di $NSCFILE"
+    fi
+
+    if printf '%s\n' "$CFG" | grep -qE 'A: src.*"user"'; then
+      ok "trust-anchors: user (CA internal klien dipercaya)"
+    else
+      die "trust-anchors tidak memuat CA user — self-signed akan GAGAL"
+    fi
+
+    if printf '%s\n' "$CFG" | grep -qE 'A: src.*"system"'; then
+      ok "trust-anchors: system (tetap pakai CA bawaan)"
+    else
+      die "trust-anchors system hilang"
+    fi
   else
     die "file network_security_config tidak ditemukan di APK"
   fi
 
   # e) checksum
-  SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+  SHA=$(sha256sum "$APK" | cut -d" " -f1)
   info "sha256 = $SHA"
+done
+
+# ── 2b. Build + verifikasi APK DEBUG (pilot LAN) ───────────────────────────
+# ⭐ Debug = HANYA untuk pilot di jaringan lokal (cleartext ke IP dev).
+#   Release tetap HTTPS-only. Keduanya boleh dipasang BERSAMAAN
+#   (package ID berbeda: .loket vs .loket.debug).
+head_ "2b. Build APK Debug (pilot LAN)"
+"$GRADLE" :loket:assembleDebug :gate:assembleDebug --console=plain --offline 2>&1 | tail -4 | sed 's/^/   /'
+ok "assembleDebug selesai"
+
+for APP in loket gate; do
+  DAPK="$APP/build/outputs/apk/debug/$APP-debug.apk"
+  [ -f "$DAPK" ] || die "APK debug tidak ditemukan: $DAPK"
+  echo
+  head_ "2b.$([ "$APP" = "loket" ] && echo 1 || echo 2) $APP-debug.apk"
+
+  DBADGING=$("$AAPT" dump badging "$DAPK" 2>/dev/null)
+  DPKG=$(printf '%s\n' "$DBADGING" | grep "package:" | head -1 | awk '{print $2}' | tr -d "'" | sed 's/^name=//')
+  if [[ "$DPKG" == *.debug ]]; then
+    ok "package ID = $DPKG (paket terpisah dari release)"
+  else
+    die "package ID '$DPKG' bukan .debug — build debug tak terbedakan dari release!"
+  fi
+
+  # cleartext harus HANYA untuk IP dev, bukan wildcard
+  DRESOUT=$("$AAPT" dump resources "$DAPK" 2>/dev/null)
+  DNSCFILE=""
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    if unzip -p "$DAPK" "$f" 2>/dev/null | strings | grep -q "network-security-config"; then
+      DNSCFILE="$f"; break
+    fi
+  done < <(printf '%s\n' "$DRESOUT" | grep -oE "res/[a-zA-Z0-9_/.-]*\.xml" | sort -u)
+
+  if [ -n "$DNSCFILE" ]; then
+    DCFG=$("$AAPT" dump xmltree --file "$DNSCFILE" "$DAPK" 2>/dev/null)
+    if printf '%s\n' "$DCFG" | grep -qE 'cleartextTrafficPermitted=false'; then
+      ok "cleartextTrafficPermitted=false (default — hanya domain dev yang diizinkan)"
+    elif printf '%s\n' "$DCFG" | grep -q "cleartextTrafficPermitted"; then
+      ok "cleartextTrafficPermitted=true (⚠️ hanya untuk pilot LAN)"
+    fi
+    if printf '%s\n' "$DCFG" | grep -qE '192\.168\.|10\.0\.2\.2|127\.0\.0\.1|localhost'; then
+      ok "whitelist IP dev ada di NSC debug"
+    else
+      info "whitelist IP dev tidak terdeteksi — cek manual bila perlu"
+    fi
+  else
+    info "tidak ada NSC di build debug (cleartext mungkin default)"
+  fi
+
+  DSHA=$(sha256sum "$DAPK" | cut -d" " -f1)
+  info "sha256 = $DSHA"
 done
 
 # ── 3. Salin ke "APK Baru" ──────────────────────────────────────────────────
 head_ "3. Salin ke APK Baru"
 if [ -d "$DEST" ]; then
   for APP in loket gate; do
-    cp -f "device-apps/$APP/build/outputs/apk/release/$APP-release.apk" "$DEST/$APP-release.apk"
+    cp -f "$APP/build/outputs/apk/release/$APP-release.apk" "$DEST/$APP-release.apk"
     ok "$APP-release.apk → $DEST"
+    if [ -f "$APP/build/outputs/apk/debug/$APP-debug.apk" ]; then
+      cp -f "$APP/build/outputs/apk/debug/$APP-debug.apk" "$DEST/$APP-debug.apk"
+      ok "$APP-debug.apk → $DEST"
+    fi
   done
-  sha256sum "$DEST"/loket-release.apk "$DEST"/gate-release.apk | sed 's/^/   /'
+  sha256sum "$DEST"/*-release.apk "$DEST"/*-debug.apk 2>/dev/null | sed 's/^/   /'
 else
   warn "Folder tujuan tidak ada: $DEST (dilewati)"
 fi
