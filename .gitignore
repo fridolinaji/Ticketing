@@ -26,10 +26,29 @@ device-apps/keystore.properties
 device-apps/release/*.keystore
 device-apps/release/*.jks
 
+# ⭐ F8.3 — KUNCI PENERBIT LISENSI (sisi vendor).
+# Private key penerbit lisensi = kemampuan menandatangani lisensi sendiri.
+# JANGAN PERNAH masuk git, jangan pernah dikirim ke klien, jangan simpan
+# di Obsidian/chat/email. Lokasi default: /home/hype_amd/secrets/ticketing-license-issuer/
+*.pem
+*.key
+issuer-private-*.pem
+license-issuer-keys/
+secrets/
+tools/license-vendor/issuer-private-*.pem
+tools/license-vendor/*.key
+# ⭐ Trusted key store BERISI public key saja → AMAN masuk paket deploy.
+!deploy/tls/license/trusted-keys.json
+
 # ⭐ F8.2 — artefak probe hardware (APK vendor 61 MB + .so proprietary).
 # Jangan pernah masuk git: proprietary vendor + terlalu berat.
 # Sumber: `adb pull /data/app/com.mdd.dolan_tablet-1/base.apk`
 /hw-probe/
+
+# ⭐ F8.3 — paket deploy (44 MB arsip + staging).
+# Artefak build, bukan source. Source paket ada di `deploy/` (tetap di-version).
+/deploy/dist/
+/deploy/.deploy-credentials.env
 
 # ⭐ Sesi C Tahap 8 — salinan backend yang menunjuk DB **produksi klien**.
 # `backend-demo/.env` berisi kredensial DB host + `APP_ENV=production`.

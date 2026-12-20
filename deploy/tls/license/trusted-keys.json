@@ -1,0 +1,10 @@
+{
+  "keys": [
+    {
+      "key_id": "k202601",
+      "pem": "-----BEGIN PUBLIC KEY-----\nMIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEA1mprrzR8psLAp11aTJzU\nqUudRM/OtHycaNYkzfBDQKRFdmjOLs5J6wevezrGYE+WL2CALDYsAOwfcBdPd1OK\nGFyzw45Rp93x3EHTCG3YDTU42GmrR6vwvSiw7+IaUNqeRUWIvaC3qRVnUBvyATfV\ngliGjWq6klDYylFhccTadW43/2qMTC6YPUG9YWlWAbDKlt4dSIoV8M2oSgCzHg2s\nZRMb9UAK3qDgkZtPBZD+otUaqLEbM2UfqYdnc/Gl8F6jyBf/Z5lWJAft1NdQuf8j\nsXo19wkvZL8jsZ/6qxa/nmfheqYrNjSG9xJYQSKL1WnjVZs68ncnsagG9lHJd61l\ncygQHXITviPBW2Yh3X/dBBzISK5+rjCpZOy8+sPCH6qZzuX4g7OZeNUxSKjrDNvY\nCxAvaVdYOvqfUL+GIG3wn9Hi0KXvIKY5E7JVvxTLwIjuzL/HnM6ey/yfejgMWq/J\nhaZwkvCi2ZVtoxiHvpzFDbtSrqSdwDyZLis9ryiv9Rmw0Is1yp25uEpk1GNTp6uc\n5GyDFFK7VGS33RUzcGLq2vFWfwlx8VQz7MW3LhISGmVXqAaKczKLmJS7+Uy35S1e\nKwmgtYHSLdEi0GQ5IM6YnIWaTUo2CNQVMNrUlDIXpionp3SVJxp0+6XPKkXo7DXP\nrj42K5/jgvwNTxSt+L7ncB8CAwEAAQ==\n-----END PUBLIC KEY-----\n",
+      "valid_from": "2026-12-20T19:29:14+07:00",
+      "valid_to": null
+    }
+  ]
+}
