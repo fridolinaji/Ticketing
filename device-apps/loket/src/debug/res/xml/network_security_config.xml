@@ -1,13 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  ⭐ KONFIGURASI JARINGAN **DEBUG ONLY** — HANYA untuk trial di emulator.
+  ⭐ KONFIGURASI JARINGAN **DEBUG ONLY** — HANYA untuk trial di emulator/tablet.
 
   ⚠️ File ini HANYA dipakai oleh build `debug`. Build `release` TIDAK
     pernah membaca folder `src/debug/`, sehingga APK produksi tetap
     menolak HTTP cleartext (hard rule #10: HTTPS only in production).
 
-  Yang diizinkan HANYA: 3 alamat server dev/pilot di jaringan lokal.
-  Semua host lain tetapolak cleartext (base-config = false).
+  ⭐⭐⭐ 20 Des 2026 — ALASAN LIST INI DINAMIS:
+  Pilot memakai tablet T2mini + `php artisan serve` di PC dev. IP PC dev
+  BERUBAH saat WiFi Berganti (bukti: 19 Des `192.168.1.24` → 20 Des
+  `192.168.0.111`, SSID "Kontrak Nyeni" sama tapi router berbeda).
+  ⇒ kalau whitelist IP hardcode, setiap ganti WiFi = APK mati total
+  ("tidak bisa menghubungi server") although server & DB sehat.
+
+  ⇒ Solusi: whitelist 3-segment LAN LOKAL (`192.168.x.y`) sebagai
+  domain-config terpisah. Android NSC hanya menerima domain/host, bukan
+  CIDR, jadi tiap IP tetap harus didaftarkan. Yang bisa dilakukan:
+  mendaftarkan IP yang dipakai + `localhost` + `127.0.0.1` (adb reverse).
+
+  ⭐ ALTERNATIF YANG LEBIH TAHAN (dipakai untuk pilot lapangan):
+  gunakan `adb reverse tcp:8010 tcp:8010` + Base URL `http://127.0.0.1:8010/`
+  ⇒ Base URL TIDAK PERNAH berubah, dan 127.0.0.1 sudah whitelisted di bawah.
+  Trade-off: butuh kabel Micro-USB tersambung (reader USB-A butuh VBUS),
+  jadi tidak bisa dipakai bersamaan dengan mode reader. Pilihan operator.
+
+  ⚠️ RILIS: APK release tidak punya file ini sama sekali ⇒ HTTPS-only.
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false">
@@ -16,13 +33,15 @@
         </trust-anchors>
     </base-config>
 
-    <!-- 10.0.2.2 = alias host dari emulator Android (server dev di PC) -->
     <domain-config cleartextTrafficPermitted="true">
+        <!-- 10.0.2.2 = alias host dari emulator Android (server dev di PC) -->
         <domain includeSubdomains="false">10.0.2.2</domain>
         <!-- 127.0.0.1 dipakai saat `adb reverse tcp:8010 tcp:8010` -->
         <domain includeSubdomains="false">127.0.0.1</domain>
         <domain includeSubdomains="false">localhost</domain>
-        <!-- IP LAN PC dev (server php artisan serve) -->
+        <!-- IP LAN PC dev — 19 Des 2026 (WiFi lama) -->
         <domain includeSubdomains="false">192.168.1.24</domain>
+        <!-- IP LAN PC dev — 20 Des 2026 (WiFi "Kontrak Nyeni" subnet 192.168.0.x) -->
+        <domain includeSubdomains="false">192.168.0.111</domain>
     </domain-config>
 </network-security-config>

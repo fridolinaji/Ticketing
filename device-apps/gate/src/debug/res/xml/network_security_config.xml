@@ -35,6 +35,9 @@
         <domain includeSubdomains="false">127.0.0.1</domain>
         <domain includeSubdomains="false">localhost</domain>
         <!-- IP LAN PC dev (server php artisan serve) -->
+        <!-- IP LAN PC dev — 19 Des 2026 (WiFi lama) -->
         <domain includeSubdomains="false">192.168.1.24</domain>
+        <!-- IP LAN PC dev — 20 Des 2026 (WiFi "Kontrak Nyeni" subnet 192.168.0.x) -->
+        <domain includeSubdomains="false">192.168.0.111</domain>
     </domain-config>
 </network-security-config>
