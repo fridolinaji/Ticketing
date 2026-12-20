@@ -64,6 +64,7 @@ masih tersambung ke access point lama yang tidak bisa dijangkau dari PC.
 | Lapis | Masalah | Status |
 |:--|:--|:--|
 | **L1** | Port 8010 **tidak diawasi supervisor** ⇒ server mati = pilot mati | ✅ FIXED |
+| **L1b** | `artisan serve` **single-worker** ⇒ 1 request lambat memblokir semua | ✅ FIXED |
 | **L2** | Base URL APK **hardcode IP** ⇒ ganti WiFi = APK tidak bisa connect | ✅ FIXED (NSC + helper) |
 | **L3** | Tablet sedang offline (tidak bisa diuji end-to-end) | ⏳ **BUTUH AKI** |
 
@@ -82,6 +83,36 @@ tunggu 40 detik                → PID baru 3927 LISTEN 0.0.0.0:8010
 supervisor log: [ticketing-dev-8010] DOWN (port 8010) — restarting
                 [ticketing-dev-8010] Recovery SUCCESS
 probe: http://127.0.0.1:8010/ → 302 ✅
+```
+
+### L1b — FIX tambahan: MULTI-WORKER (20 Des 2026)
+`artisan serve` tanpa `PHP_CLI_SERVER_WORKERS` = **single worker**. Warning
+resmi Laravel saat start:
+```
+WARN  Unable to respect the `PHP_CLI_SERVER_WORKERS` environment variable
+      without the `--no-reload` flag. Only creating a single server.
+```
+⇒ **1 request lambat/menggantung (mis. topup yang hold lock DB) ⇒ SEMUA
+request lain ikut macet** ⇒ tablet dapat "tidak bisa menghubungi server"
+padahal server-nya hidup. Ini sebab kedua (setelah server mati total).
+
+Fix di entry supervisor:
+```bash
+PHP_CLI_SERVER_WORKERS=4 /home/hype_amd/.local/bin/php artisan serve \
+  --host=0.0.0.0 --port=8010 --no-reload
+```
+`--no-reload` WAJIB (tanpa itu env var diabaikan) — sekaligus hemat RAM
+(tanpa file watcher).
+
+**Bukti multi-worker aktif & berguna:**
+```
+ss -ltnp | grep :8010 → 5 PID: master 6664 (child supervisor 6659) + 4 worker
+Uji 8 request paralel      → semua 200, wall 0.31s, slowest 0.30s
+Uji 5 request berat + 1 normal → request NORMAL jawab HTTP 200 dalam 0.04s
+                                  (single-worker would've waited ~1s+)
+Health probe GET /        → 302 ✅
+opcache.validate_timestamps=On, revalidate_freq=2 → perubahan kode tetap
+                            ter-pick-up tanpa perlu restart server
 ```
 
 ### L2 — FIX: whitelist NSC + helper update Base URL
@@ -156,6 +187,7 @@ endpoint top-up tidak terkena bug 401 yang sama seperti `card-validation`.
 2. ⭐ **Jangan hardcode IP LAN di APK pilot.** Ganti WiFi/router = pilot mati.
    Sediakan: (a) whitelist NSC contain beberapa IP, (b) helper update Base URL,
    (c) opsi `adb reverse` + `127.0.0.1` (Base URL tidak pernah berubah).
-3. ⭐ **`php artisan serve` single-worker & fragile** — selalu supervision.
+3. ⭐ **`php artisan serve` single-worker & fragile** — selalu supervision
+   **DAN** pakai `PHP_CLI_SERVER_WORKERS=4 --no-reload` (bukan cuma 1 worker).
 4. ⭐ **Verifikasi flow lewat server bisa jadi backup** saat device offline:
    kredensial device + terminal + kartu nyata cukup untuk membuktikan alur.
