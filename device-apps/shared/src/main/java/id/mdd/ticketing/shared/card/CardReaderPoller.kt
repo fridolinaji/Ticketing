@@ -104,6 +104,16 @@ class CardReaderPoller(
                     continue
                 }
 
+                // ⭐⭐⭐ Status reader = SIAP juga saat kartu SEDANG terbaca.
+                //
+                // ⭐ Bukti (19 Des 2026, tablet T2mini): `onReaderState(true)`
+                // HANYA dipanggil saat `findCard()` mengembalikan `null`
+                // (reader kosong). Justru saat kartu ditap — kondisi paling
+                // penting — status tak pernah di-update ⇒ UI buntet di
+                // "Reader: belum terdeteksi" padahal reader jelas hidup
+                // (`dc_open = 180`, `readCard OK`).
+                onReaderState(true)
+
                 val uid = handle.uidHex()
                 if (uid != lastUid) {
                     lastUid = uid

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ⭐ MANIFEST OVERLAY — BUILD RELEASE (Gate)
+
+  TUJUAN: mengaktifkan `network_security_config` untuk build release.
+
+  Kenapa pakai overlay `src/release/` dan bukan edit `src/main/AndroidManifest.xml`:
+  - `src/main/AndroidManifest.xml` dipakai bersama oleh build debug & release.
+  - File itu juga sedang dipakai sesi lain (probe broadcast) ⇒ avoided.
+  - Overlay `src/release/` hanya merger ke build RELEASE. Build debug
+    tetap pakai NSC-nya sendiri (`src/debug/res/xml/...`).
+
+  ISI YANG DI-MERGE:
+  - `android:networkSecurityConfig="@xml/network_security_config"`
+    → menunjuk file di `src/release/res/xml/network_security_config.xml`
+    → opt-in ke CA user-installed (CA internal klien) + cleartext tetap MATI.
+
+  ⚠️ `tools:replace="android:label"` TIDAK dipakai di sini: label release
+     tetap "Gate" (label "Gate (DEBUG)" hanya ada di `src/debug/`).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:networkSecurityConfig="@xml/network_security_config" />
+</manifest>

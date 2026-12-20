@@ -16,7 +16,7 @@ class License extends Model
     public $timestamps = false;
     /** Tabel ini tidak memiliki created_at/updated_at. */
     protected $table = 'licenses';
-    protected $fillable = ['merchant_id','period','starts_at','not_after','status','token','token_expires_at','issued_at','revoked_at'];
+    protected $fillable = ['merchant_id','period','starts_at','not_after','status','token','token_expires_at','issued_at','revoked_at','grant_code','grant_key_id'];
     protected function casts(): array {
         return [
             'starts_at'        => 'datetime',

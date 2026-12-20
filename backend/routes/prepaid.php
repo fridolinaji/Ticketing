@@ -41,11 +41,35 @@ Route::prefix('api/v1')->group(function () {
     //     mewajibkan identitas perangkat **dan** memverifikasi merchant
     //     dari mapping server (bukan dari payload `mid`/`bid`).
     //     Lihat `AuthenticateVendorDevice`.
-    Route::middleware('vendor.device')->group(function () {
+    // ⭐⭐⭐ F8.3 — PROTEKSI LISENSI DI JALUR UANG.
+    //
+    //   ⭐ Semua endpoint yang mengubah SALDO / transaksi WAJIB lolos kontrol
+    //   lisensi. Tanpa ini, lisensi kedaluwarsa masih bisa:top-up dari APK
+    //   Loket (POST /api/v1/topup-confirm) — proteksi pembayaran hanya
+    //   berlaku di panel admin, tapi uangnya masuk lewat device.
+    //
+    //   ⚠️ Hanya endpoint TULIS yang diberi `license`:
+    //   - `topup-amount-list`, `get-block-list`, `card-validation` = BACA
+    //     → tetap terbuka supaya UI APK tidak error total (read & export
+    //       tetap boleh, sesuai aturan lisensi).
+    //
+    //   ⭐ Middleware lisensi resolve merchant dari atribut `prepaid_merchant`
+    //   (diisi `vendor.device` dari mapping terminal server), jadi tidak ada
+    //   celah cross-tenant.
+    //
+    //   ⭐⭐ PENTING: `vendor.device` DAN `license` digabung pada route yang
+    //   SAMA. Mendaftarkan route yang sama dua kali = route pertama menang,
+    //   sehingga `license` tidak pernah tereksekusi.
+    Route::middleware(['vendor.device', 'license'])->group(function () {
         Route::post('/topup-inquiry',  [PrepaidController::class, 'inquiry']);
         Route::post('/topup-confirm',  [PrepaidController::class, 'confirm']);
         Route::post('/deduct',         [PrepaidController::class, 'deduct']);
         Route::post('/pos/refund',     [PrepaidController::class, 'refund']);
+    });
+
+    // ⭐ BACA saja (card-validation) — tidak diberi middleware `license`:
+    //   read tetap boleh apa pun status lisensi.
+    Route::middleware('vendor.device')->group(function () {
         Route::post('/card-validation',[PrepaidController::class, 'cardValidation']);
     });
 
@@ -53,8 +77,9 @@ Route::prefix('api/v1')->group(function () {
     //   diambil dari terminal device, bukan dari payload ⇒ tidak ada
     //   permukaan cross-tenant (device A tidak bisa daftar kartu ke
     //   merchant B).
+    // ⭐ F8.3 — juga dilindungi lisensi: registrasi kartu = operasi tulis.
     Route::post('/card/register',        [PrepaidController::class, 'registerCard'])
-        ->middleware('device.auth');
+        ->middleware(['device.auth', 'license']);
     // ⭐ Key ceremony WAJIB device-auth: sertifikat kunci memakai shared key
     //   milik device itu sendiri (24 byte). Tanpa kredensial → state PENDING,
     //   bukan berpura-pura sukses.

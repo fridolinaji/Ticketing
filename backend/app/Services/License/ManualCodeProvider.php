@@ -59,7 +59,9 @@ class ManualCodeProvider
         }
 
         // 3. Tulis lisensi dari payload (upsert per merchant + periode).
-        $license = $this->upsertLicense($payload, $merchantId);
+        //    ⭐ F8.3: kode aktivasi ikut disimpan sebagai GRANT bertanda tangan.
+        //    Grant inilah yang jadi sumber kebenaran status (bukan kolom DB).
+        $license = $this->upsertLicense($payload, $merchantId, $code);
 
         // 4. Aktifkan perangkat (idempoten per lisensi + device).
         $activation = $this->upsertActivation(
@@ -117,7 +119,7 @@ class ManualCodeProvider
      *
      * @param  array<string,mixed>  $payload
      */
-    private function upsertLicense(array $payload, int $merchantId): License
+    private function upsertLicense(array $payload, int $merchantId, string $code = ''): License
     {
         $period = (string) $payload['period'];
 
@@ -144,6 +146,10 @@ class ManualCodeProvider
             'issued_at'        => isset($payload['issued_at'])
                 ? CarbonImmutable::parse((string) $payload['issued_at'])
                 : ($existing?->issued_at ?? CarbonImmutable::now()),
+            // ⭐ F8.3 — GRANT bertanda tangan. Tanpa ini, status lisensi hanya
+            //   bisa dibaca dari kolom DB yang bisa diedit klien.
+            'grant_code'       => $code !== '' ? $code : $existing?->grant_code,
+            'grant_key_id'     => (string) ($payload['key_id'] ?? $existing?->grant_key_id ?? ''),
         ];
 
         /** @var License $license */

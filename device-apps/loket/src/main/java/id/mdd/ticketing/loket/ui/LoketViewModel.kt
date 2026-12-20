@@ -228,16 +228,26 @@ class LoketViewModel(
         }
         validateJob = viewModelScope.launch {
             delay(CARD_VALIDATE_DEBOUNCE_MS)
-            validateCardNow(number)
+            validateCardNow(number, "")
         }
     }
 
     /**
      * ⭐ Validasi kartu ke server (dipanggil setelah debounce, atau langsung
      * dari reader NFC yang sudah memberi nomor lengkap).
+     *
+     * ⭐⭐⭐ `tid` + `username` ikut dikirim (bug 401, 19 Des 2026): endpoint
+     * `POST /api/v1/card-validation` dilindungi middleware `vendor.device`
+     * yang mewajibkan identitas perangkat. Tanpa keduanya ⇒ HTTP 401 ⇒
+     * kartu tidak pernah bisa divalidasi (bukti di tablet: reader baca UID
+     * `DBA7FD9F` dengan sukses, server tetap 401).
+     *
+     * ⭐ `uid` = UID hex hasil baca reader ("" kalau kasir mengetik nomor).
+     * Arsitektur kartu token UID: identitas kartu = UID ⇒ UID ikut dikirim
+     * supaya kartu yang terdaftar hanya by UID tetap ditemukan server.
      */
-    private suspend fun validateCardNow(number: String) {
-        when (val result = repository.validateCard(number, "")) {
+    private suspend fun validateCardNow(number: String, uid: String) {
+        when (val result = repository.validateCard(number, uid, tid, username)) {
             is LoketResult.Success -> {
                 val v = result.data
                 // ⭐ Server boleh mengembalikan nomor ternormalisasi
@@ -281,7 +291,8 @@ class LoketViewModel(
         validateJob?.cancel()
 
         viewModelScope.launch {
-            validateCardNow(number)
+            // ⭐ UID ikut dikirim — identitas kartu di arsitektur token UID.
+            validateCardNow(number, uid)
         }
     }
 
@@ -367,7 +378,7 @@ class LoketViewModel(
                     is LoketResult.Success -> {
                         // 3) Validasi ulang ⇒ kartu sekarang isExists=true.
                         _cardNumber.value = current.cardNumber
-                        validateCardNow(current.cardNumber)
+                        validateCardNow(current.cardNumber, outcome.cardUidHex)
                     }
 
                     is LoketResult.Failure ->

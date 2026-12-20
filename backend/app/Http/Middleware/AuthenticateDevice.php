@@ -81,6 +81,16 @@ class AuthenticateDevice
         $request->attributes->set('gate_terminal', $terminal);
         $request->attributes->set('gate_credential', $credential);
 
+        // ⭐ F8.3 — merchant terminal ikut di-expose ke request attribute.
+        //   Middleware `license` memakainya untuk mengecek status lisensi
+        //   pada endpoint device (mis. `card/register`). Merchant berasal dari
+        //   mapping server (terminal → merchant), BUKAN dari payload ⇒ tidak
+        //   ada permukaan cross-tenant.
+        $merchant = $terminal->merchant;
+        if ($merchant !== null) {
+            $request->attributes->set('prepaid_merchant', $merchant);
+        }
+
         return $next($request);
     }
 

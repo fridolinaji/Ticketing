@@ -87,6 +87,31 @@ data class ValidationRequest(
     @SerialName("bin") val bin: String = "",
     @SerialName("card_number") val cardNumber: String = "",
     @SerialName("card_uid") val cardUid: String = "",
+    // ── ⭐⭐⭐ IDENTITAS PERANGKAT (WAJIB — bug 401, 19 Des 2026) ────────
+    //
+    // ⭐ Endpoint `POST /api/v1/card-validation` dilindungi middleware
+    // `vendor.device` (`AuthenticateVendorDevice`) yang MEWAJIBKAN:
+    //   1. `tid` — kode terminal; terminal harus terdaftar + AKTIF;
+    //   2. `username` — login vendor (jejak audit).
+    //
+    // ⭐⭐⭐ Bukti kegagalan di tablet T2mini (19 Des 2026): reader membaca
+    // UID `DBA7FD9F` dengan sukses, request terkirim, tapi server menjawab
+    // **HTTP 401 Unauthorized** ⇒ kasir tidak bisa validate kartu sama
+    // sekali. Akar masalahnya field di sini tidak pernah ada.
+    //
+    // ⭐ Bukti probe middleware di server:
+    //   `{"card_number":"DBA7FD9F"}`                          -> HTTP 401
+    //   `{"card_number":"DBA7FD9F","tid":"pos-...-0051"}`     -> HTTP 401
+    //   `{"card_number":..,"tid":"pos-...-0051","username":"kasir01"}` -> HTTP 200
+    //
+    // ⭐ `TopupInquiryRequest` (top-up) sudah membawa `tid` + `username`
+    // ⇒ pola yang benar sudah ada di file yang sama.
+    //
+    // ⚠️ `mid`/`bid` SENGAJA TIDAK ada di sini: merchant ditentukan server
+    // dari mapping terminal (`prepaid_merchant`), bukan dari payload ⇒
+    // device tidak bisa memilih merchant tujuan (anti cross-tenant).
+    @SerialName("tid") val tid: String = "",
+    @SerialName("username") val username: String = "",
 )
 
 @Serializable

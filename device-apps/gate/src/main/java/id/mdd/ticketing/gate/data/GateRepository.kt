@@ -1,6 +1,7 @@
 package id.mdd.ticketing.gate.data
 
 import id.mdd.ticketing.shared.gate.GateApi
+import id.mdd.ticketing.shared.api.ApiErrorMapper
 import id.mdd.ticketing.shared.gate.GateCode
 import id.mdd.ticketing.shared.gate.GateSyncData
 import id.mdd.ticketing.shared.gate.GateSyncRequest
@@ -51,9 +52,12 @@ class GateRepository(private val api: GateApi) {
         val envelope = try {
             block()
         } catch (e: Exception) {
+            // ⭐ F8.3 — HTTP error (mis. 403 lisensi) menampilkan pesan dari
+            //   server, BUKAN "Tidak bisa menghubungi server" (menyesatkan:
+            //   server-nya hidup, masalahnya lisensi kedaluwarsa).
             return GateResult.Failure(
                 GateCode.GENERAL_ERROR,
-                "Tidak bisa menghubungi server: " + (e.message ?: e::class.java.simpleName),
+                ApiErrorMapper.messageFor(e),
             )
         }
 

@@ -198,4 +198,72 @@ class CardReaderPollerTest {
 
         assertEquals(listOf("A1B2C3D4", "A1B2C3D4"), seen)
     }
+
+    /**
+     * ⭐⭐⭐ REGRESI — status reader harus `true` SAAT kartu terbaca.
+     *
+     * ⭐⭐⭐ Bukti (19 Des 2026, tablet T2mini): kartu ditap, UID terbaca
+     * dengan sukses (`readCard OK — uidTerbaca=true`), request ke server
+     * sukses (HTTP 200), TAPI UI menampilkan:
+     *
+     * ```
+     * Reader: belum terdeteksi
+     * ```
+     *
+     * padahal reader jelas hidup (`dc_open = 180`, `readCard OK`).
+     *
+     * ⭐⭐⭐ AKAR MASALAH: `onReaderState(true)` HANYA dipanggil saat
+     * `findCard()` mengembalikan `null` (tidak ada kartu). Justru pada
+     * kondisi yang paling penting — kartu SEDANG dibaca — status tidak
+     * pernah di-update ⇒ UI buntet di "belum terdeteksi" selama operator
+     * memakai reader.
+     */
+    @Test
+    fun `status readertrue saat kartu ditap dan terbaca`() = runBlocking {
+        val reader = FakeReader()
+        reader.present = handle("A1B2C3D4")
+        var reportedReady = false
+        val poller = CardReaderPoller(
+            reader = reader,
+            isReady = { true },
+            onCard = { _, _ -> },
+            onReaderState = { reportedReady = it },
+            pollIntervalMs = 50,
+            readTimeoutMs = 10,
+            dispatcher = Dispatchers.Unconfined,
+        )
+        poller.start(this)
+        delay(200)
+        poller.stop()
+
+        assertTrue(
+            "reader harus dilaporkan SIAP saat kartu terbaca — bukan hanya saat reader kosong",
+            reportedReady,
+        )
+    }
+
+    /**
+     * ⭐⭐⭐ Status reader `false` (belum siap) tetap harus dilaporkan saat
+     * gerbang fail-closed — kontrak lama tidak boleh rusak.
+     */
+    @Test
+    fun `status readerfalse tetap dilaporkan saat gerbang belum terverifikasi`() = runBlocking {
+        val reader = FakeReader()
+        reader.present = handle("A1B2C3D4")
+        var reportedReady = true
+        val poller = CardReaderPoller(
+            reader = reader,
+            isReady = { false },
+            onCard = { _, _ -> },
+            onReaderState = { reportedReady = it },
+            pollIntervalMs = 50,
+            readTimeoutMs = 10,
+            dispatcher = Dispatchers.Unconfined,
+        )
+        poller.start(this)
+        delay(200)
+        poller.stop()
+
+        assertFalse("gerbang tertutup ⇒ reader harus dilaporkan belum siap", reportedReady)
+    }
 }

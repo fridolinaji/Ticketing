@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ⭐ NETWORK SECURITY CONFIG — BUILD RELEASE (produksi / server lokal klien)
+
+  ⚠️ HARD RULE #10: "HTTPS ONLY IN PRODUCTION".
+     File ini TIDAK mengizinkan cleartext HTTP sama sekali.
+     `cleartextTrafficPermitted="false"` = koneksi http:// ditolak Android.
+
+  ⭐⭐⭐ KENAPA FILE INI ADA (self-signed CA di server lokal klien)
+
+  Android 7+ (API 24) TIDAK mempercayai CA yang di-install user secara
+  default. Aplikasi hanya percaya CA di System store, KECUALI aplikasi
+  melakukan opt-in lewat `network_security_config`.
+
+  ⇒ Tanpa file ini: tablet sudah install CA klien (Settings → Security →
+    Install a certificate), TAPI koneksi ke server lokal tetap GAGAL dengan
+    SSL error ("Peer not authenticated"). Gejala di aplikasi: "tidak bisa
+    menghubungi server" — padahal server-nya SEHAT. Ini penyebab paling
+    sering missed saat deploy ke server lokal dengan self-signed cert.
+
+  ⇒ Dengan file ini: CA yang di-install operator (CA internal klien dari
+    scripts/04-setup-tls.sh) dipercaya oleh aplikasi ini saja — tidak
+    memengaruhi aplikasi lain di tablet.
+
+  ⭐ TRUST ANCHORS
+  - `system` → CA bawaan Android (tetap dipakai).
+  - `user`   → CA yang di-install operator (CA internal klien).
+  Dua-duanya dipakai ⇒ sertifikat CA publik yang sudah terotorisasi juga
+  tetap jalan, dan CA internal onsite juga jalan.
+
+  ⭐⭐ CATATAN KEAMANAN
+  Opt-in ke CA user berarti secara teoretis siapa pun yang bisa menambah
+  CA ke tablet bisa meng-intercept. Mitigasi yang dipakai:
+  - Tablet milik klien, dikelola operator (bukan perangkat umum).
+  - Cleartext tetap mati → data tidak bocor via HTTP.
+  - Untuk proteksi lebih kuat: docs/deploy/CA-Distribution-Checklist.md §4
+    (mutual TLS per device).
+
+  ⭐ BUKAN build debug: file `src/debug/res/xml/network_security_config.xml`
+  mengizinkan cleartext untuk IP pilot — itu HANYA untuk trial di PC dev.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

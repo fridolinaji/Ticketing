@@ -162,6 +162,46 @@ Perpanjang: issue kode baru → redeem lagi. **Issue SEBELUM periode lama habis.
 
 ---
 
+## 5b. Dua Temuan Tambahan (dari eksekusi, bukan asumsi)
+
+### 5b-1. ⭐ Jebakan `(bool) env()` — Ditangkap audit P0 yang sudah ada
+
+Full suite backend pertama: **805 passed, 1 failed** —
+`P0SecurityAuditTest > tidak ada jebakan bool env di seluruh config`.
+
+**Root cause:** `config/license.php` saya menulis
+```php
+: (bool) env('LICENSE_REQUIRE_SIGNED_GRANT', false),
+```
+`(bool) "false"` di PHP = **TRUE**. Jadi kalau env diisi `false`, maksa jadi
+"WAJIB signed grant" — arahnya terbalik.
+
+**Fix (pola yang sudah dipakai config/app.php & config/tls.php):**
+```php
+: (filter_var(env('LICENSE_REQUIRE_SIGNED_GRANT', false), FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? false),
+```
+
+⭐ **Pelajaran:** aturan ini sudah ada di repo (`P0SecurityAuditTest`) — tidak
+perlu ditebak. **Jalankan audit ini sebelum commit.** Kerugian hanya 1 test,
+tapi konfigurasi yang salah akan sempat terkirim ke klien.
+
+### 5b-2. ⭐ UX: 403 lisensi tampil sebagai "tidak bisa menghubungi server"
+
+`LoketRepository.call{}` menangkap **semua** exception ⇒ `HttpException` (403)
+jadi:
+> "Tidak bisa menghubungi server: HTTP 403 Client Error"
+
+Operator mengira server mati — padahal server hidup dan masalahnya **lisensi
+kedaluwarsa**. Persis kelas bug yang sudah pernah dikeluhkan.
+
+**Fix:** `shared/.../api/ApiErrorMapper.kt`
+- `HttpException` + body envelope ⇒ **pesan asli server ditampilkan**
+- `HttpException` tanpa body ⇒ pesan informatif per kode (401/403/404/429/5xx)
+- IOException / masalah koneksi ⇒ tetap "Tidak bisa menghubungi server" (akurat)
+
+Test: `ApiErrorMapperTest` (6) + `LoketRepositoryLicenseErrorTest` (2, jalur
+repository sungguhan via `PrepaidApi` fake).
+
 ## 6. Status & Yang Masih Terbuka
 
 ### Terverifikasi lewat EKSEKUSI NYATA (bukan hanya test)

@@ -133,18 +133,35 @@ class ReferenceDataSeeder extends Seeder
             $role->permissions()->sync($ids);
         }
 
-        // Lisensi — durasi bulanan, TANPA kuota. not_after = +30 hari.
-        $starts = CarbonImmutable::now();
-        License::updateOrCreate(
-            ['merchant_id' => $merchant->id, 'period' => 'monthly'],
-            [
-                'starts_at'   => $starts,
-                'not_after'   => $starts->addDays(30),
-                'status'      => LicenseStatus::Active,
-                'token'       => hash('sha256', Str::random(64)),
-                'issued_at'   => $starts,
-            ]
-        );
+        // ⭐⭐⭐ F8.3 — Lisensi TIDAK lagi dibuat otomatis di production.
+        //
+        //   Sebelumnya seeder ini membuat lisensi 30 hari GRATIS. Di server
+        //   lokal klien, itu berarti klien mendapat lisensi tanpa pernah
+        //   membayar — dan karena `not_after` ada di DB, bisa diperpanjang
+        //   sendiri.
+        //
+        //   ⇒ Di production, lisensi HANYA bisa masuk lewat kode aktivasi
+        //     yang DITERBITKAN VENDOR (tools/license-vendor/issue-license.sh).
+        //   ⇒ Di dev/pilot, seeder tetap membuat lisensi demo supaya flow
+        //     bisa diuji tanpa Issuance manual.
+        if (! app()->environment('production')) {
+            // Lisensi — durasi bulanan, TANPA kuota. not_after = +30 hari.
+            $starts = CarbonImmutable::now();
+            License::updateOrCreate(
+                ['merchant_id' => $merchant->id, 'period' => 'monthly'],
+                [
+                    'starts_at'   => $starts,
+                    'not_after'   => $starts->addDays(30),
+                    'status'      => LicenseStatus::Active,
+                    'token'       => hash('sha256', Str::random(64)),
+                    'issued_at'   => $starts,
+                ]
+            );
+        } else {
+            // ⭐ Production: tanpa lisensi ⇒ server WAJIB dikonfigurasi
+            //   (panel admin → /admin/license → Redeem kode dari vendor).
+            $this->command?->warn('Production: lisensi TIDAK di-seed. Redeem kode aktivasi dari vendor di /admin/license.');
+        }
 
         // Admin awal — password dari env, JANGAN hardcode di repo.
         $adminPassword = env('SEED_ADMIN_PASSWORD');

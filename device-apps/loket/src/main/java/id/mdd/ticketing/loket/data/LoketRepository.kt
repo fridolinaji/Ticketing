@@ -1,6 +1,7 @@
 package id.mdd.ticketing.loket.data
 
 import id.mdd.ticketing.shared.api.ApiEnvelope
+import id.mdd.ticketing.shared.api.ApiErrorMapper
 import id.mdd.ticketing.shared.api.DataDeductPrepaid
 import id.mdd.ticketing.shared.api.DataRefundPrepaid
 import id.mdd.ticketing.shared.api.DataTopupAmountList
@@ -41,9 +42,33 @@ class LoketRepository(private val api: PrepaidApi) {
     suspend fun topupAmounts(mid: String): LoketResult<DataTopupAmountList> =
         call { api.topupAmountList(TopupAmountListRequest(mid = mid)) }
 
-    /** Validasi kartu sebelum transaksi. */
-    suspend fun validateCard(cardNumber: String, cardUid: String): LoketResult<ValidationCardData> =
-        call { api.cardValidation(ValidationRequest(cardNumber = cardNumber, cardUid = cardUid)) }
+    /**
+     * ⭐ Validasi kartu sebelum transaksi.
+     *
+     * ⭐⭐⭐ `tid` + `username` WAJIB dikirim (bug 401, 19 Des 2026):
+     * endpoint `POST /api/v1/card-validation` dilindungi middleware
+     * `vendor.device` yang mewajibkan identitas perangkat. Tanpa keduanya
+     * ⇒ HTTP 401 ⇒ kasir tidak bisa validate kartu.
+     *
+     * ⚠️ `mid`/`bid` SENGAJA tidak dikirim ⇒ merchant ditentukan server
+     * dari mapping terminal (anti cross-tenant).
+     */
+    suspend fun validateCard(
+        cardNumber: String,
+        cardUid: String,
+        tid: String,
+        username: String,
+    ): LoketResult<ValidationCardData> =
+        call {
+            api.cardValidation(
+                ValidationRequest(
+                    cardNumber = cardNumber,
+                    cardUid = cardUid,
+                    tid = tid,
+                    username = username,
+                ),
+            )
+        }
 
     /**
      * ⭐ Daftarkan kartu ke server.
@@ -99,9 +124,12 @@ class LoketRepository(private val api: PrepaidApi) {
         val envelope = try {
             block()
         } catch (e: Exception) {
+            // ⭐ F8.3 — HTTP error (mis. 403 lisensi) harus menampilkan pesan
+            //   dari server, BUKAN "Tidak bisa menghubungi server" (menyesatkan:
+            //   server-nya hidup, masalahnya lisensi kedaluwarsa).
             return LoketResult.Failure(
                 TicketingCode.ERROR_UNKNOWN,
-                "Tidak bisa menghubungi server: " + (e.message ?: e::class.java.simpleName),
+                ApiErrorMapper.messageFor(e),
             )
         }
 
