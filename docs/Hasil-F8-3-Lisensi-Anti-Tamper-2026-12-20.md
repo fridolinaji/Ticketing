@@ -229,6 +229,22 @@ repository sungguhan via `PrepaidApi` fake).
 | `deploy/dist/` | sudah di-ignore (44 MB tidak masuk git) |
 | Rotasi kunci | belum diuji end-to-end |
 
+### 📦 Artefak Final (20 Des 2026 ~21:00 WIB)
+
+| Artefak | Lokasi | Bukti |
+|:--|:--|:--|
+| Paket deploy | `deploy/dist/deploy-ticketing-wahana-20261220.tar.gz` (44 MB) | 292 file · SHA256SUMS 0 mismatch · audit LOLOS |
+| APK release Loket | `Project Ticketing/APK Baru/loket-release.apk` | `a6ac39fce9877d9…` · signature valid · cleartext=false · trust system+user |
+| APK release Gate | `Project Ticketing/APK Baru/gate-release.apk` | `fde156f7faece732…` · idem |
+| APK debug Loket | `Project Ticketing/APK Baru/loket-debug.apk` | `3ebd05fbc63b18b6…` · pkg `.debug` · whitelist IP dev |
+| APK debug Gate | `Project Ticketing/APK Baru/gate-debug.apk` | `0d4248ec81b64032…` · idem |
+| Public key penerbit | `deploy/tls/license/trusted-keys.json` | 1 `BEGIN PUBLIC KEY`, 0 `PRIVATE KEY` |
+| Private key penerbit | `/home/hype_amd/secrets/ticketing-license-issuer/` | mode 700, DI LUAR repo, di-ignore git |
+
+⭐ APK di dalam paket == APK di folder "APK Baru" (hash identik).
+⭐ Skrip `deploy/scripts/build-release-apk.sh` = build + verifikasi + salin
+   (sudah teruji eksekusi nyata, exit=0).
+
 ### ✅ Angka Test Final (F8.3)
 
 | Suite | Hasil |
@@ -246,6 +262,8 @@ repository sungguhan via `PrepaidApi` fake).
 |:--|:--|
 | `42ed6ff` | paket deploy (291 file, audit LOLOS) + tools vendor + panduan lisensi + laporan ini |
 | `d02a34c` | backend lisensi anti-tamper (17 file) + device (15 file) — full suite 806 pass / 0 failure |
+| `e1f68e5` | fix path absolut `build-release-apk.sh` + laporan |
+| `9050ddf` | skrip build+verifikasi APK (path absolut, anti-SIGPIPE, debug ikut) |
 
 ### ⚠️ PENTING: Konflik DB test (diagnosis)
 
