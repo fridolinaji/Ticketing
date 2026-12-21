@@ -105,6 +105,13 @@ $handlerLine = ((& $AppCmd list config "-section:system.webServer/handlers" 2>&1
 if ($handlerLine -match "scriptProcessor") { Pass "Handler FastCGI punya scriptProcessor" } else { Fail "Handler FastCGI tanpa scriptProcessor (-> HTTP 500)" }
 $fast = (& $AppCmd list config "-section:system.webServer/fastCgi" 2>&1 | Out-String)
 if ($fast -match "php-cgi\.exe") { Pass "fastCgi menunjuk ke php-cgi.exe" } else { Fail "fastCgi tidak menunjuk php-cgi.exe" }
+# environmentVariables fastCgi WAJIB ada: PHPRC (=folder php) membuat php-cgi
+# menemukan php.ini. Tanpa itu FastCGI gagal start -> semua request HTTP 500
+# dan TIDAK ada proses php-cgi yang muncul saat request.
+if ($fast -match "PHPRC") { Pass "fastCgi punya environmentVariable PHPRC" }
+else { Fail "fastCgi TANPA environmentVariable PHPRC (php-cgi bisa gagal start -> 500)" }
+if ($fast -match "PHP_FCGI_MAX_REQUESTS") { Pass "fastCgi punya PHP_FCGI_MAX_REQUESTS" }
+else { Warn "fastCgi tanpa PHP_FCGI_MAX_REQUESTS" }
 $simple = ((& $AppCmd list config "-section:system.webServer/handlers" 2>&1 | Out-String) -split "`r?`n" | Where-Object { $_ -match "SimpleHandler" -and $_ -match "\.php" })
 if (-not $simple) { Pass "SimpleHandler *.php dihapus (source PHP tidak bisa diunduh)" } else { Fail "SimpleHandler *.php masih ada" }
 

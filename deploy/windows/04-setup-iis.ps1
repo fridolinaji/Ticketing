@@ -110,6 +110,17 @@ $app.SetAttribute("idleTimeout", "1800")
 $app.SetAttribute("activityTimeout", "70")
 $app.SetAttribute("requestTimeout", "90")
 $app.SetAttribute("instanceMaxRequests", "1000")
+# environmentVariables: PHPRC (= folder php) membuat php-cgi SELALU menemukan
+# php.ini walau working directory berbeda. Tanpa ini php-cgi bisa gagal start
+# -> seluruh request HTTP 500 tanpa jejak di event log IIS.
+$envVars = $x.CreateElement("environmentVariables")
+foreach ($kv in @(@("PHP_FCGI_MAX_REQUESTS", "1000"), @("PHPRC", (Split-Path -Parent $PhpCgi)))) {
+  $ev = $x.CreateElement("environmentVariable")
+  $ev.SetAttribute("name", $kv[0])
+  $ev.SetAttribute("value", $kv[1])
+  [void]$envVars.AppendChild($ev)
+}
+[void]$app.AppendChild($envVars)
 [void]$fcgi.AppendChild($app)
 $x.Save($ah)
 Ok "fastCgi ditulis: <application fullPath=php-cgi.exe>"
