@@ -231,6 +231,11 @@ else {
       Ok ("Sertifikat diimport: " + $cert.Thumbprint)
       # bind ke http.sys (WAJIB: section security/ssl tidak ada di build ini)
       # hapus binding lama lebih dulu (bisa jadi nyisa dari percobaan sebelumnya)
+      # hapus binding lama (pakai ipport; delete by certhash tidak selalu
+      # mencabut semua entri) supaya installer ini idempoten
+      foreach ($ip in @("0.0.0.0", "127.0.0.1", "localhost")) {
+        & netsh http delete sslcert ipport=${ip}:${HttpsPort} 2>&1 | Out-Null
+      }
       & netsh http delete sslcert certhash=$($cert.Thumbprint) 2>&1 | Out-Null
       $bind = (& netsh http add sslcert ipport=0.0.0.0:${HttpsPort} certhash=$($cert.Thumbprint) certstorename=MY appid={7A3F2C11-9B4D-4E8A-A6C3-5D2E1F0B9C88} 2>&1 | Out-String).Trim()
       if ($bind -match "successfully added") { Ok "http.sys: sslcert ter-bind ke 0.0.0.0:${HttpsPort}" }
