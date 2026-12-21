@@ -108,6 +108,15 @@ if ($fast -match "php-cgi\.exe") { Pass "fastCgi menunjuk ke php-cgi.exe" } else
 $simple = ((& $AppCmd list config "-section:system.webServer/handlers" 2>&1 | Out-String) -split "`r?`n" | Where-Object { $_ -match "SimpleHandler" -and $_ -match "\.php" })
 if (-not $simple) { Pass "SimpleHandler *.php dihapus (source PHP tidak bisa diunduh)" } else { Fail "SimpleHandler *.php masih ada" }
 
+# ---------- 5b. Integritas config apphost ----------
+Head "5b. Integritas config apphost"
+$ah = "$env:windir\System32\inetsrv\config\applicationHost.config"
+$rewriteSection = Select-String -Path $ah -Pattern '<section name="rewrite"' -SimpleMatch -ErrorAction SilentlyContinue
+if (@($rewriteSection).Count -eq 0) { Pass "Tidak ada section rewrite manual di apphost (pakai sectionGroup bawaan)" }
+else { Fail ("Ada section rewrite manual yang BERKONFLIK dengan sectionGroup bawaan (" + @($rewriteSection).Count + " kemunculan) -> hapus dari applicationHost.config") }
+$cfgOk = (Select-String -Path $ah -Pattern "<configSections" -SimpleMatch -ErrorAction SilentlyContinue)
+if ($cfgOk) { Pass "configSections apphost utuh" } else { Fail "configSections apphost hilang" }
+
 # ---------- 6. HTTP ----------
 Head "6. HTTP"
 [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
@@ -207,6 +216,19 @@ foreach ($f in @("$Root\config\db-secret.txt", "$Root\app\.env")) {
 # TLS 1.2 di registry
 $tls = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL\Protocols\TLS 1.2\Client" -ErrorAction SilentlyContinue).Enabled
 if ($tls -eq 1) { Pass "TLS 1.2 Client diaktifkan" } else { Warn "TLS 1.2 Client tidak diaktifkan (default: aktif di Server 2012 R2 via TLS 1.0 update)" }
+
+# ---------- 8c. Kebersihan folder public ----------
+Head "8c. Kebersihan folder public"
+$pubDir = "$Root\app\public"
+$allowed = @("index.php", "web.config", "favicon.ico", ".htaccess", "robots.txt", "sw.js", "manifest.webmanifest")
+$stray = @()
+if (Test-Path $pubDir) {
+  foreach ($f in (Get-ChildItem $pubDir -File -ErrorAction SilentlyContinue)) {
+    if ($allowed -notcontains $f.Name) { $stray += $f.Name }
+  }
+}
+if ($stray.Count -eq 0) { Pass "Folder public/ bersih (tidak ada file uji/stray)" }
+else { Fail ("File tak terduga di public/: " + ($stray -join ", ")) }
 
 # ---------- 8b. Task Scheduler ----------
 Head "8b. Task Scheduler"
