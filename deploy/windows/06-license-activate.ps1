@@ -16,7 +16,8 @@
 param(
   [string]$Code    = "",
   [string]$CodeFile = "",
-  [string]$KeyFile = "D:\Aplikasi\Ticketing\assets\trusted-keys.json"
+  [string]$KeyFile = "D:\Aplikasi\Ticketing\assets\trusted-keys.json",
+  [string]$PoolName = "TicketingAppPool"
 )
 
 # * PowerShell 4.0: stderr dari perintah native (php.exe, psql.exe, artisan)
@@ -68,14 +69,45 @@ if ($raw -match "BEGIN (RSA )?PRIVATE KEY") {
 }
 Ok "Verifikasi: tidak ada private key di dalam file"
 
-# ACL ketat: Administrators + SYSTEM saja (IIS AppPool TIDAK diberi akses tulis)
+# ⭐ ACL: Administrators + SYSTEM = FullControl, AppPool = READ-ONLY.
+#   AppPool WAJIB bisa BACA trusted-keys.json — file ini adalah sumber
+#   kebenaran verifikasi grant lisensi (LicenseGuard -> TrustedKeyStore).
+#   Kalau AppPool tidak punya RX, is_readable() = false => TrustedKeyStore
+#   fail-closed => SEMUA grant ditolak => status lisensi = 'invalid' =>
+#   middleware license memblokir semua endpoint tulis (device pun).
+#   Dulu folder 'license' hanya diberi Administrators+SYSTEM (ACL file punya
+#   SID service lain, tapi AppPool tetap tidak bisa traverse folder induk).
+#   Yang TIDAK boleh: AppPool punya WRITE (bisa ganti public key).
 $acl = Get-Acl $Target
 $acl.SetAccessRuleProtection($true, $false)
 foreach ($who in @("BUILTIN\Administrators", "NT AUTHORITY\SYSTEM")) {
   $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($who, "FullControl", "Allow")))
 }
+$acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule(
+  "IIS AppPool\$PoolName", "ReadAndExecute", "Allow")))
 Set-Acl -Path $Target -AclObject $acl
-Ok "ACL: Administrators + SYSTEM (IIS AppPool tidak punya akses tulis)"
+Ok "ACL: Administrators + SYSTEM (F) + IIS AppPool\$PoolName (RX, tanpa write)"
+
+# ⭐ Folder induk juga harus bisa di-TRAVERSE oleh AppPool, kalau tidak
+#   file di dalamnya tidak bisa dibaca meski ACL file-nya benar.
+$dirAcl = Get-Acl $LicenseDir
+$dirAcl.SetAccessRuleProtection($true, $false)
+foreach ($who in @("BUILTIN\Administrators", "NT AUTHORITY\SYSTEM")) {
+  $dirAcl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($who, "FullControl", "Allow")))
+}
+$dirAcl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule(
+  "IIS AppPool\$PoolName", "ReadAndExecute", "Allow")))
+Set-Acl -Path $LicenseDir -AclObject $dirAcl
+Ok "ACL folder ${LicenseDir}: AppPool RX (traverse + baca)"
+
+# Verifikasi faktual: AppPool harus bisa membaca file public key.
+try {
+  $probe = [System.IO.File]::ReadAllText($Target)
+  if ($probe -match "BEGIN (RSA )?PRIVATE KEY") { Die "[!] trusted-keys.json berisi private key" }
+  Ok "Verifikasi: trusted-keys.json terbaca & hanya berisi public key"
+} catch {
+  Die "[!] trusted-keys.json tidak bisa dibaca: $($_.Exception.Message)"
+}
 
 # pastikan .env menunjuk ke file ini
 $envFile = Join-Path $AppDir ".env"
