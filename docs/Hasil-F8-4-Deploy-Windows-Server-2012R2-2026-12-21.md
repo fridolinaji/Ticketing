@@ -153,6 +153,11 @@ full suite backend (809 test) ✅.
 ---
 
 ## 8. Yang MASIH belum selesai (blocker go-live)
+> ⭐ **Housekeeping wajib setelah troubleshoot**: skrip diagnosa yang pernah
+> dijalankan via `schtasks` (mis. `TicketingSSLBind` yang meng-hardcode
+> `netsh http add sslcert` sebagai SYSTEM) **harus dihapus** setelah berhasil —
+> kalau tidak, task itu bisa mengubah binding HTTPS sendiri sewaktu-waktu.
+> Likewise: bersihkan `C:\Users\<user>\AppData\Local\Temp\*.ps1`.
 
 1. **Uji flow APK end-to-end dari tablet** — belum. Butuh:
    - APK release terpasang di tablet + **CA internal** terpasang,
