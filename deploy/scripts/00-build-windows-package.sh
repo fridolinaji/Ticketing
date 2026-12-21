@@ -15,7 +15,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WIN="$ROOT/deploy/windows"
 DIST="$ROOT/deploy/dist"
-STAGE="$DIST/staging-windows"
 STAMP="$(date +%Y%m%d)"
 NAME="ticketing-wahana-windows-${STAMP}"
 ZIP="$DIST/${NAME}.zip"
@@ -24,10 +23,24 @@ log()  { printf '  %s\n' "$*"; }
 bad()  { printf '  [X] %s\n' "$*" >&2; exit 1; }
 ok()   { printf '  [OK] %s\n' "$*"; }
 
+# --- 0. lock: satu build saja boleh jalan pada satu waktu ---
+LOCK="$DIST/.build-windows.lock"
+exec 9>"$LOCK"
+if ! flock -n 9; then
+  bad "build lain sedang berjalan (lock: $LOCK). Tunggu selesai lalu ulangi."
+fi
+
+# Staging UNIK per-run. Dua build paralel dengan path staging yang sama
+# saling menimpa -> "cp: cannot create regular file .../windows/: Not a directory"
+# dan paket bisa berisi campuran isi dua build.
+STAGE="$(mktemp -d "$DIST/.staging-windows-XXXXXX")"
+cleanup() { rm -rf "$STAGE"; }
+trap cleanup EXIT
+
 echo "=== Build paket Windows (${NAME}) ==="
+echo "  staging: $STAGE"
 
 # --- 1. bersihkan staging ---
-rm -rf "$STAGE"
 mkdir -p "$STAGE/$NAME/windows"
 
 # --- 2. salin installer + config + TLS publik + panduan ---
@@ -49,8 +62,8 @@ fi
 # --- 4. rebuild app.zip dari backend (paling fresh) ---
 echo "  -- build app.zip dari backend --"
 APP_SRC="$ROOT/backend"
-APP_TMP="$DIST/.app-build"
-rm -rf "$APP_TMP"; mkdir -p "$APP_TMP"
+# APP_TMP juga unik per-run (path tetap = tabrakan saat build paralel)
+APP_TMP="$(mktemp -d "$DIST/.app-build-XXXXXX")"
 for item in app bootstrap config database lang public resources routes storage tests vendor \
             .env.example artisan composer.json composer.lock phpunit.xml; do
   [ -e "$APP_SRC/$item" ] || continue
