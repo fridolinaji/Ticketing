@@ -57,6 +57,9 @@ Tiga sebab kumulatif:
 | *"Cannot read configuration file"* (W3SVC-WP 2307) | ACL `C:\inetpub\temp\apppools\<Pool>` | Beri RX/F ke `IIS AppPool\<Pool>` |
 | W3SVC **1172** "did not construct valid URLs for virtual site", `0x80070057` | `bindingInformation` bukan 3 bagian / **IP di field hostname** (`*:443:192.168.2.8`) | Format `ip:port:host` → `*:443:` |
 | `appcmd add site` → *"The identifier is not supported"* | `add site` menuntut nama **posisional** | Semua site dikelola via XML di `04-setup-iis.ps1` (idempoten) |
+| `netsh add sslcert` → *"The parameter is incorrect"* padahal cert sudah benar | `netsh` **menolak** dua entri sslcert dengan **appid yang sama** untuk ipport berbeda → tiap ipport butuh **appid sendiri** |
+| Installer HTTPS tidak idempoten (binding hilang setelah re-run) | `netsh http delete sslcert` lalu add ulang bisa meninggalkan http.sys dalam keadaan gagal. Pola aman: **cek dulu** (`netsh http show sslcert`), lewati kalau sudah ter-bind |
+| `appcmd add site` menghapus situs lalu gagal ⇒ aplikasi 404 | `add site` menghapus situs lama lebih dulu; kalau add berikutnya gagal, situs hilang. Kelola site via XML `applicationHost.config` (idempoten) + selalu cek `appcmd list site /text:state` |
 | 404 semua URL non-file | blok `<requestFiltering allowUnlisted="false">` membuat `web.config` ditolak | `web.config` **hanya** berisi `<rewrite>` |
 
 ### 2.3 Runtime Windows 2012 R2
