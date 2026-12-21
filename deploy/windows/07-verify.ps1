@@ -51,8 +51,17 @@ if (Test-Path $Php) {
   if ($raw -match "PHP (\d+\.\d+\.\d+)\s+\(([^)]+)\)") {
     Pass ("PHP " + $matches[1] + " (" + $matches[2] + ")")
   } else { Fail ("PHP tidak merespons: " + (($raw -split "`r?`n" | Select-Object -First 1))) }
+  # warning startup PHP (mis. "Invalid library ... Zend Extension") hanya muncul
+  # di stderr; harus dicek karena tidak selalu menggagalkan request.
+  if ($raw -match "Warning|Invalid library|Deprecated:|Fatal error") {
+    $bad = ($raw -split "`r?`n" | Where-Object { $_ -match "Warning|Invalid library|Deprecated:|Fatal error" })
+    Fail ("php -v menghasilkan warning/error: " + (($bad | Select-Object -First 2) -join " | "))
+  } else { Pass "php -v bersih (tanpa warning startup)" }
   $check = (& $Php -m 2>&1 | Out-String)
   if ($check -match "syntax error") { Fail "php.ini punya syntax error" } else { Pass "php.ini valid (tanpa syntax error)" }
+  if ($check -match "Warning|Invalid library") {
+    Fail ("extension memunculkan warning: " + (($check -split "`r?`n" | Where-Object { $_ -match "Warning|Invalid library" } | Select-Object -First 1)))
+  } else { Pass "php -m bebas warning (tidak ada 'Invalid library')" }
   $loaded = $check -split "`r?`n"
   $missing = @()
   foreach ($e in @("pdo_pgsql","pgsql","mbstring","openssl","curl","fileinfo","tokenizer","json","ctype","bcmath")) {
