@@ -186,3 +186,40 @@ full suite backend (809 test) ✅.
   yang berbeda dan membutuhkan perbaikan berbeda.
 - **Powershell 4.0** bukan PowerShell modern: `-NoNewline`, `-KeyStorageLocation`,
   `New-ScheduledTask*`, dan `-Encoding utf8BOM` tidak tersedia.
+
+### 9.1 Insiden regresi & defenses (21 Des 2026, pasca go-live)
+
+Setelah server hijau, beberapa skrip troubleshoot lama (antrean proses
+sebelumnya) dieksekusi ulang dan **menimpa konfigurasi yang sudah benar**:
+
+| Skrip | Kerusakan | Gejala |
+|:--|:--|:--|
+| `fix_acl_fastcgi.ps1` | `<environmentVariables>` dihapus dari `<fastCgi>` | semua HTTP 500, tanpa proses `php-cgi` saat request |
+| `fix_site_dup.ps1` | binding `https/*:443:` dihapus | HTTPS mati |
+| `fix_ssl_and_frt.ps1` | 6 `<section>` manual terdaftar | apphost invalid: *duplicate section* -> IIS total mati |
+| `reinstall_iis.ps1` | IIS uninstall/reinstall, apphost baru | config kehilangan section, W3SVC stopped |
+
+**Pertahanan berlapis yang dipasang:**
+
+1. **Installer idempoten** - `04-setup-iis.ps1` menulis ulang blok `<fastCgi>`
+   (termasuk `environmentVariables`: `PHPRC` = folder php + `PHP_FCGI_MAX_REQUESTS`),
+   binding `ip:port:host`, dan default document. Menjalankannya lagi
+   mengembalikan server ke state benar.
+2. **Verifier = gerbang regresi** - `07-verify.ps1` (41 cek) memeriksa
+   `scriptProcessor`, `PHPRC`, `PHP_FCGI_MAX_REQUESTS`, binding HTTP+HTTPS,
+   `sslcert` http.sys, section rewrite manual, dan higiene `public/`.
+   Cek `PHPRC` sempat **menangkap** regresi sebelum gejalanya spreading.
+3. **Karantina skrip troubleshoot** - 117 skrip lama dipindah ke
+   `tools/_archive_troubleshoot/` dan dicabut hak eksekusinya (`chmod -R a-x`).
+4. **Build paket anti tabrakan** - `00-build-windows-package.sh` memakai
+   staging `mktemp -d` unik per-run + `flock`, karena dua build paralel
+   pernah merusak paket (`cp: .../windows/: Not a directory`).
+
+**Akar masalah HTTP.sys (pembuktian):** `netsh http add sslcert` menolak
+appid yang sama untuk `ip:port` berbeda (*The parameter is incorrect*).
+Solusi: **appid unik per binding** -> `0.0.0.0:443` dan `192.168.2.8:443`
+sama-sama aktif.
+
+**Catatan membaca log:** verifier versi lama menghasilkan angka FAIL berbeda
+(`33/1` vs `41/0`). Selalu bandingkan dengan **timestamp** log sebelum
+menyimpulkan server rusak.
