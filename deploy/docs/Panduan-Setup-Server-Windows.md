@@ -188,8 +188,14 @@ cd D:\Aplikasi\Ticketing\scripts
 - `config:cache` / `route:cache` / `view:cache`
 - Salin `web.config` (rule rewrite Laravel) → `app\public\web.config`
   - ⭐ **jangan** menambah blok `<requestFiltering>` dengan
-    `allowUnlisted="false"`: pada build ini seluruh `web.config` ditolak ⇒
+    `allowUnlisted="false"` di `web.config`: section itu **terkunci di level
+    server** (bawaan IIS) sehingga `web.config` whole-document ditolak ⇒
     front controller tidak pernah dijalankan (semua URL non-file 404).
+    Gejala khasnya: *"This configuration section cannot be used at this path.
+    This happens when the section is locked at a higher level."*
+    Section `system.webServer/requestFiltering` **memang ADA** di build ini
+    (terbukti dari `appcmd list config`), jadi masalahnya **lock level**,
+    bukan section hilang.
 - ACL: `storage\`, `bootstrap\cache\`, `logs\`, `php\tmp` ⇒ Modify untuk
   **IIS AppPool**; folder `license\` ⇒ **hanya** Administrators + SYSTEM
 
