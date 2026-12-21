@@ -230,19 +230,35 @@ else {
     else {
       Ok ("Sertifikat diimport: " + $cert.Thumbprint)
       # bind ke http.sys (WAJIB: section security/ssl tidak ada di build ini)
-      # hapus binding lama lebih dulu (bisa jadi nyisa dari percobaan sebelumnya)
-      # hapus binding lama (pakai ipport; delete by certhash tidak selalu
-      # mencabut semua entri) supaya installer ini idempoten
-      foreach ($ip in @("0.0.0.0", "127.0.0.1", "localhost")) {
-        & netsh http delete sslcert ipport=${ip}:${HttpsPort} 2>&1 | Out-Null
+      #
+      # PENTING (hasil troubleshoot nyata):
+      #  - JANGAN hapus binding lama lalu add ulang: `netsh http delete sslcert`
+      #    bisa meninggalkan http.sys dalam keadaan yang membuat add berikutnya
+      #    GAGAL ("The parameter is incorrect").
+      #  - netsh MENOLAK dua entri sslcert dengan appid YANG SAMA untuk ipport
+      #    berbeda. Jadi tiap ipport WAJIB memakai appid sendiri.
+      #  - Strategi aman: cek dulu, kalau sudah ter-bind tinggal dilewati.
+      $existingSsl = (& netsh http show sslcert 2>&1 | Out-String)
+      $appIdFor = @{
+        "0.0.0.0"   = "{7A3F2C11-9B4D-4E8A-A6C3-5D2E1F0B9C88}"
+        "127.0.0.1" = "{2C4E8A19-7A3F-4B4D-9C3D-5D2E1F0B9C88}"
+        "localhost" = "{9D5E7B2C-3A48-4F1B-8C6D-2E4A9B7C1D35}"
       }
-      & netsh http delete sslcert certhash=$($cert.Thumbprint) 2>&1 | Out-Null
-      $bind = (& netsh http add sslcert ipport=0.0.0.0:${HttpsPort} certhash=$($cert.Thumbprint) certstorename=MY appid={7A3F2C11-9B4D-4E8A-A6C3-5D2E1F0B9C88} 2>&1 | Out-String).Trim()
-      if ($bind -match "successfully added") { Ok "http.sys: sslcert ter-bind ke 0.0.0.0:${HttpsPort}" }
-      else { Warn ("netsh add sslcert: " + ($bind -replace "`r?`n"," | ")) }
-      if ($BindIp -ne "") {
-        $bind2 = (& netsh http add sslcert ipport=${BindIp}:${HttpsPort} certhash=$($cert.Thumbprint) certstorename=MY appid={7A3F2C11-9B4D-4E8A-A6C3-5D2E1F0B9C88} 2>&1 | Out-String).Trim()
-        if ($bind2 -match "successfully added") { Ok "http.sys: sslcert ter-bind ke ${BindIp}:${HttpsPort}" }
+      $targets = @("0.0.0.0", "127.0.0.1")
+      if ($BindIp -ne "" -and $targets -notcontains $BindIp) { $targets += $BindIp }
+      foreach ($ip in $targets) {
+        if ($existingSsl -match ("IP:port\s*:\s*" + [regex]::Escape($ip) + ":" + $HttpsPort)) {
+          Ok ("http.sys: sslcert " + $ip + ":" + $HttpsPort + " sudah ter-bind (dilewati)")
+          continue
+        }
+        $appid = $appIdFor[$ip]
+        if (-not $appid) { $appid = "{4F8C1D92-6B3E-4A57-8D0F-1E2C3B4A5968}" }
+        $o = (& netsh http add sslcert ipport=${ip}:${HttpsPort} certhash=$($cert.Thumbprint) certstorename=MY appid=$appid 2>&1 | Out-String).Trim()
+        if ($o -match "successfully added") {
+          Ok ("http.sys: sslcert ter-bind ke " + $ip + ":" + $HttpsPort)
+        } else {
+          Warn ("netsh add sslcert " + $ip + ":" + $HttpsPort + " -> " + (($o -split "`r?`n" | Select-Object -First 1)))
+        }
       }
     }
   } catch {
