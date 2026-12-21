@@ -1,5 +1,6 @@
 package id.mdd.ticketing.shared.network
 
+import android.content.Context
 import id.mdd.ticketing.shared.api.ApiEnvelope
 import kotlinx.serialization.json.Json
 import okhttp3.Interceptor
@@ -47,12 +48,19 @@ object ApiClientFactory {
     fun okHttp(
         tokenProvider: () -> String = { "" },
         debug: Boolean = false,
+        context: Context? = null,
     ): OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(20, TimeUnit.SECONDS)
         .addInterceptor(DeviceHeaderInterceptor(tokenProvider))
         .apply {
+            // ⭐ Trust CA internal (bundled) + system CA. Tanpa ini HTTPS ke
+            // server klien gagal di tablet (CA user tidak bisa di-install).
+            if (context != null) {
+                val tm = DeviceSsl.trustManager(context)
+                sslSocketFactory(DeviceSsl.socketFactory(context), tm)
+            }
             if (debug) {
                 addInterceptor(
                     HttpLoggingInterceptor().apply {

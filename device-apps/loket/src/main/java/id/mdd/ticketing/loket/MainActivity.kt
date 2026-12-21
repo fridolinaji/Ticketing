@@ -187,6 +187,7 @@ private class LoketViewModelFactory(
         val client = ApiClientFactory.okHttp(
             tokenProvider = { settings.deviceToken },
             debug = BuildConfig.DEBUG,
+            context = context,
         )
         val retrofit = ApiClientFactory.retrofit(settings.baseUrl, client)
         val api = retrofit.create(PrepaidApi::class.java)
