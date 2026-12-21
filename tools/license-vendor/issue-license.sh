@@ -114,6 +114,16 @@ echo
 
 if [ -n "$OUT" ]; then
   printf '%s\n' "$ACTUAL" > "$OUT"
+
+  # ⭐ Simpan juga kode LENGKAP ke folder issuer (mode 600).
+  #   Tampilan di stdout sengaja dipotong — kode terpotong tidak bisa
+  #   dipakai klien, jadi harus ada salinan utuh yang tersimpan.
+  LAST_FILE="${LICENSE_ISSUER_DIR:-/home/hype_amd/secrets/ticketing-license-issuer}/last-issued-${KEY_ID:-unknown}.txt"
+  if mkdir -p "$(dirname "$LAST_FILE")" 2>/dev/null; then
+    printf '%s\n' "$ACTUAL" > "$LAST_FILE"
+    chmod 600 "$LAST_FILE" 2>/dev/null || true
+    echo "  ${CYN}Kode lengkap tersimpan:${RST} $LAST_FILE (mode 600)"
+  fi
   chmod 600 "$OUT"
   ok "Kode disimpan di: $OUT (mode 600)"
 fi

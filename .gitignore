@@ -61,3 +61,10 @@ __pycache__/
 
 # Ledger/brief eksekusi plan (superpowers SDD workspace)
 .superpowers/
+
+# ⭐ TLS material privat untuk deploy Windows (server klien)
+deploy/windows/tls/*.key
+deploy/windows/tls/*.pfx
+deploy/windows/tls/*.csr
+deploy/windows/tls/*.ext
+deploy/windows/assets/
