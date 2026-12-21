@@ -242,6 +242,37 @@ Head "8b. Task Scheduler"
 $tasks = (& schtasks.exe /query /fo LIST 2>&1 | Out-String)
 if ($tasks -match "Ticketing-Schedule") { Pass "Task Ticketing-Schedule terdaftar" } else { Fail "Task Ticketing-Schedule tidak terdaftar" }
 if ($tasks -match "Ticketing-Queue") { Pass "Task Ticketing-Queue terdaftar" } else { Fail "Task Ticketing-Queue tidak terdaftar" }
+# Task terdaftar saja BELUM cukup: pastikan hasil run terakhir sukses.
+# Last Result 0x800710E0 (-2147020576) = "request refused": instance sebelumnya
+# masih jalan (queue:work --max-time=3600) -> itu NORMAL, bukan kegagalan.
+$qproc = (& wmic.exe process where "name='php.exe'" get CommandLine /value 2>&1 | Out-String)
+$queueRunning = ($qproc -match "queue:work")
+foreach ($tn in @("Ticketing-Schedule","Ticketing-Queue")) {
+  $q = (& schtasks.exe /query /tn $tn /fo LIST /v 2>&1 | Out-String)
+  if ($q -match "Last Result:\s*(-?\d+)") {
+    $lr = [int]$Matches[1]
+    if ($lr -eq 0) { Pass ("Task " + $tn + " last result 0 (berhasil jalan)") }
+    elseif ($lr -eq -2147020576) {
+      if ($queueRunning) { Pass ("Task " + $tn + " refused karena instance lama masih jalan (normal)") }
+      else { Warn ("Task " + $tn + " refused tapi tidak ada worker aktif") }
+    }
+    else { Fail ("Task " + $tn + " last result " + $lr + " (gagal)") }
+  } else { Warn ("Tidak bisa baca Last Result untuk " + $tn) }
+}
+#
+# Apakah ada scheduled command yang nyata? schedule:run tanpa task = no-op.
+# Catatan: artisan harus dijalankan dengan CWD = folder aplikasi.
+$sched = ""
+Push-Location "$Root\app"
+try { $sched = (& $Php artisan schedule:list 2>&1 | Out-String) } catch { $sched = "" }
+Pop-Location
+if ($sched -match "No scheduled tasks have been defined") {
+  Warn "Laravel scheduler kosong (belum ada scheduled command) - schedule:run jadi no-op"
+} elseif ($sched -match "Next Due At") {
+  Pass "Laravel scheduler punya scheduled command"
+} else {
+  Warn ("Tidak bisa memastikan isi scheduler (php/folder app tidak terbaca?)")
+}
 
 # ---------- 9. Ringkasan ----------
 Write-Host ""

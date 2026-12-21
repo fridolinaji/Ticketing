@@ -223,3 +223,38 @@ sama-sama aktif.
 **Catatan membaca log:** verifier versi lama menghasilkan angka FAIL berbeda
 (`33/1` vs `41/0`). Selalu bandingkan dengan **timestamp** log sebelum
 menyimpulkan server rusak.
+
+### 9.2 Temuan audit keamanan & scheduler (21 Des 2026)
+
+**ACL file rahasia di server klien (diperketat):**
+
+| Berkas | ACL sebelum | ACL sesudah |
+|:--|:--|:--|
+| `assets/server.pfx` (private key) | `Everyone:FullControl` | `SYSTEM:F` + `Administrators:F` |
+| `config/db-secret.txt` | `Everyone:FullControl` | `SYSTEM:F` + `Administrators:F` |
+| `app/.env` | `SYSTEM:F` + `Administrators:F` | + `IIS AppPool\TicketingAppPool:R` ( baca saja ) |
+
+Catatan: AppPool **wajib** punya Read ke `.env` sebagai fallback kalau
+`config:cache` gagal (Laravel membaca `.env` saat runtime tanpa cache).
+AppPool **tidak boleh** punya Write ke berkas rahasia mana pun.
+
+**Scheduler: task jalan, tapi isinya kosong.**
+
+- `Ticketing-Schedule` -> `Last Result 0` ✅ (berhasil jalan tiap menit)
+- `Ticketing-Queue` -> `Last Result -2147020576` (`0x800710E0`, *request
+  refused*) = **normal**, karena instance `queue:work --max-time=3600` masih
+  berjalan sehingga trigger berikutnya ditolak ✅
+- `artisan schedule:list` -> **"No scheduled tasks have been defined"** ⚠️
+  → `routes/console.php` masih default Laravel (`inspire`) ⚠️
+  → `schedule:run` saat ini **no-op** ⚠️
+
+Konsekuensi: task housekeeping berkala (mis. purge queue/expired session,
+expiry top-up prepaid, laporan harian) **belum ada** ⚠️ — harus dirancang
+dan disetujui dulu (task baru, bukan tempelan) ⚠️.
+
+**Deteksi baru di `07-verify.ps1` (43 cek ✅):**
+1. `Last Result` tiap task (bukan hanya "terdaftar") ✅
+2. `schedule:list` -> WARN kalau scheduler kosong ✅
+
+Also note: `schtasks /query /fo LIST /v` tanpa `/tn` meng-*interleave* baris
+`Last Result` milik banyak task -> selalu pakai `/tn <nama>` ✅.
