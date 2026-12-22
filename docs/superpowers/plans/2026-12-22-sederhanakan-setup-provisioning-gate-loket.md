@@ -276,8 +276,16 @@ export ANDROID_HOME=/home/hype_amd/android-sdk
 
 ⚠️ **Baseline device-apps punya 1 test FLAKY (pre-existing, bukan dari plan ini):**
 `shared` / `CardReaderPollerTest.kartu dicabut lalu ditarik lagi menghasilkan callback baru`
-— `expected:<2> but was:<1>`. **PROVEN flaky:** lulus saat dijalankan sendiri
-(`gradle :shared:testDebugUnitTest --tests "*CardReaderPollerTest*"` → BUILD SUCCESSFUL).
+— `expected:<2> but was:<1>`.
+
+**PROVEN flaky (2 bukti independen, 22 Des 2026):**
+1. Lulus saat dijalankan sendiri:
+   `gradle :shared:testDebugUnitTest --tests "*CardReaderPollerTest*"` → **BUILD SUCCESSFUL**
+2. Lulus saat **seluruh modul `shared`** dijalankan ulang:
+   `gradle :shared:testDebugUnitTest` → **BUILD SUCCESSFUL**, XML `shared/testDebugUnitTest`
+   = **201 tests, 0 failures** — termasuk `kartu dicabut lalu ditarik lagi menghasilkan
+   callback baru` (PASS, 0.454s).
+
 Tidak terkait plan ini (tidak menyentuh card reader). **Aturan:** kalau test ini gagal,
 **ulang 1×** sebelum dianggap regresi.
 
