@@ -310,41 +310,56 @@ Tidak terkait plan ini (tidak menyentuh card reader). **Aturan:** kalau test ini
 ```php
 public function test_pairing_code_delapan_karakter_berlaku_24_jam(): void
 {
+    $terminal = $this->gateTerminal('gate-ctr-ttl-1');
+    $this->mapToGate($terminal, 401);
+
     $issued = $this->pairing->issue(
-        (int) $this->terminal->id,
+        (int) $terminal->id,
         (int) $this->merchant->id,
-        (int) $this->sector->kode_gate,
-        (int) $this->user->id,
+        401,
+        null,
     );
 
     // 8 karakter ALFANUMERIK (tanpa simbol/spasi) — aman diketik & di QR
     $this->assertMatchesRegularExpression('/^[A-Za-z0-9]{8}$/', $issued['code']);
+
     // berlaku 24 jam, bukan 15 menit
-    $this->assertSame(
-        '24 jam',
-        $issued['expires_at']->diffInHours(now()) > 23 ? '24 jam' : 'lainnya',
+    $hours = $issued['expires_at']->diffInMinutes(now()) / 60;
+    $this->assertGreaterThan(
+        23.5,
+        $hours,
+        'pairing code harus berlaku ~24 jam (bukan 15 menit)',
     );
 }
 
 public function test_kode_pairing_lama_enam_digit_masih_bisa_diredeem(): void
 {
     // BACKWARD COMPAT: device lama di lapangan pakai kode 6 digit
+    $terminal = $this->gateTerminal('gate-ctr-legacy-1');
+    $this->mapToGate($terminal, 402);
+
     $plain = '123456';
     DevicePairingCode::create([
         'merchant_id' => $this->merchant->id,
-        'terminal_id' => $this->terminal->id,
-        'kode_gate'   => $this->sector->kode_gate,
+        'terminal_id' => $terminal->id,
+        'kode_gate'   => 402,
         'code_hash'   => Hash::make($plain),
         'expires_at'  => now()->addMinutes(15),
-        'created_by'  => $this->user->id,
     ]);
 
-    $result = $this->pairing->redeem((int) $this->sector->kode_gate, $plain, 'ANDROID-legacy');
+    $result = $this->pairing->redeem(402, $plain, 'ANDROID-legacy');
 
     $this->assertSame('ANDROID-legacy', $result['sn']);
     $this->assertMatchesRegularExpression('/^[A-Za-z0-9]{40}$/', $result['device_token']);
 }
 ```
+
+> ✅ **VERIFIKASI (22 Des 2026):** pakai helper yang **sudah ada** di
+> `DevicePairingContractTest`: `gateTerminal(string $code): Terminal` (baris 275) &
+> `mapToGate(Terminal $terminal, int $kodeGate): void` (baris 288). Properti yang tersedia:
+> `$this->merchant` (baris 44), `$this->pairing` (baris 45). **TIDAK ADA** properti
+> `$this->terminal` / `$this->sector` / `$this->user` ⇒ jangan pakai.
+> `DevicePairingCode::create([...])` dipakai tanpa `created_by` (boleh null).
 
 **Step 2: jalankan test, harus gagal**
 ```bash
@@ -632,8 +647,16 @@ use Tests\TestCase;
  *
  * ⭐ Bedakan dari /dolan/v1/device/pairing:
  *   - pairing  : endpoint LAMA (kode 6 digit, 15 menit) — TETAP ADA.
+ *                Kontraknya TIDAK berubah: HTTP 200 + response.code ≠ 200.
  *   - claim    : endpoint BARU (kode 8 char, 24 jam) — device tak perlu
  *                tahu kode_gate; server yang menentukannya dari mapping.
+ *                Kontraknya BARU: HTTP status sebenarnya (401/404/409)
+ *                + body JSON berisi `response.code` & `response.message`.
+ *
+ * ⭐ Peta status (DevicePairingException::httpStatus()):
+ *   600 (invalidCode)          → HTTP 401
+ *   404 (terminalNotFound)     → HTTP 404
+ *   409 (stateConflict)        → HTTP 409
  */
 class DeviceClaimTest extends TestCase
 {
@@ -738,7 +761,8 @@ class DeviceClaimTest extends TestCase
     {
         $this->terminal->update(['active' => false]);
 
-        $this->claim()->assertStatus(403);
+        // ⭐ 409 (stateConflict), bukan 403 — `pairingCode` 409 → HTTP 409.
+        $this->claim()->assertStatus(409);
     }
 
     public function test_claim_menolak_terminal_yang_belum_petakan_wahana(): void
@@ -868,8 +892,13 @@ class DeviceClaimController extends Controller
                 (string) $data['sn'],
             );
         } catch (DevicePairingException $e) {
+            // ⭐ `pairingCode` 404/409 → HTTP 404/409; 600 → HTTP 401.
+            //    Endpoint pairing LAMA tetap HTTP 200 + response.code (tidak berubah).
             return response()->json([
-                'response' => ['code' => 600, 'message' => $e->getMessage()],
+                'response' => [
+                    'code' => $e->pairingCode,
+                    'message' => $e->getMessage(),
+                ],
             ], $e->httpStatus());
         }
 
@@ -907,11 +936,66 @@ public function httpStatus(): int
 }
 ```
 
-> ⚠️ **CEK DULU** (`grep -n "reason" backend/app/Exceptions/DevicePairingException.php`): kalau
-> class-nya tidak punya properti `$reason`, tambahkan constructor-nya
-> (`public function __construct(public readonly string $reason, string $message)`) dan
-> sesuaikan factory method `invalidCode()`/`invalidTerminal()`/`invalidMapping()`.
-> **Jangan sampai_rt** ketik constructor baru kalau aslinya sudah ada — baca file dulu.
+**✅ TERVERIFIKASI (22 Des 2026, baca file `app/Exceptions/DevicePairingException.php`):**
+class-nya **sudah punya** `public readonly int $pairingCode = 600` (bukan `$reason`).
+Artinya **JANGAN** tambah constructor/properties baru — pakai `pairingCode` yang ada.
+Tambahkan method `httpStatus()` **saja** (method baru, tidak mengubah constructor):
+
+```php
+/**
+ * ⭐ Status HTTP per jenis kegagalan pairing (dipakai endpoint claim).
+ *
+ * ⚠️ TIDAK mengubah kontrak `pairingCode` (dipakai `DolanResponse::business`).
+ * ⚠️ Endpoint `/dolan/v1/device/pairing` (LAMA) tetap mengembalikan HTTP 200
+ *    + `response.code` ≠ 200 ⇒ **TIDAK boleh ikut berubah**.
+ *    Endpoint `/dolan/v1/device/claim` (BARU) boleh HTTP 401/404/409 karena
+ *    client-nya baru & contract-nya sendiri.
+ */
+public function httpStatus(): int
+{
+    return match ($this->pairingCode) {
+        404 => 404,   // terminal tidak ditemukan
+        409 => 409,   // konflik state (mapping ambigu / belum dipetakan)
+        default => 401, // kode pairing salah / kedaluwarsa
+    };
+}
+```
+
+⭐ **Kontrak factory method** (`DevicePairingException.php:27-42` — sudah ada, JANGAN diubah):
+| Factory | pairingCode | Digunakan untuk |
+|:--|:--|:--|
+| `invalidCode(string $message)` | 600 | kode pairing salah/kedaluwarsa/ambigu |
+| `invalidMapping(string $message)` | 600 | mapping berubah / ambigu / belum dipetakan |
+| `invalidTerminal(string $message)` | 600 | terminal tidak ada / tidak aktif |
+
+⭐ **Karena `pairingCode` cuma 600**, pemisahan status HTTP untuk `claim` dilakukan
+**di dalam `claim()`** dengan melempar factory yang **sama** tetapi pesan berbeda, lalu
+`DeviceClaimController` memetakan ke status lewat `httpStatus()`. Agar bisa membedakan,
+**tambahkan 2 konstanta baru di `DevicePairingException`** (TIDAK mengubah yang lama):
+
+```php
+/** ⭐ Untuk endpoint claim: terminal tidak ditemukan. */
+public const PAIRING_TERMINAL_NOT_FOUND = 404;
+
+/** ⭐ Untuk endpoint claim: konflik state (mapping ambigu / belum dipetakan). */
+public const PAIRING_STATE_CONFLICT = 409;
+```
+
+lalu tambahkan 2 factory baru (yang lama TETAP ADA & tidak berubah):
+```php
+public static function terminalNotFound(string $message): self
+{
+    return new self(self::PAIRING_TERMINAL_NOT_FOUND, $message);
+}
+
+public static function stateConflict(string $message): self
+{
+    return new self(self::PAIRING_STATE_CONFLICT, $message);
+}
+```
+⇒ `httpStatus()` memetakan 404→404, 409→409, 600→401.
+**`invalidCode`/`invalidMapping`/`invalidTerminal` tetap 600** ⇒ endpoint pairing LAMA
+tetap HTTP 200 + response.code=600, **tanpa regresi**.
 
 Implementasi `claim()` di `DevicePairingService.php`:
 
@@ -940,16 +1024,16 @@ public function claim(string $terminalCode, string $code, string $sn): array
             ->first();
 
         if ($terminal === null) {
-            throw DevicePairingException::invalidTerminal('Terminal tidak ditemukan.');
+            throw DevicePairingException::terminalNotFound('Terminal tidak ditemukan.');
         }
         if (! $terminal->active) {
-            throw DevicePairingException::invalidTerminal('Terminal tidak aktif.');
+            throw DevicePairingException::stateConflict('Terminal tidak aktif.');
         }
 
         // ⭐ Kode gate dari mapping server (bukan dari device).
         $mappedGate = $this->mappedGateOf($terminal, (int) $terminal->merchant_id);
         if ($mappedGate === null) {
-            throw DevicePairingException::invalidMapping(
+            throw DevicePairingException::stateConflict(
                 'Terminal ini belum dipetakan ke wahana. Petakan di halaman Terminal.'
             );
         }
@@ -984,7 +1068,7 @@ public function claim(string $terminalCode, string $code, string $sn): array
 
         // ⭐ Mapping harus MASIH sama seperti saat kode diterbitkan.
         if ((int) $matched->kode_gate !== $mappedGate) {
-            throw DevicePairingException::invalidMapping(
+            throw DevicePairingException::stateConflict(
                 'Mapping gerbang sudah berubah. Minta kode pairing baru ke admin.'
             );
         }
@@ -1113,10 +1197,26 @@ public function test_wizard_tambah_terminal_membuat_kode_terminal_otomatis(): vo
 >     return $user;
 > }
 > ```
-> ⚠️ **VERIFIKASI** field yang dipakai `AdminWahanaController::store()` dan `AdminTerminalController::store()`
-> dengan `sed -n '53,140p' backend/app/Http/Controllers/Admin/AdminWahanaController.php` dan
-> `sed -n '109,140p' backend/app/Http/Controllers/Admin/AdminTerminalController.php` **sebelum** menulis
-> controller — nama field harus PERSIS sama, jangan menebak.
+**✅ TERVERIFIKASI (22 Des 2026) — nama field PERSIS:**
+
+`AdminWahanaController::store()` (baris 57-76) — WAJIB: `product_code` (unique),
+`product_name`, `sector_name`, `price`. OPSIONAL: `product_type`
+(`in:wahana,bundle,wahana_tambahan,event,deposit,ticket,voucher`),
+`category_id`, `duration_minutes`, `rental_deposit`, `quota_number`.
+⚠️ `store()` juga membuat **`ProductPrice`** (baris 104-111) — wizard WAJIB ikut
+membuatnya, kalau tidak harga historis hilang.
+
+`AdminTerminalController::store()` (baris 113-121) — WAJIB: `name`, `terminal_type_id`.
+OPSIONAL: `bank_code`, `bank_mid`, `bank_tid`, `online`, `active`.
+⚠️ `terminal_code` ada di form lama, tapi untuk wizard dibikin **opsional**
+(otomatis dari `AutoNumberService`).
+
+**Perubahan yang harus dilakukan pada controller LAMA (supaya form lama tetap jalan):**
+- `AdminWahanaController::store()`: `kode_gate` → `['nullable', 'integer', 'min:1', 'max:255', ...]`
+  + kalau null ⇒ isi dari `AutoNumberService::nextKodeGate()`.
+- `AdminTerminalController::store()`: `terminal_code` → `['nullable', 'string', 'max:50', ...]`
+  + kalau null ⇒ isi dari `AutoNumberService::nextTerminalCode()`.
+  (uniqness tetap dijaga DB + pengecekan existing, bukan hanya validasi Laravel.)
 
 **Step 2: jalankan, harus gagal**
 ```bash
@@ -1445,10 +1545,33 @@ private class FakeClaimApi(
 }
 ```
 
-> ⚠️ **VERIFIKASI** signature `ApiEnvelope` & `ApiResponse` + constructor `FakePairingApi` yang sudah ada:
-> `sed -n '1,60p' device-apps/shared/src/test/java/id/mdd/ticketing/shared/device/DevicePairingTest.kt`
-> dan `grep -n "data class ApiEnvelope" -A 8 device-apps/shared/src/main/java/id/mdd/ticketing/shared/api/*.kt`.
-> **Copy pola yang ada, jangan menebak.**
+**✅ TERVERIFIKASI (22 Des 2026) — signature PERSIS:**
+```kotlin
+// shared/src/main/java/id/mdd/ticketing/shared/api/ApiEnvelope.kt:16-29
+data class ApiEnvelope<T>(
+    @SerialName("data") val data: T? = null,
+    @SerialName("response") val response: ApiResponse? = null,
+    @SerialName("errors") val errors: List<ApiError> = emptyList(),
+)
+data class ApiResponse(
+    @SerialName("code") val code: Int = 0,
+    @SerialName("message") val message: String = "",
+    @SerialName("host_timestamp") val hostTimestamp: String = "",
+    @SerialName("ip") val ip: String = "",
+    @SerialName("latency") val latency: Double = 0.0,
+)
+```
+⭐ **PENTING:** `ApiResponse` **nullable** (`response: ApiResponse?`) ⇒ selalu pakai
+safe-call `envelope.response?.code`.
+⭐ Pola validasi kredensial + pesan error **sudah ada & terbukti** di
+`DevicePairingClient.pair()` (`DevicePairingApi.kt:88-158`) — **COPY persis**:
+validasi `baseUrl` berakhir `/`, prefix http(s), `code` regex, `sn` tidak kosong;
+lalu cek `response?.code != 200` → `Failure(message)`; kalau 200 → validasi
+`credentials.kodeGate`/`terminalCode`/`mid`/`deviceToken.length == 40`/
+`sharedKeyHex.matches(Regex("^[0-9A-Fa-f]{48}$"))`/`sn` → `Success`.
+⭐ Untuk `claim`: **tidak ada** cek `credentials.kodeGate != kodeGate` (device tak
+kirim kode_gate) — cukup `kodeGate > 0`.
+⭐ `HttpException` handling: 429 → "Terlalu banyak percobaan…", selain itu → pesan HTTP.**
 
 **Step 2:** jalankan → harus gagal (class belum ada)
 ```bash
