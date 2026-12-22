@@ -36,7 +36,12 @@
                 </a>
             @endforeach
 
-            <span class="ml-auto text-xs text-slate-500">
+            <a href="{{ route('admin.setup') }}"
+               class="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-900">
+                ⭐ Wizard Setup
+            </a>
+
+            <span class="text-xs text-slate-500">
                 {{ $terminals->count() }} terminal ditampilkan
             </span>
         </div>
@@ -48,6 +53,7 @@
             <h2 class="text-base font-semibold text-indigo-900">Kode pairing device</h2>
             <p class="mt-1 text-sm text-indigo-800">
                 Masukkan kode ini di tablet gerbang (layar Setup Device → "Kode pairing").
+                Berlaku <strong>24 jam</strong> dan <strong>sekali pakai</strong>.
                 Berlaku sampai <span class="font-semibold">{{ session('pairing_expires_at') }}</span> WIB
                 dan <span class="font-semibold">hanya bisa dipakai sekali</span>.
             </p>
@@ -212,8 +218,8 @@
                                 </details>
 
                                 {{-- ⭐ FASE 4 (Opsi A) — kode pairing device.
-                                     Hanya untuk terminal bertipe Gate. Kode 6 digit,
-                                     berlaku 15 menit, SEKALI PAKAI. --}}
+                                     Hanya untuk terminal bertipe Gate. Kode 8 karakter,
+                                     berlaku 24 jam, SEKALI PAKAI. --}}
                                 @if (strtolower((string) ($terminal->terminalType?->name ?? '')) === 'gate')
                                     <form method="POST" class="mt-1"
                                           action="{{ route('admin.terminal.pairing-code', $terminal->id) }}">

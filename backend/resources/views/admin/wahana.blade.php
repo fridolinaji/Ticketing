@@ -18,7 +18,20 @@
 
     {{-- ══ Daftar wahana ═════════════════════════════════════════════ --}}
     <div class="rounded-lg border border-slate-200 bg-white p-5">
-        <h2 class="text-base font-semibold text-slate-800">Daftar Wahana</h2>
+        <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+                <h2 class="text-base font-semibold text-slate-800">Daftar Wahana</h2>
+                <p class="mt-1 text-sm text-slate-500">
+                    ⭐ Setup cepat &amp; bebas salah: pakai
+                    <a href="{{ route('admin.setup') }}" class="font-semibold underline">Wizard Setup</a>
+                    — kode gate dibuat otomatis.
+                </p>
+            </div>
+            <a href="{{ route('admin.setup') }}"
+               class="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-900">
+                ⭐ Wizard Setup
+            </a>
+        </div>
         <p class="mt-1 text-sm text-slate-500">
             Satu wahana = satu produk + satu sektor (kode gate &amp; kuota).
             Kode gate dipakai bridge untuk memotong kuota di kartu.

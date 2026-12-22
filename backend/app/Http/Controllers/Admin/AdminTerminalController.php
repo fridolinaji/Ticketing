@@ -246,7 +246,7 @@ class AdminTerminalController extends Controller
      * ⭐ FASE 4 (Opsi A) — Terbitkan KODE PAIRING untuk satu terminal Gate.
      *
      * Admin/teknisi klik "Kode pairing" di halaman Terminal ⇒ server membuat
-     * kode 6 digit yang berlaku 15 menit & hanya bisa dipakai SEKALI.
+     * kode 8 karakter yang berlaku 24 JAM & hanya bisa dipakai SEKALI.
      *
      * ⭐ Kode ditampilkan **SEKALI** (flash message) — setelah itu tidak bisa
      *   dibaca lagi, karena di DB hanya tersimpan HASH (bcrypt).
@@ -307,7 +307,7 @@ class AdminTerminalController extends Controller
 
         // ⭐ Kode hanya SEKALI di flash. Tidak ada token/shared key di sini.
         return back()
-            ->with('status', 'Kode pairing untuk '.$model->terminal_code.' berhasil dibuat (berlaku 15 menit, sekali pakai).')
+            ->with('status', 'Kode pairing untuk '.$model->terminal_code.' berhasil dibuat (berlaku 24 jam, sekali pakai).')
             ->with('pairing_code', $issued['code'])
             ->with('pairing_expires_at', $issued['expires_at']->format('Y-m-d H:i:s'));
     }

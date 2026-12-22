@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin\AdminCardLedgerController;
 use App\Http\Controllers\Admin\AdminDeviceController;
+use App\Http\Controllers\Admin\AdminSetupWizardController;
 use App\Http\Controllers\Admin\AdminTerminalController;
 use App\Http\Controllers\Admin\AdminWahanaController;
 use App\Http\Controllers\Admin\DashboardController;
@@ -199,6 +200,26 @@ Route::middleware('auth')->group(function () {
             ->name('admin.wahana.store');
         Route::put('/admin/wahana/{product}/update', [AdminWahanaController::class, 'update'])
             ->name('admin.wahana.update');
+    });
+
+    // ═══════════════════════════════════════════════════════════════════
+    // ⭐ WIZARD SETUP (design doc 22 Des 2026, D2).
+    //
+    // ⭐ 1 wizard, 4 langkah — menggantikan form terpisah yang bikin bingung.
+    //   `kode_gate` & `terminal_code` DIBUAT OTOMATIS ⇒ manusia tak pilih nomor.
+    //
+    // ⭐ Permission: salah satu dari master.terminal / master.gate / master.sector
+    //   (satu wizard mencakup terminal, gate, dan wahana).
+    // ═══════════════════════════════════════════════════════════════════
+    Route::middleware(['license', 'permission:master.terminal,master.gate,master.sector'])->group(function () {
+        Route::get('/admin/setup', [AdminSetupWizardController::class, 'index'])
+            ->name('admin.setup');
+        Route::post('/admin/setup/wahana', [AdminSetupWizardController::class, 'storeWahana'])
+            ->name('admin.setup.wahana.store');
+        Route::post('/admin/setup/terminal', [AdminSetupWizardController::class, 'storeTerminal'])
+            ->name('admin.setup.terminal.store');
+        Route::post('/admin/setup/mapping', [AdminSetupWizardController::class, 'storeMapping'])
+            ->name('admin.setup.mapping.store');
     });
 
     // ── Device (read-only monitoring tablet/bridge) ───────────────────
