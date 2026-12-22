@@ -16,6 +16,93 @@ ulang dengan payload identik APK.
 **Tech Stack:** PHP 8.5 / Laravel (PostgreSQL) · Kotlin + Retrofit + OkHttp (Android 7.1) · Gradle 8.13
 
 **Tanggal:** 2026-12-22 · **Milik:** Hermes · **Untuk:** Aji
+
+---
+
+## 🏁 STATUS EKSEKUSI (terbarui 22 Des 2026, setelah Fase 1–4)
+
+### ✅ Fase 1 — Harness flow · **6/6 hijau** · commit `0cde37c`
+`backend/tests/Feature/Device/DeviceFlowContractTest.php` — 6 skenario, 37 assertions:
+flow penuh (register → inquiry → confirm → deduct → cek saldo → fail-closed) + 2 regresi
+401 (confirm/deduct tanpa `username`) + auto-resolve `kode_gate` (1 mapping) + penolakan
+mapping ambigu + `approval_code` kosong.
+
+### ✅ Fase 2 — Fix payload APK · **5/5 hijau** · commit `c52760c`
+| File | Fix |
+|:--|:--|
+| `PrepaidDtos.kt` | `username` → `TopupConfirmRequest` + `DeductPrepaidRequest`; `kode_gate` → `TopupInquiryRequest` |
+| `LoketViewModel.kt` | Kirim `username` & `kodeGate`; `loadKodeGate()` dari `dolan/v1/gate/sync`; guard `approvalCode` kosong |
+| `LoketRepository.kt` | `fetchKodeGate(tid)` — **dari server, bukan hardcode** |
+| `DeviceKeyReadiness.kt` | Tambah interface `KeyReadinessGate` (agar bisa di-fake di unit test) |
+
+**2 koreksi desain yang terbukti lewat test (bukan asumsi):**
+1. ⛔ Guard `kode_gate <= 0` **berlebihan** — server sudah fail-closed sendiri (auto-resolve
+   kalau 1 mapping, tolak 1025 kalau ambigu). Diganti `_kodeGateKnown`: blokir HANYA kalau
+   sync **berhasil** dan hasilnya ambigu. Kalau sync gagal → biarkan server memutuskan.
+2. ⛔ Guard re-pairing SN **salah desain** — device replacement itu **sah** (kode pairing
+   diterbitkan admin, sekali pakai; 2 test existing membuktikan rotasi SN adalah jalur
+   resmi). Diganti jadi **audit** `reason=replaced_sn` — ada jejak, tidak memblokir.
+
+### ✅ Fase 3 — Kontrak pairing · **8/8 hijau**
+- Token device **alfanumerik**: `Str::password(40, true, true, false, false)` (tanpa simbol/spasi).
+- Validasi pairing ⇒ **422 JSON** (bukan 302 redirect).
+- Jejak **device replacement** ⇒ `audit_logs.reason = replaced_sn`; SN lama tidak keluar ke device.
+- Test: `backend/tests/Feature/Device/DevicePairingContractTest.php` (8 skenario).
+
+### ✅ Fase 4 — Rebuild APK + docs · commit `8a757f8`
+- `versionCode` 1→2 · `versionName` 0.2.0 (gate + loket) — **BUILD SUCCESSFUL**.
+- Signature tetap `CN=tkl-ecopark-pilot` (upgrade in-place aman) · CA asset `ticketing-ca.crt` ada.
+- **Bukti field flow masuk DEX** (parser string pool DEX — `strings` ASCII tidak bisa baca
+  MUTF-8 DEX, jadi tidak boleh dipakai sebagai alat bukti):
+  ```
+  LOKET: ['approval_code', 'kodeGate', 'kode_gate', 'username']  → SEMUA ADA ✓
+  GATE : ['approval_code', 'kodeGate', 'kode_gate', 'username']  → SEMUA ADA ✓
+  ```
+- Panduan: hapus langkah install CA manual · `kode_gate` 1→2 · tabel error→tindakan.
+- **BARU** `deploy/docs/verify-apk-connectivity.sh` — 4 lapis (TCP/TLS/HTTP/route flow),
+  sudah diuji ke server klien ⇒ **EXIT=0** (TLS `tls_verify=0`, `api/health` JSON,
+  5 endpoint flow hidup: 4× 401 terlindungi + `device/pairing` 422).
+
+### 📦 Fase 5 — Paket `2026-12-22` (selesai, tanpa tablet)
+`deploy/dist/staging-apk-client/Ticketing-Wahana-APK-2026-12-22/` — 8 file, `sha256sum -c`
+semua **OK**:
+```
+539ed0b3a6b99e8c…  APK/gate-release.apk      (= sha build output)
+4f612c1e15bdd0f4…  APK/loket-release.apk     (= sha build output)
+bf4bc311250d76ee…  CA/ca.crt                 (= CA repo = CA bundle APK)
+f15946364158df12…  Dokumen/Panduan-…-APK.md  (= panduan repo)
+252451e4d8f0b3c7…  Dokumen/Panduan-…-APK.html
+59457422f19b87ad…  README.txt
+571553bb8f592fb1…  Tool-Server/provision-device.php (= repo)
+8e866357cd2abb7d…  Tool-Server/verify-apk-connectivity.sh (= repo)
+```
+Backup paket lama: `Ticketing-Wahana-APK-2026-12-21-BACKUP-20261222-115702` (8 file, sha identik).
+
+> ℹ️ Paket **tidak** masuk git — `/deploy/dist/` di-gitignore (memang begitu sejak awal,
+> tidak pernah di-commit). Paket didistribusikan lewat file system.
+
+### 📏 Baseline test terukur (22 Des 2026, satu suite per sekali)
+| Suite | Hasil |
+|:--|:--|
+| backend `tests/Feature/Device` | **49/49** (160 assertions) |
+| backend `tests/Feature/Card` | **132/132** (427) |
+| backend `tests/Feature/Prepaid` | **46/46** (253) |
+| device-apps (full `gradle test`) | **1196/1196**, 0 failure, BUILD SUCCESSFUL |
+
+### ⛔ Yang MASIH belum — butuh tablet / keputusan Aji
+| Item | Status | Kenapa belum |
+|:--|:--|:--|
+| **Uji flow di tablet klien** | ⛔ tertunda | Tablet tidak di tangan Aji |
+| **Deploy fix backend ke server klien** | ⛔ belum | Fix backend (token alfanumerik, 422 JSON, audit `replaced_sn`) ada di repo tapi **belum di-deploy**. Fix payload APK TIDAK butuh deploy server (kode server = repo, sha identik) |
+| Mapping 99 terminal | ❌ belum | Di luar cakupan plan ini |
+| Durable offline queue Gate | ❌ belum | Di luar cakupan |
+| **Lisensi server klien** | ⚠️ **6 hari lagi** | `berlaku s/d 2026-12-28 23:59 WIB` — perpanjangan perlu diproses terpisah |
+
+### 🔒 Catatan keamanan & bukti
+- **Tidak ada deploy** ke server klien. Tidak ada data produksi disentuh (semua query DB server **read-only**).
+- Data uji DB lokal **bersih**: terminal/kartu/transaksi `E2E-*` & `AUTO-*` dihapus (0 baris).
+- **Fix payload APK** tidak butuh deploy server: sha `routes/prepaid.php` server = repo (`A23A8F3A2E1F`) ⇒ fix repo otomatis berlaku.
+- Server klien `POST /dolan/v1/device/pairing` sudah balas **422 JSON** (bukan 302) ⇒ bug redirect **tidak terjadi** di server itu; fix di repo tetap benar sebagai proteksiacross versi framework.
 **Repo:** `/home/hype_amd/workspace/ticketing-wahana` · branch `main`
 **Versi:** v2 (menggantikan v1 — lihat § Jawaban atas pertanyaan Aji)
 **Arsip v1:** `2026-12-22-perbaikan-komunikasi-apk-server-lokal.v1.md`
@@ -806,3 +893,9 @@ git commit -m "build(client): paket APK 2026-12-22 (flow payload fix, versionCod
 | 11 | Paket `2026-12-22` utuh | `sha256sum -c SHA256SUMS` → semua OK |
 | 12 | Baseline tak regresi | Device 43 · Card 132 · Prepaid 46 |
 | 13 | ⛔ **Flow jalan di tablet klien** | **Butuh tablet** — Fase 5.3, belum bisa 22 Des |
+| 14 | ✅ Harness flow otomatis | `DeviceFlowContractTest` 6/6 |
+| 15 | ✅ Test kontrak payload APK | `LoketFlowPayloadTest` 5/5 |
+| 16 | ✅ Test kontrak pairing | `DevicePairingContractTest` 8/8 |
+| 17 | ✅ APK `versionCode 2` + field flow di DEX | parser string pool DEX → `username`/`kode_gate`/`approval_code` ada di LOKET & GATE |
+| 18 | ✅ Skrip diagnosis teruji ke server klien | `verify-apk-connectivity.sh` → EXIT=0 |
+| 19 | ✅ Paket `2026-12-22` utuh | `sha256sum -c` → 8/8 OK |
