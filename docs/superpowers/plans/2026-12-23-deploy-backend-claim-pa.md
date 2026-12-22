@@ -125,3 +125,62 @@ Kalau ada verification yang gagal:
 
 ⚠️ **Deploy ≠ selesai.** Yang terbukti setelah deploy = **server siap**. Yang
 belum terbukti = **device bisa pairing di lapangan**.
+
+---
+
+## 📍 Status Deploy — TERBLOKIR (23 Des 2026, ~15:55 WIB)
+
+### ⛔ Blocker: SERVER KLIEN OFFLINE
+
+| Bukti | Hasil |
+|:--|:--|
+| `tailscale status` | `100.126.73.43 win-0tt3geqp005.tail1ddce4.ts.net` ⇒ **offline, last seen 2h ago** |
+| `tailscale status --json` | `Online: False`, `LastSeen: 2026-12-22T06:33:07.1Z` (= 22 Des **13:33 WIB**) |
+| `tailscale ping` (2×) | timeout, timeout |
+| TCP 22/443/80 ke `100.126.73.43` | semua timeout (bukan refused) |
+| TCP 22/443 ke `192.168.2.8` (LAN) | timeout — WSL ada di `192.168.1.x`, LAN klien `192.168.2.0/24` tak di-rout |
+| `ping 100.66.38.93` (peer lain) | **PING OK** ⇒ **Tailscale sehat**, masalahnya khusus node klien |
+
+**Interpretasi:** node Tailscale di server klien tidak terhubung sama sekali
+(`tx > 0, rx = 0` ⇒ paket kita masuk tapi tak pernah dibalas). Kemungkinan
+mesin mati / mati listrik / jaringan LAN klien turun / Tailscale service
+berhenti. ⛔ **Ini di luar kendali & di luar cakupan kode.**
+
+### ✅ Yang SUDAH siap (tinggal 1 perintah begitu server hidup)
+
+| Item | Status |
+|:--|:--|
+| Bundle deploy 13 file | ✅ `deploy/dist/deploy-stage-claim-pa/` — `php -l` **13/13 No syntax errors** |
+| `SHA256SUMS` bundle | ✅ 13 entri |
+| Plan deploy | ✅ dokumen ini (backup → staging → deploy → verify → audit → cleanup) |
+| Paket APK 0.3.0 | ✅ `deploy/dist/staging-apk-client/Ticketing-Wahana-APK-2026-12-23/` — `sha256sum -c` 8/8 OK |
+| Backup paket lama | ✅ `Ticketing-Wahana-APK-2026-12-22-BACKUP-20261222-160000` |
+
+### ⏭️ Langkah berikutnya (saat server hidup)
+
+```bash
+# 1) Cek hidup dulu
+python3 ~/.hermes/profiles/ticketing/tools/ssh_exec.py "cd /d /Aplikasi/Ticketing/app && git log --oneline -1"
+
+# 2) PREFLIGHT — bandingkan commit server vs repo, cek signature & kolom DB
+# 3) BACKUP  — 13 file + pg_dump + rollback-manifest.txt
+# 4) STAGING — upload bundle, php -l tiap file
+# 5) DEPLOY  — salin file
+# 6) VERIFY  — SHA match, route:list, health, uji claim (DB::transaction + ROLLBACK)
+# 7) AUDIT   — residue test = 0, credential aktif tak berubah
+# 8) CLEANUP — hapus staging
+```
+
+### ⚠️ Catatan risiko
+
+- Server **mati 2 jam** ⇒ kemungkinan ada state setengah jadi (mis. reboot
+  saat Tailscale start). **PREFLIGHT wajib** cek `git status` server & kolom
+  DB sebelum deploy apa pun.
+- `device_pairing_codes` & `audit_logs` **tak boleh** diubah sepihak.
+- Semua uji mutasi wajib `DB::transaction` + `ROLLBACK` ⇒ **residue test = 0**.
+
+### 🔁 Deploy otomatis (checkpoint)
+
+Deploy **tidak** diotomatisasi lewat cron — server-nya offline dan deploy
+membutuhkan keputusan (backup → verify → rollback). Aji menyalakan
+server ⇒ jalankan manual.
