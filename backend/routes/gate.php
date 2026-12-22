@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\Device\DeviceClaimController;
 use App\Http\Controllers\Api\Device\DevicePairingController;
 use App\Http\Controllers\Api\Gate\GateCardController;
 use App\Http\Controllers\Api\Gate\GateController;
@@ -30,6 +31,17 @@ use Illuminate\Support\Facades\Route;
 //   (120/menit per terminal) — terlalu longgar untuk endpoint ini.
 Route::post('/dolan/v1/device/pairing', [DevicePairingController::class, 'pair'])
     ->middleware('throttle:pairing');
+
+// ⭐⭐⭐ CLAIM (P-A) — design doc 22 Des 2026, Task 1.3.
+//
+// Device cukup mengirim KODE TERMINAL + KODE PAIRING; `kode_gate`
+// ditentukan server dari mapping `gate_sectors` (fail-closed kalau ambigu).
+// Endpoint `pairing` di atas TETAP ADA untuk device lapangan.
+//
+// `throttle:claim` = 5 percobaan/menit per (terminal_code + IP) ⇒ satu
+// terminal tak bisa dikunci dari IP lain.
+Route::post('/dolan/v1/device/claim', [DeviceClaimController::class, 'claim'])
+    ->middleware('throttle:claim');
 
 Route::middleware(['device.auth', 'throttle:device'])->group(function () {
     Route::post('/dolan/v1/ticket/inquiry', [TicketController::class, 'inquiry']);

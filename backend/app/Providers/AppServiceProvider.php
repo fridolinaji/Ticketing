@@ -42,6 +42,14 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by('pairing:'.$request->ip());
         });
 
+        // ⭐ Claim device (P-A) — 5 percobaan/menit per (terminal_code + IP).
+        //   Kunci per terminal ⇒ satu terminal tak bisa dikunci dari IP lain.
+        RateLimiter::for('claim', function (Request $request) {
+            $key = 'claim:'.strtoupper((string) $request->input('terminal_code')).'|'.$request->ip();
+
+            return Limit::perMinute(5)->by($key);
+        });
+
         // ⭐ P0-6 — AUDIT KEAMANAN: route login TIDAK punya rate limit
         //   ⇒ brute force password tak terbatas. Batasi 5 percobaan/menit
         //   per (IP + username) ✓.

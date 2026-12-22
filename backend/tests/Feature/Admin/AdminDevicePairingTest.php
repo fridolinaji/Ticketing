@@ -84,7 +84,11 @@ class AdminDevicePairingTest extends TestCase
         $session = $response->getSession();
 
         $this->assertNotNull($session->get('pairing_code'));
-        $this->assertMatchesRegularExpression('/^\d{6}$/', (string) $session->get('pairing_code'));
+        // ⭐ 22 Des 2026: pairing code 8 karakter alfanumerik (bukan 6 digit).
+        $this->assertMatchesRegularExpression(
+            '/^[A-Za-z0-9]{8}$/',
+            (string) $session->get('pairing_code')
+        );
     }
 
     public function test_kode_pairing_tidak_muncul_setelah_refresh_halaman(): void
@@ -97,7 +101,8 @@ class AdminDevicePairingTest extends TestCase
 
         $issued->assertRedirect();
         $code = (string) $issued->getSession()->get('pairing_code');
-        $this->assertMatchesRegularExpression('/^\d{6}$/', $code);
+        // ⭐ 22 Des 2026: pairing code 8 karakter alfanumerik (bukan 6 digit).
+        $this->assertMatchesRegularExpression('/^[A-Za-z0-9]{8}$/', $code);
 
         $firstView = $this->actingAs($this->admin)->get('/admin/terminal');
         $firstView->assertOk()->assertSee($code);
