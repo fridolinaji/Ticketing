@@ -1,11 +1,14 @@
 # Design Doc — Penyederhanaan Setup & Provisioning Gate & Loket
 
-**Status:** DRAFT — menunggu persetujuan Aji
+**Status:** ✅ **DISETUJUI Aji 22 Des 2026** · plan implementasi: `docs/superpowers/plans/2026-12-22-sederhanakan-setup-provisioning-gate-loket.md`
 **Tanggal:** 22 Des 2026
 **Milik:** Hermes · **Untuk:** Aji (klien eksternal: TamanWahana)
 **Konteks:** `Diskusi-Provisioning-User-Account-2026-12-22.md` (catatan brainstorming)
 
-> ⚠️ **Belum ada kode yang ditulis.** Dokumen ini untuk persetujuan dulu.
+> ✅ **Disetujui Aji 22 Des 2026.** Keputusan D1–D5 sudah ditutup (lihat tabel §9). Plan implementasi:
+> `docs/superpowers/plans/2026-12-22-sederhanakan-setup-provisioning-gate-loket.md`
+> (mirror vault: `Plan-Sederhanakan-Setup-Provisioning-2026-12-22.md`)
+> ⚠️ **Belum ada kode produk yang ditulis** — status implementasi ada di plan.
 > Semua klaim di bawah sudah diverifikasi terhadap kode (path:line dicantumkan).
 
 ---
