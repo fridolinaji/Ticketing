@@ -198,7 +198,7 @@ class LoketCardValidationDebounceTest {
         // `CardReady` ⇒ panel "Pilih nominal di atas." hilang ⇒ kasir
         // mengira scan pertama gagal dan scan kartu lagi.
         val api = GatedAmountsPrepaidApi()
-        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01", username = "kasir01")
 
         // Load nominal masih TERTAHAN di gerbang.
         vm.onCardTyped("DEV-TEST-0001")
@@ -226,7 +226,7 @@ class LoketCardValidationDebounceTest {
     @Test
     fun `ketik 13 karakter hanya memicu satu request validasi`() = runTest(dispatcher) {
         val api = CountingPrepaidApi()
-        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01", username = "kasir01")
 
         val target = "DEV-TEST-0001"
         for (i in 1..target.length) {
@@ -245,7 +245,7 @@ class LoketCardValidationDebounceTest {
     @Test
     fun `validasi belum jalan sebelum debounce lewat`() = runTest(dispatcher) {
         val api = CountingPrepaidApi()
-        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01", username = "kasir01")
 
         vm.onCardTyped("DEV-TEST-0001")
         advanceTimeBy(LoketViewModel.CARD_VALIDATE_DEBOUNCE_MS - 100)
@@ -256,7 +256,7 @@ class LoketCardValidationDebounceTest {
     @Test
     fun `request memakai nomor lengkap terakhir bukan prefix`() = runTest(dispatcher) {
         val api = CountingPrepaidApi()
-        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01", username = "kasir01")
 
         vm.onCardTyped("DEV")
         advanceTimeBy(300)
@@ -269,7 +269,7 @@ class LoketCardValidationDebounceTest {
     @Test
     fun `nomor kartu kosong tidak memicu request`() = runTest(dispatcher) {
         val api = CountingPrepaidApi()
-        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01", username = "kasir01")
 
         vm.onCardTyped("")
         advanceUntilIdle()
@@ -296,7 +296,7 @@ class LoketCardValidationDebounceTest {
     @Test
     fun `saldo di state CardReady diambil dari card_balance bukan card_deposit_amount`() = runTest(dispatcher) {
         val api = CountingPrepaidApi()
-        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01", username = "kasir01")
 
         vm.onCardTyped("DEV-TEST-0001")
         advanceUntilIdle()
@@ -316,7 +316,7 @@ class LoketCardValidationDebounceTest {
     @Test
     fun `state CardReady tercapai setelah debounce`() = runTest(dispatcher) {
         val api = CountingPrepaidApi()
-        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01", username = "kasir01")
 
         vm.onCardTyped("DEV-TEST-0001")
         advanceUntilIdle()
@@ -328,7 +328,7 @@ class LoketCardValidationDebounceTest {
     @Test
     fun `ketik lanjutan setelah validasi tidak menambah request`() = runTest(dispatcher) {
         val api = CountingPrepaidApi()
-        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01", username = "kasir01")
 
         vm.onCardTyped("DEV-TEST-0001")
         advanceUntilIdle()
@@ -343,7 +343,7 @@ class LoketCardValidationDebounceTest {
     @Test
     fun `cardNumber observable dan langsung mengikuti ketikan`() = runTest(dispatcher) {
         val api = CountingPrepaidApi()
-        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01", username = "kasir01")
 
         // ⚠️ Ini yang dulu SALAH: `cardNumber` cuma `var` biasa ⇒ Compose
         // tidak observing-nya ⇒ text field di tablet hanya menampilkan
@@ -358,7 +358,7 @@ class LoketCardValidationDebounceTest {
     @Test
     fun `reset mengembalikan cardNumber ke kosong`() = runTest(dispatcher) {
         val api = CountingPrepaidApi()
-        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01", username = "kasir01")
 
         vm.onCardTyped("DEV-TEST-0001")
         advanceUntilIdle()
@@ -370,7 +370,7 @@ class LoketCardValidationDebounceTest {
     @Test
     fun `nomor ternormalisasi dari server disinkronkan ke field`() = runTest(dispatcher) {
         val api = CountingPrepaidApi()
-        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01", username = "kasir01")
 
         vm.onCardTyped("dev-test-0001")
         advanceUntilIdle()
@@ -388,7 +388,7 @@ class LoketCardValidationDebounceTest {
         // hilang begitu kartu tervalidasi ⇒ kasir terjebak. Nominal harus
         // tetap ada di StateFlow terpisah.
         val api = CountingPrepaidApi()
-        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01", username = "kasir01")
 
         advanceUntilIdle()
         assertEquals(
@@ -411,7 +411,7 @@ class LoketCardValidationDebounceTest {
     @Test
     fun `nominal tidak dimuat ulang berulang saat kartu diketik`() = runTest(dispatcher) {
         val api = CountingPrepaidApi()
-        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01")
+        val vm = LoketViewModel(LoketRepository(api), mid = "ECOPARK", tid = "GATE01", username = "kasir01")
 
         advanceUntilIdle()
         val afterInit = api.amountCalls

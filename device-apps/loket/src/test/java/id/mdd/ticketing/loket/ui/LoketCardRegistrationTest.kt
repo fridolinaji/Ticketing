@@ -199,6 +199,7 @@ class LoketCardRegistrationTest {
         coordinator: LoketCardCoordinator?,
         dispatcher: kotlinx.coroutines.CoroutineDispatcher,
     ) = LoketViewModel(
+        username = "kasir01",
         repository = LoketRepository(api),
         mid = "ECOPARK",
         tid = "GATE01",

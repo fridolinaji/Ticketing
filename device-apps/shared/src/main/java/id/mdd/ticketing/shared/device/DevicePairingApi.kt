@@ -169,3 +169,25 @@ fun PairingCredentials.toDeviceSettings(
     sn = sn,
     sharedKeyHex = sharedKeyHex.uppercase(),
 )
+
+/**
+ * ⭐ Peta kredensial CLAIM (P-A) → `DeviceSettings` (22 Des 2026, Task 3.2).
+ *
+ * Sama seperti `PairingCredentials.toDeviceSettings`, tapi untuk
+ * `ClaimCredentials` dari endpoint `/dolan/v1/device/claim`.
+ *
+ * ⭐ `kode_gate` TIDAK disimpan di `DeviceSettings` — runtime device
+ *   mengambilnya dari server saat sync (`GateApi.sync`).
+ */
+fun ClaimCredentials.toDeviceSettings(
+    baseUrl: String,
+    previous: DeviceSettings,
+): DeviceSettings = previous.copy(
+    // ⭐ Base URL WAJIB berakhir `/` (kontrak ApiClientFactory.retrofit).
+    baseUrl = baseUrl.trim().let { if (it.endsWith('/')) it else "$it/" },
+    mid = mid,
+    tid = terminalCode,
+    deviceToken = deviceToken,
+    sn = sn,
+    sharedKeyHex = sharedKeyHex.uppercase(),
+)

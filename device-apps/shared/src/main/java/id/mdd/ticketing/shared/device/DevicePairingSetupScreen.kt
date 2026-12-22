@@ -36,11 +36,11 @@ import kotlinx.coroutines.launch
 fun DeviceSetupScreen(
     initial: DeviceSettings,
     deviceSn: String,
-    pairingClient: DevicePairingClient,
+    claimClient: DeviceClaimClient,
     onSave: suspend (DeviceSettings) -> Unit,
 ) {
     var baseUrl by remember { mutableStateOf(initial.baseUrl) }
-    var kodeGateText by remember { mutableStateOf("") }
+    var terminalCode by remember { mutableStateOf("") }
     var pairingCode by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -48,9 +48,10 @@ fun DeviceSetupScreen(
     val normalizedBaseUrl = baseUrl.trim()
     val baseUrlValid = (normalizedBaseUrl.startsWith("http://") || normalizedBaseUrl.startsWith("https://")) &&
         normalizedBaseUrl.endsWith('/')
-    val kodeGate = kodeGateText.toIntOrNull()
-    val pairingCodeValid = pairingCode.matches(Regex("^\\d{6}$"))
-    val formValid = baseUrlValid && kodeGate != null && kodeGate > 0 && pairingCodeValid && deviceSn.isNotBlank()
+    val normalizedTerminal = terminalCode.trim()
+    // ⭐ 6 digit (LAMA) atau 8 karakter (BARU) — device lapangan tidak boleh mati.
+    val pairingCodeValid = pairingCode.matches(Regex("^(\\d{6}|[A-Za-z0-9]{8})$"))
+    val formValid = baseUrlValid && normalizedTerminal.isNotBlank() && pairingCodeValid && deviceSn.isNotBlank()
     val scope = rememberCoroutineScope()
 
     Column(
@@ -60,9 +61,9 @@ fun DeviceSetupScreen(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Provisioning Gerbang", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("Provisioning Device", fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text(
-            "Masukkan Base URL server, Kode Gate, dan Kode Pairing dari admin. " +
+            "Masukkan Base URL server, Kode Terminal, dan Kode Pairing dari admin. " +
                 "Token, terminal, dan shared key akan diisi otomatis.",
             fontSize = 13.sp,
         )
@@ -84,15 +85,16 @@ fun DeviceSetupScreen(
         )
 
         OutlinedTextField(
-            value = kodeGateText,
+            value = terminalCode,
             onValueChange = { value ->
-                kodeGateText = value.filter(Char::isDigit).take(6)
+                // ⭐ Kode terminal = huruf + angka (mis. GTE-01, LOKET1).
+                terminalCode = value.uppercase().filter { it.isLetterOrDigit() || it == '-' }.take(20)
                 error = null
             },
-            label = { Text("Kode Gate *") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            isError = kodeGateText.isNotBlank() && (kodeGate == null || kodeGate < 1),
-            supportingText = { Text("Kode wahana yang dipetakan ke gerbang ini") },
+            label = { Text("Kode Terminal *") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+            isError = terminalCode.isNotBlank() && terminalCode.trim().isEmpty(),
+            supportingText = { Text("Kode terminal dari admin, contoh GTE-01") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             enabled = !busy,
@@ -101,13 +103,14 @@ fun DeviceSetupScreen(
         OutlinedTextField(
             value = pairingCode,
             onValueChange = { value ->
-                pairingCode = value.filter(Char::isDigit).take(6)
+                // ☐ Alfanumerik, tanpa simbol & tanpa spasi (aman diketik/salin).
+                pairingCode = value.uppercase().filter { it.isLetterOrDigit() }.take(8)
                 error = null
             },
             label = { Text("Kode Pairing *") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             isError = pairingCode.isNotEmpty() && !pairingCodeValid,
-            supportingText = { Text("6 digit, berlaku 15 menit, hanya dapat dipakai sekali") },
+            supportingText = { Text("8 karakter, berlaku 24 jam, hanya dapat dipakai sekali") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             enabled = !busy,
@@ -121,21 +124,21 @@ fun DeviceSetupScreen(
 
         Button(
             onClick = {
-                val gate = kodeGate ?: return@Button
                 error = null
                 busy = true
                 scope.launch {
-                    when (val outcome = pairingClient.pair(
+                    // ⭐ CLAIM (P-A): device tak perlu tahu kode_gate.
+                    when (val outcome = claimClient.claim(
                         baseUrl = normalizedBaseUrl,
-                        kodeGate = gate,
+                        terminalCode = normalizedTerminal,
                         code = pairingCode,
                         sn = deviceSn,
                     )) {
-                        is PairingOutcome.Failure -> {
+                        is ClaimOutcome.Failure -> {
                             error = outcome.message
                             busy = false
                         }
-                        is PairingOutcome.Success -> {
+                        is ClaimOutcome.Success -> {
                             try {
                                 onSave(outcome.credentials.toDeviceSettings(normalizedBaseUrl, initial))
                             } catch (e: Exception) {

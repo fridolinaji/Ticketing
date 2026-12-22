@@ -26,7 +26,7 @@ import id.mdd.ticketing.bridge.android.BridgeLauncher
 import id.mdd.ticketing.bridge.card.CardServiceFactory
 import id.mdd.ticketing.shared.api.PrepaidApi
 import id.mdd.ticketing.shared.device.DeviceConfig
-import id.mdd.ticketing.shared.device.DevicePairingClient
+import id.mdd.ticketing.shared.device.DeviceClaimClient
 import id.mdd.ticketing.shared.device.DeviceSettings
 import id.mdd.ticketing.shared.device.DeviceSetupScreen
 import id.mdd.ticketing.shared.gate.DeviceKeyCeremony
@@ -71,8 +71,9 @@ class MainActivity : ComponentActivity() {
                         //   token/shared key/terminal/mid diterima dari endpoint pairing.
                         // ⭐ `context` wajib: pairing memakai HTTPS ke CA internal
                         //   yang dibundel di assets (tidak bisa relies on CA user).
-                        val pairingClient = remember {
-                            DevicePairingClient(context = applicationContext)
+                        // ⭐ CLAIM (P-A) — device cukup Kode Terminal + Kode Pairing.
+                        val claimClient = remember {
+                            DeviceClaimClient(context = applicationContext)
                         }
                         val deviceSn = remember {
                             android.provider.Settings.Secure.getString(
@@ -85,7 +86,7 @@ class MainActivity : ComponentActivity() {
                         DeviceSetupScreen(
                             initial = settings,
                             deviceSn = deviceSn,
-                            pairingClient = pairingClient,
+                            claimClient = claimClient,
                             onSave = { new -> config.save(new) },
                         )
                     } else {

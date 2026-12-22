@@ -36,6 +36,18 @@ data class DeviceSettings(
     val sharedKeyHex: String = "",
     /** Device id untuk sync antrean offline. */
     val deviceId: String = "",
+    /**
+     * ⭐⭐⭐ Nama operator kasir (jejak audit).
+     *
+     * Design doc 22 Des 2026 (D5): `username` yang dikirim ke endpoint
+     * prepaid menandai **siapa** yang melakukan top-up / deduct. Sebelumnya
+     * di-hardcode `"cashier"` ⇒ semua transaksi tercatat sebagai "cashier"
+     * dan tak bisa ditelusuri ke orang.
+     *
+     * ⭐ Persisten (DataStore) ⇒ kasir tidak perlu mengetik ulang tiap
+     *   restart aplikasi.
+     */
+    val operatorName: String = "",
     // ── ⭐ P0-1 — konfigurasi bridge (F6.9/F6.15) ───────────────────
     /** Mode bridge: `gate` atau `loket`. */
     val bridgeMode: String = "gate",
@@ -69,6 +81,8 @@ class DeviceConfig(private val context: Context) {
         val SN = stringPreferencesKey("sn")
         val SHARED_KEY = stringPreferencesKey("shared_key_hex")
         val DEVICE_ID = stringPreferencesKey("device_id")
+        // ⭐⭐⭐ Nama operator kasir (jejak audit, D5 22 Des 2026).
+        val OPERATOR_NAME = stringPreferencesKey("operator_name")
         // ⭐ P0-1
         val BRIDGE_MODE = stringPreferencesKey("bridge_mode")
         val BRIDGE_PORT = intPreferencesKey("bridge_port")
@@ -89,6 +103,7 @@ class DeviceConfig(private val context: Context) {
             sn = p[Keys.SN].orEmpty(),
             sharedKeyHex = p[Keys.SHARED_KEY].orEmpty(),
             deviceId = p[Keys.DEVICE_ID].orEmpty(),
+            operatorName = p[Keys.OPERATOR_NAME].orEmpty(),
             bridgeMode = p[Keys.BRIDGE_MODE] ?: "gate",
             bridgePort = p[Keys.BRIDGE_PORT] ?: 8143,
             bridgeToken = p[Keys.BRIDGE_TOKEN].orEmpty(),
@@ -109,6 +124,8 @@ class DeviceConfig(private val context: Context) {
             p[Keys.SN] = settings.sn
             p[Keys.SHARED_KEY] = settings.sharedKeyHex
             p[Keys.DEVICE_ID] = settings.deviceId
+            // ⭐⭐⭐ Nama operator — wajib ada (fail-closed di ViewModel).
+            p[Keys.OPERATOR_NAME] = settings.operatorName
             // ⭐ P0-1
             p[Keys.BRIDGE_MODE] = settings.bridgeMode
             p[Keys.BRIDGE_PORT] = settings.bridgePort

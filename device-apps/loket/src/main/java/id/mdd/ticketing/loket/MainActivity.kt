@@ -28,7 +28,9 @@ import id.mdd.ticketing.cardreadervendor.UsbReaderProvider
 import id.mdd.ticketing.cardreadervendor.VenuePayloadProvider
 import id.mdd.ticketing.shared.device.DeviceConfig
 import id.mdd.ticketing.shared.device.DeviceSettings
-import id.mdd.ticketing.shared.device.LegacyDeviceSetupScreen
+import id.mdd.ticketing.shared.device.DeviceClaimClient
+import id.mdd.ticketing.shared.device.DeviceSetupScreen
+import id.mdd.ticketing.loket.ui.OperatorNameScreen
 import id.mdd.ticketing.shared.network.ApiClientFactory
 import id.mdd.ticketing.shared.gate.DeviceKeyCeremony
 import id.mdd.ticketing.shared.gate.DeviceKeyInstaller
@@ -100,9 +102,42 @@ class MainActivity : ComponentActivity() {
 
                     if (!settings.isConfigured) {
                         val scope = rememberCoroutineScope()
-                        LegacyDeviceSetupScreen(
+
+                        // ⭐ CLAIM (P-A) — sama seperti Gate: operator cukup
+                        //   Base URL + Kode Terminal + Kode Pairing.
+                        val claimClient = remember {
+                            DeviceClaimClient(context = applicationContext)
+                        }
+                        val deviceSn = remember {
+                            android.provider.Settings.Secure.getString(
+                                applicationContext.contentResolver,
+                                android.provider.Settings.Secure.ANDROID_ID,
+                            )?.takeIf { it.isNotBlank() && it != "9774d56d682e549c" }
+                                ?.uppercase()
+                                ?.let { "ANDROID-$it" }
+                                .orEmpty()
+                        }
+
+                        DeviceSetupScreen(
                             initial = settings,
-                            onSave = { new -> scope.launch { config.save(new) } },
+                            deviceSn = deviceSn,
+                            claimClient = claimClient,
+                            onSave = { new -> config.save(new) },
+                        )
+                    } else if (settings.operatorName.isBlank()) {
+                        // ⭐⭐⭐ FAIL-CLOSED — nama operator wajib diisi dulu.
+                        //
+                        // Tanpa ini, `username` kosong ⇒ middleware
+                        // `vendor.device` menolak dengan HTTP 401 ⇒ kasir
+                        // bingung kenapa top-up ditolak. Lebih baik bertanya
+                        // SEKALI di awal, dengan pesan jelas.
+                        val operatorScope = rememberCoroutineScope()
+                        OperatorNameScreen(
+                            onSubmit = { name ->
+                                operatorScope.launch {
+                                    config.save(settings.copy(operatorName = name.trim()))
+                                }
+                            },
                         )
                     } else {
                         val factory = remember(settings) {
@@ -273,6 +308,11 @@ private class LoketViewModelFactory(
             repository = LoketRepository(api, gateApi = retrofit.create(GateApi::class.java)),
             mid = settings.mid,
             tid = settings.tid,
+            // ⭐⭐⭐ WAJIB — jejak audit (design doc 22 Des 2026, D5).
+            //   TIDAK ada default lagi: nama operator diambil dari layar
+            //   "Nama Operator" (disimpan di DeviceSettings.operatorName).
+            //   Kosong ⇒ ViewModel menolak top-up/deduct (fail-closed).
+            username = settings.operatorName,
             coordinator = coordinator,
             keyReadiness = keyReadiness,
             deviceSettingsProvider = { settings },

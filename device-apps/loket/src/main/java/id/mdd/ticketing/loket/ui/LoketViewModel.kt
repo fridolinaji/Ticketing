@@ -37,7 +37,16 @@ class LoketViewModel(
     private val repository: LoketRepository,
     private val mid: String,
     private val tid: String,
-    private val username: String = "cashier",
+    // ⭐⭐⭐ WAJIB diisi operator (design doc 22 Des 2026, D5).
+    //
+    // `username` adalah JEJAK AUDIT — middleware `vendor.device` menolak
+    // request tanpa `username` (HTTP 401). Default lama "cashier" membuat
+    // SEMUA top-up/deduct tercatat sebagai "cashier" ⇒ tak bisa ditelusuri
+    // ke orang.
+    //
+    // ⭐ Tidak ada default ⇒ WAJIB diisi pemanggil ⇒ bug "lupa kirim
+    //   username" ketahuan saat compile, bukan saat produksi.
+    private val username: String,
     /**
      * ⭐⭐⭐ KOORDINATOR KARTU — penulis value block ke kartu fisik.
      *
@@ -56,6 +65,17 @@ class LoketViewModel(
     /** Sumber konfigurasi device (shared key, token, SN) untuk key ceremony. */
     private val deviceSettingsProvider: () -> DeviceSettings? = { null },
 ) : ViewModel() {
+
+    /**
+     * ⭐ Fail-closed: `username` wajib ada.
+     *
+     * Mengembalikan pesan error kalau kosong (null = lanjut).
+     */
+    private fun usernameGuardError(): String? = when {
+        username.isBlank() ->
+            "Nama operator wajib diisi — dipakai untuk jejak audit transaksi."
+        else -> null
+    }
 
     /** Poller pembaca kartu (null ⇒ polling belum diaktifkan). */
     private var cardPoller: CardReaderPoller? = null
@@ -316,6 +336,16 @@ class LoketViewModel(
      * supaya kartu yang terdaftar hanya by UID tetap ditemukan server.
      */
     private suspend fun validateCardNow(number: String, uid: String) {
+        // ⭐⭐⭐ FAIL-CLOSED: username wajib ada (jejak audit).
+        usernameGuardError()?.let { reason ->
+            _state.value = LoketFlow.onError(
+                Operation.VALIDATE_CARD,
+                code = TicketingCode.ERROR_HOST_VALIDATION_FAILED,
+                message = reason,
+            )
+            return
+        }
+
         when (val result = repository.validateCard(number, uid, tid, username)) {
             is LoketResult.Success -> {
                 val v = result.data
@@ -543,6 +573,16 @@ class LoketViewModel(
         if (!LoketFlow.canConfirmTopup(current)) return
 
         viewModelScope.launch {
+            // ⭐⭐⭐ FAIL-CLOSED: username wajib ada (jejak audit).
+            usernameGuardError()?.let { reason ->
+                _state.value = LoketFlow.onError(
+                    Operation.TOPUP_CONFIRM,
+                    code = TicketingCode.ERROR_HOST_VALIDATION_FAILED,
+                    message = reason,
+                )
+                return@launch
+            }
+
             // ── ⭐⭐⭐ FAIL-CLOSED: kode wahana harus pasti ────────────────
             //
             // Hanya berlaku kalau sync gate SUDAH BERHASIL dan hasilnya 0
@@ -626,6 +666,17 @@ class LoketViewModel(
         _state.value = LoketState.LoadingAmounts
 
         viewModelScope.launch {
+            // ⭐⭐⭐ FAIL-CLOSED: username wajib ada (jejak audit).
+            //   Tanpa ini, request ditolak `vendor.device` dengan HTTP 401.
+            usernameGuardError()?.let { reason ->
+                _state.value = LoketFlow.onError(
+                    Operation.DEDUCT,
+                    code = TicketingCode.ERROR_HOST_VALIDATION_FAILED,
+                    message = reason,
+                )
+                return@launch
+            }
+
             // ── ⭐⭐⭐ FAIL-CLOSED: kode wahana harus pasti ────────────────
             //
             // Sama seperti top-up: hanya kalau sync gate SUDAH BERHASIL dan
