@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\ProductSector;
 use App\Models\Terminal;
 use App\Models\TerminalType;
+use App\Exceptions\DevicePairingException;
 use App\Services\Device\DevicePairingService;
 use Database\Seeders\ReferenceDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -60,6 +61,39 @@ class DevicePairingContractTest extends TestCase
     // 0. Pairing code: 8 karakter alfanumerik, berlaku 24 JAM
     //    (plan 22 Des 2026 Task 1.1 —_long window, bukan 15 menit_)
     // ═══════════════════════════════════════════════════════════════════
+
+    public function test_exception_punya_http_status_per_jenis_kegagalan(): void
+    {
+        // ⭐ Task 1.2 — endpoint /dolan/v1/device/claim (BARU) memakai status
+        //   HTTP nyata. Factory LAMA (invalidCode/invalidMapping/invalidTerminal)
+        //   tetap pairingCode 600 ⇒ endpoint pairing LAMA tidak berubah.
+
+        $this->assertSame(401, DevicePairingException::invalidCode('kode salah')->httpStatus());
+        $this->assertSame(401, DevicePairingException::invalidMapping('mapping ambigu')->httpStatus());
+        $this->assertSame(401, DevicePairingException::invalidTerminal('terminal mati')->httpStatus());
+
+        $this->assertSame(404, DevicePairingException::terminalNotFound('tidak ada')->httpStatus());
+        $this->assertSame(409, DevicePairingException::stateConflict('konflik state')->httpStatus());
+    }
+
+    public function test_factory_claim_baru_memakai_pairing_code_khusus(): void
+    {
+        // ⭐ 600 = kode pairing salah (default factory lama)
+        //   404 = terminal tidak ditemukan
+        //   409 = konflik state
+        $this->assertSame(600, DevicePairingException::invalidCode('x')->pairingCode);
+        $this->assertSame(404, DevicePairingException::terminalNotFound('x')->pairingCode);
+        $this->assertSame(409, DevicePairingException::stateConflict('x')->pairingCode);
+    }
+
+    public function test_factory_lama_tidak_berubah_kontraknya(): void
+    {
+        // ⭐ BACKWARD COMPAT: 3 factory lama tetap pairingCode 600 ⇒
+        //   endpoint /dolan/v1/device/pairing (LAMA) tetap HTTP 200 + code 600.
+        $this->assertSame(600, DevicePairingException::invalidCode('x')->pairingCode);
+        $this->assertSame(600, DevicePairingException::invalidMapping('x')->pairingCode);
+        $this->assertSame(600, DevicePairingException::invalidTerminal('x')->pairingCode);
+    }
 
     public function test_pairing_code_delapan_karakter_berlaku_24_jam(): void
     {

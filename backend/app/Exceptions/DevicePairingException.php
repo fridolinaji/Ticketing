@@ -40,4 +40,55 @@ class DevicePairingException extends RuntimeException
     {
         return new self(600, $message);
     }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // ⭐ 22 Des 2026 — dukungan endpoint /dolan/v1/device/claim (BARU)
+    // ═══════════════════════════════════════════════════════════════════
+
+    /**
+     * ⭐ Terminal tidak ditemukan (kode 404).
+     *
+     * Dipakai endpoint `claim` yang mengembalikan status HTTP nyata.
+     */
+    public const PAIRING_TERMINAL_NOT_FOUND = 404;
+
+    /**
+     * ⭐ Konflik state (kode 409) — terminal non-aktif, mapping ambigu,
+     * atau mapping gerbang berubah.
+     */
+    public const PAIRING_STATE_CONFLICT = 409;
+
+    /** ⭐ Terminal tidak ditemukan — untuk endpoint claim. */
+    public static function terminalNotFound(string $message): self
+    {
+        return new self(self::PAIRING_TERMINAL_NOT_FOUND, $message);
+    }
+
+    /** ⭐ Konflik state — untuk endpoint claim. */
+    public static function stateConflict(string $message): self
+    {
+        return new self(self::PAIRING_STATE_CONFLICT, $message);
+    }
+
+    /**
+     * ⭐ Status HTTP per jenis kegagalan pairing.
+     *
+     * ⚠️ TIDAK mengubah kontrak `pairingCode` — `DolanResponse::business()`
+     *    masih memakainya untuk endpoint `/dolan/v1/device/pairing` (LAMA)
+     *    yang tetap mengembalikan HTTP 200 + `response.code` ≠ 200.
+     *
+     * ⚠️ Endpoint `/dolan/v1/device/claim` (BARU) memakai method ini karena
+     *    client-nya baru dan punya kontrak sendiri (status HTTP nyata).
+     *
+     * @return int 401 (kode pairing salah/kedaluwarsa) · 404 (terminal tidak
+     *               ditemukan) · 409 (konflik state)
+     */
+    public function httpStatus(): int
+    {
+        return match ($this->pairingCode) {
+            self::PAIRING_TERMINAL_NOT_FOUND => 404,
+            self::PAIRING_STATE_CONFLICT => 409,
+            default => 401,
+        };
+    }
 }
