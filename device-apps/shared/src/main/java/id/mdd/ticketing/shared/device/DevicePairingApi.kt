@@ -61,7 +61,30 @@ class DevicePairingClient(
         )
         retrofit.create(DevicePairingApi::class.java)
     },
+    /**
+     * ⭐ Context aplikasi (opsional).
+     *
+     * Bila diisi, client pairing memakai CA internal yang dibundel di
+     * `assets/ticketing-ca.crt` ⇒ pairing ke server klien memakai HTTPS
+     * dengan sertifikatCA internal. Tanpa context, pairing ke server
+     * ber-CA internal akan gagal dengan `CertPathValidatorException`
+     * (CA user tidak bisa di-install di tablet Android 7.1).
+     */
+    private val context: android.content.Context? = null,
 ) {
+    /** Client dengan CA internal bila `context` tersedia. */
+    private fun apiFor(baseUrl: String): DevicePairingApi {
+        // Context null ⇒ pakai factory yang diinjeksi (defaultnya tanpa CA,
+        // dipakai unit test dengan fake API).
+        if (context == null) {
+            return apiFactory.create(baseUrl)
+        }
+        val retrofit: Retrofit = ApiClientFactory.retrofit(
+            baseUrl = baseUrl,
+            client = ApiClientFactory.okHttp(tokenProvider = { "" }, context = context),
+        )
+        return retrofit.create(DevicePairingApi::class.java)
+    }
     suspend fun pair(
         baseUrl: String,
         kodeGate: Int,
@@ -88,7 +111,7 @@ class DevicePairingClient(
         }
 
         return try {
-            val envelope = apiFactory.create(normalizedBaseUrl).pair(
+            val envelope = apiFor(normalizedBaseUrl).pair(
                 PairingRequest(
                     baseUrl = normalizedBaseUrl,
                     kodeGate = kodeGate,

@@ -69,7 +69,11 @@ class MainActivity : ComponentActivity() {
                     if (!settings.isConfigured) {
                         // ⭐ Opsi A — setup Gate hanya 3 field. SN diambil dari Android ID;
                         //   token/shared key/terminal/mid diterima dari endpoint pairing.
-                        val pairingClient = remember { DevicePairingClient() }
+                        // ⭐ `context` wajib: pairing memakai HTTPS ke CA internal
+                        //   yang dibundel di assets (tidak bisa relies on CA user).
+                        val pairingClient = remember {
+                            DevicePairingClient(context = applicationContext)
+                        }
                         val deviceSn = remember {
                             android.provider.Settings.Secure.getString(
                                 applicationContext.contentResolver,

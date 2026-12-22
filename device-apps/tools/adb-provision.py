@@ -245,15 +245,17 @@ def verify(index):
 
 
 def on_setup_screen(xml):
-    """True kalau layar ini benar-benar form Setup (ada tombol Simpan).
+    """True kalau layar ini benar-benar form Setup (ada tombol Simpan / Pairing).
 
     ⭐ GUARDRAIL PENTING: tanpa ini, `set` bisa mengetik ke field yang
     salah (mis. field nomor kartu di layar utama) dan verifikasi "PERSIS
     COCOK" jadi tidak bermakna.
+
+    Form Gate memakai tombol "Pairing & Mulai", form Loket "Simpan & Mulai".
     """
     labels = {n["text"] for n in nodes(xml, "android.widget.TextView")} | \
              {n["text"] for n in nodes(xml, "android.widget.Button")}
-    return any("Simpan" in t for t in labels)
+    return any(("Simpan" in t) or ("Pairing" in t and "Mulai" in t) for t in labels)
 
 
 def do_set(index, text, secret=False):
