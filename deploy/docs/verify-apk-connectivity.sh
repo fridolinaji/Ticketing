@@ -127,7 +127,7 @@ esac
 # ── 4. Endpoint flow ─────────────────────────────────────────────────────
 # GET pada endpoint POST hanya mengecek route ada — bukan alur tulis.
 step "4. Endpoint flow terpasang (cek route, bukan transaksi)"
-for EP in api/v1/topup-inquiry api/v1/topup-confirm api/v1/deduct api/v1/card/register dolan/v1/device/pairing; do
+for EP in api/v1/topup-inquiry api/v1/topup-confirm api/v1/deduct api/v1/card/register dolan/v1/device/pairing dolan/v1/device/claim; do
   CODE="$(curl -sS -o /dev/null -w '%{http_code}' "${CA_ARGS[@]}" "${RESOLVE_ARGS[@]}" --connect-timeout 8 \
          -X POST -H 'Content-Type: application/json' -H 'Accept: application/json' \
          -d '{}' "${BASE}${EP}" 2>/dev/null)"

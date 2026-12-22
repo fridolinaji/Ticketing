@@ -10,29 +10,20 @@
 
 - `APK/loket-release.apk` — aplikasi kasir/loket.
 - `APK/gate-release.apk` — aplikasi gerbang wahana.
-- `CA/ca.crt` — sertifikat yang perlu dipercaya tablet agar HTTPS dapat digunakan.
-- `Tool-Server/provision-device.php` — alat untuk membuat kredensial Loket. Dijalankan di server, bukan di tablet.
+- `APK/gate-release.apk` & `APK/loket-release.apk` — **versi 0.3.0** (alur pairing baru).
+- `Tool-Server/provision-device.php` — **alat pemulihan** (lihat catatan di bawah). Tidak dipakai untuk setup normal.
+- `Tool-Server/verify-apk-connectivity.sh` — skrip diagnosis (dijalankan dari PC se-jaringan, bukan di tablet).
 - `Dokumen/Panduan-Instalasi-APK.md` — panduan ini.
 - `Dokumen/Panduan-Instalasi-APK.html` — versi browser/siap cetak.
 - `SHA256SUMS` — checksum file paket.
 
 Paket tidak berisi password admin, token perangkat, kode pairing, ataupun shared key.
 
-> **Catatan teknisi server:** versi `provision-device.php` dalam paket ini memiliki guard agar credential lama tidak dirotasi tanpa opsi eksplisit. Penyiapan paket ini tidak mengganti file yang sedang terpasang di server. Sebelum provisioning Loket, teknisi berwenang harus mencadangkan file aktif dan memasang versi paket melalui prosedur perubahan server yang disetujui.
-
----
-
-## Perbedaan setup
-
-| | Loket | Gate |
-|:--|:--|:--|
-| APK | `loket-release.apk` | `gate-release.apk` |
-| Package ID | `id.mdd.ticketing.loket` | `id.mdd.ticketing.gate` |
-| Cara setup | Kredensial dibuat teknisi di server, lalu diisi manual | Admin menerbitkan kode pairing, lalu tablet dipasangkan |
-| Device Token dan Shared Key | Diisi dari output alat provisioning | Diterima dan disimpan otomatis setelah pairing |
-| Kode pairing | Tidak dipakai | 6 digit, berlaku 15 menit, satu kali pakai |
-
-Gunakan prosedur masing-masing; jangan tukar APK atau langkah setup.
+> ℹ️ **Perubahan besar sejak versi 0.2.0:**
+> Gate **dan** Loket sekarang memakai setup yang **sama persis** — 3 field saja.
+> Tidak ada lagi langkah "jalankan skrip di server" untuk Loket.
+> `provision-device.php` **tetap ada** sebagai alat pemulihan (mis. server sedang bermasalah
+> dan pairing tidak bisa dipakai), **bukan** jalur setup utama.
 
 ---
 
@@ -86,68 +77,68 @@ Pastikan APK yang dipasang sesuai peran: package ID Loket `id.mdd.ticketing.loke
 
 ---
 
-## 4. Setup Gate dengan pairing
+## 4. Setup admin (sekali saja, untuk semua tablet)
 
-### Di panel admin
+Semua tablet — Gate maupun Loket — memakai **3 field yang sama**. Yang dibutuhkan
+dari admin hanya **Base URL**, **Kode Terminal**, dan **Kode Pairing**.
 
-1. Buka `https://192.168.2.8/` dan masuk menggunakan akun yang diberikan terpisah.
-2. Buka **Terminal & Gate**.
-3. Pastikan terminal untuk gerbang tersebut bertipe **Gate** dan dipetakan ke wahana yang benar.
-4. Pilih **Kode pairing** pada baris terminal. Berikan kode 6 digit tersebut kepada teknisi tablet.
+### 4.1 Setup lewat Wizard (disarankan)
 
-Kode hanya berlaku 15 menit dan sekali pakai. Jika kedaluwarsa atau sudah digunakan, admin harus membuat kode baru.
+1. Buka `https://192.168.2.8/` dan masuk ke panel admin.
+2. Buka **⭐ Wizard Setup** (ada tombol di halaman **Terminal & Gate** maupun **Wahana**).
+3. Ikuti 4 langkahnya:
+   - **Langkah 1 — Tambah Wahana:** nama + jenis + harga. *Kode gate dibuat otomatis.*
+   - **Langkah 2 — Tambah Terminal:** nama + tipe. *Kode terminal dibuat otomatis* (contoh `GTE-01`).
+   - **Langkah 3 — Hubungkan Gerbang:** pilih terminal + wahana. *Wajib* — tanpa ini device ditolak server.
+   - **Langkah 4 — Terbitkan Kode Pairing:** tekan tombol di halaman **Terminal & Gate**.
+4. Catat **Kode Terminal** (contoh `GTE-01`) dan **Kode Pairing** (8 karakter).
 
-### Di tablet Gate
+### 4.2 Kalau memakai halaman lama
 
-Layar setup aplikasi Gate menampilkan judul **Provisioning Gerbang**. Isi:
+Halaman **Terminal & Gate** dan **Wahana** tetap berfungsi seperti biasa.
+Untuk menerbitkan kode pairing: buka **Terminal & Gate**, lalu tekan
+**Kode pairing device** pada baris terminal yang mau dipakai.
 
-| Field | Nilai |
-|:--|:--|
-| **Base URL server** | `https://192.168.2.8/` |
-| **Kode Gate** | Kode wahana yang dipetakan untuk gerbang tersebut. **Untuk gerbang Loket Masuk: `2`.** ⚠️ Nilai ini **tidak boleh ditebak** — konfirmasi di panel admin **Terminal & Gate**, atau jalankan `verify-apk-connectivity.sh` yang menampilkannya. |
-| **Kode Pairing** | Kode 6 digit dari admin |
-
-Identitas/nomor seri perangkat diisi otomatis. Tekan **Pairing & Mulai**. Token dan shared key disimpan otomatis setelah pairing berhasil. Jangan menggunakan satu kode pairing untuk tablet lain.
+> ⭐ **Kode pairing (versi 0.3.0):**
+> - **8 karakter** alfanumerik (huruf + angka, tanpa simbol), contoh `7K2M9XQP`
+> - berlaku **24 jam**
+> - **sekali pakai**
+> - tampil **sekali** di layar admin lalu hilang — catat atau langsung teruskan ke teknisi
 
 ---
 
-## 5. Setup Loket secara manual
+## 5. Setup di tablet (Gate & Loket — sama persis)
 
-Setiap tablet Loket harus mendapat kode terminal unik dan credential tersendiri. Pada build ini, layar setup Loket juga menggunakan judul **Provisioning Gerbang**; pastikan APK yang dibuka tetap APK Loket.
+Layar setup kedua aplikasi menampilkan judul **Provisioning Device**. Isi 3 field:
 
-### Buat credential Loket di server
+| Field | Nilai | Keterangan |
+|:--|:--|:--|
+| **Base URL server** | `https://192.168.2.8/` | Wajib diakhiri `/` |
+| **Kode Terminal** | `GTE-01` / `LOKET1` / dst. | Dari admin. Huruf + angka. **Untuk Loket Masuk: `LOKET1`.** |
+| **Kode Pairing** | 8 karakter, contoh `7K2M9XQP` | Dari admin. Berlaku 24 jam, sekali pakai. |
 
-Teknisi berwenang harus memastikan versi alat dalam paket sudah dipasang di folder aplikasi server melalui perubahan yang disetujui. Untuk instalasi ini, folder aplikasi server adalah `D:\Aplikasi\Ticketing\app`.
+Tekan **Pairing & Mulai**. Token, shared key, merchant, dan kode terminal
+diterima otomatis dari server setelah pairing berhasil — **tidak ada lagi
+field Device Token / Shared Key yang harus disalin manual**.
 
-Di PowerShell pada server, jalankan satu baris berikut dan ganti kode, nama, serta serial tablet:
+Identitas/nomor seri perangkat diisi otomatis oleh aplikasi.
 
-```powershell
-cd D:\Aplikasi\Ticketing\app
-..\php\php.exe .\provision-device.php --code=LOKET-01 --name="Loket Kasir 01" --type=POS --sn=SERIAL_TABLET
-```
+> ⭐ **Kode Gate TIDAK lagi diminta** di aplikasi. Server menentukannya sendiri
+> dari pemetaan terminal→wahana. Kalau pemetaannya ambigu atau belum ada,
+> server menolak dengan pesan jelas — dan itu memang harus diperbaiki admin.
 
-- `--code`: kode unik, misalnya `LOKET-01`, `LOKET-02`, dan seterusnya.
-- `--name`: nama loket yang mudah dikenali.
-- `--type=POS`: tipe terminal untuk kasir.
-- `--sn`: serial number tablet yang sedang disiapkan.
+### 5.1 Langkah tambahan khusus Loket
 
-Alat menampilkan nilai untuk layar setup. Ketik/salin langsung di tablet; jangan foto atau kirim Device Token dan Shared Key lewat chat/email.
+Setelah pairing berhasil, aplikasi Loket meminta **Nama Operator** sebelum
+layar kasir terbuka.
 
-Jika kode terminal sudah memiliki credential, skrip berhenti tanpa perubahan. Jangan memilih ulang kode terminal perangkat aktif. `--rotate=1` hanya untuk penggantian perangkat yang disengaja; token lama akan menjadi tidak berlaku.
+> ⭐ **Nama operator wajib diisi.** Nama ini ikut tercatat di setiap transaksi
+> top-up dan potong saldo, supaya bisa ditelusuri ke orangnya.
+> (Versi lama memakai nama hardcode "cashier" — semua transaksi tercatat
+> sebagai "cashier", tidak bisa ditelusuri.)
 
-### Isi field di tablet Loket
-
-| Field | Nilai |
-|:--|:--|
-| **Base URL server** | `https://192.168.2.8/` |
-| **Merchant ID** | Nilai Merchant ID dari output alat provisioning |
-| **Kode Terminal** | Kode yang diberikan pada `--code` |
-| **Device Token** | Nilai Device Token dari output |
-| **Nomor Seri (SN)** | Serial tablet yang sama dengan `--sn` |
-| **Shared Key** | Nilai Shared Key 48 karakter heksadesimal dari output |
-| **Device ID** | Gunakan kode terminal yang sama |
-
-Tekan **Simpan & Mulai**. Jika Shared Key tidak diterima, salin ulang tanpa spasi dan pastikan seluruh 48 karakter terbawa.
+Nama operator tersimpan di tablet, jadi **tidak perlu diisi ulang** tiap kali
+aplikasi dibuka.
 
 ---
 
@@ -159,7 +150,8 @@ Periksa setiap tablet dan catat hasilnya:
 |:--|:--|
 | Chrome membuka server tanpa peringatan sertifikat | ☐ |
 | APK yang benar terpasang dan dapat dibuka | ☐ |
-| Gate berhasil pairing / Loket berhasil menyimpan setup | ☐ |
+| Pairing berhasil (**Pairing & Mulai** tanpa pesan error) | ☐ |
+| Loket: nama operator sudah diisi | ☐ |
 | Aplikasi mencapai layar utama dan dapat berkomunikasi dengan server | ☐ |
 | Pembaca kartu terdeteksi (jika digunakan) | ☐ |
 | Gate: tiket uji yang disetujui terbaca dan pemakaian ulang tiket ditolak | ☐ |
@@ -177,14 +169,18 @@ Gunakan hanya tiket/kartu uji yang disetujui klien. Jangan membuat transaksi pen
 | Server tidak terbuka | Periksa Wi-Fi/jaringan dan gunakan `https://192.168.2.8/` tanpa `:8080`. Jalankan `verify-apk-connectivity.sh` dari PC se-jaringan tablet. |
 | Peringatan sertifikat di Chrome | **Normal** — CA internal bukan CA publik. Pilih **Advanced → Proceed anyway**. APK sendiri sudah mempercayai CA ini (sudah bundled), jadi pairing & transaksi tetap jalan. |
 | `ERR_CERT_DATE_INVALID` | Aktifkan tanggal dan waktu otomatis. |
-| Kode pairing salah/kedaluwarsa | Minta admin membuat kode baru; periksa kode belum pernah dipakai dan belum lewat 15 menit. |
-| Terminal Gate belum dapat dipasangkan | Minta admin memeriksa tipe terminal dan pemetaan wahana. |
-| **HTTP 401 "Perangkat tidak dikenali atau tidak aktif"** saat top-up / potong saldo | Device belum mengirim `username` operator. APK versi **0.2.0 ke atas** sudah mengirimnya — pastikan APK di tablet sudah versi itu. Kalau tetap 401, ulangi setup device (tempel ulang credential). |
+| "Kode pairing harus 6 digit atau 8 karakter" | Kode yang diketik salah panjang. Kode baru = 8 karakter huruf+angka. Kode lama = 6 digit angka (masih berlaku). |
+| "Kode pairing salah atau kedaluwarsa" | Minta admin membuat kode baru; periksa kode belum pernah dipakai dan belum lewat 24 jam. |
+| "Terminal tidak ditemukan" | Kode Terminal salah, atau terminal belum dibuat/aktif di server. Minta admin cek di **Terminal & Gate**. |
+| "Terminal ini belum dipetakan ke wahana" | Belum ada pemetaan terminal→wahana. Minta admin jalankan **Wizard Setup** langkah 3, atau petakan di **Terminal & Gate**. |
+| "Terminal ini dipetakan ke lebih dari satu kode gate" | Pemetaan ambigu. Minta admin hapus pemetaan yang salah lalu petakan ulang. |
+| "Kode pairing ambigu" | Ada lebih dari satu kode aktif untuk terminal ini. Minta admin menerbitkan kode baru. |
+| "Terlalu banyak percobaan" | Rate limit 5 percobaan/menit per terminal. Tunggu sebentar lalu coba lagi. |
+| **HTTP 401 "Perangkat tidak dikenali atau tidak aktif"** saat top-up / potong saldo | Device belum mengirim `username` operator. APK **0.3.0** sudah mengirimnya dan meminta nama operator saat setup. Kalau tablet masih versi lama, lakukan setup ulang dengan APK 0.3.0. |
+| "Nama operator wajib diisi" | Isi nama operator di layar setup Loket. |
 | **"kode_gate wajib diisi"** saat top-up | Terminal ini memetakan lebih dari satu wahana. Minta admin memilih wahana yang benar di **Terminal & Gate**, lalu jalankan ulang setup device. |
 | **"Belum ada wahana yang dipetakan untuk terminal ini"** | Belum ada `gate_sectors` untuk terminal ini di server. Minta admin memetakan wahana. |
-| Credential Loket untuk kode sudah ada | Hentikan proses dan konfirmasi ke admin. Jangan gunakan opsi rotasi kecuali perangkat memang diganti. |
-| Shared Key tidak diterima | Salin ulang tepat 48 karakter heksadesimal tanpa spasi. |
-| Token device ditolak saat key ceremony | Token hanya boleh berisi **huruf dan angka** (tanpa simbol/spasi). APK 0.2.0 sudah membuat token seperti itu — kalau token berasal dari provisioning manual, buat ulang lewat menu pairing. |
+| Token device ditolak saat key ceremony | Token hanya boleh berisi **huruf dan angka** (tanpa simbol/spasi). APK 0.3.0 sudah membuat token seperti itu. |
 
 ---
 
@@ -192,8 +188,10 @@ Gunakan hanya tiket/kartu uji yang disetujui klien. Jangan membuat transaksi pen
 
 Menghapus data aplikasi akan menghapus konfigurasi lokal.
 
-- **Gate:** minta kode pairing baru dari admin dan lakukan pairing kembali.
-- **Loket:** teknisi harus menerbitkan credential untuk perangkat pengganti. Jangan merotasi token jika perangkat lama masih digunakan.
+- **Gate & Loket:** minta **kode pairing baru** dari admin dan lakukan pairing kembali.
+- Untuk Loket, nama operator juga ikut terhapus ⇒ isi ulang saat setup.
+
+Jangan memakai satu kode pairing untuk dua tablet — kode itu hanya berlaku sekali.
 
 Jika memakai ADB untuk reset, jalankan hanya satu perintah yang sesuai dengan aplikasi yang di-reset:
 
@@ -209,3 +207,23 @@ Setelah reset, lakukan setup kembali dan uji koneksi.
 ## Catatan jaringan
 
 Alamat `https://192.168.2.8/` disiapkan untuk jaringan lokal yang dapat menjangkau server. Jika tablet harus digunakan dari jaringan lain, minta admin jaringan dan teknisi server menyiapkan akses serta sertifikat yang sesuai terlebih dahulu.
+
+---
+
+## Lampiran — `provision-device.php` (alat pemulihan)
+
+Alat ini **bukan** jalur setup normal. Setup normal cukup: **Wizard Setup** di panel
+admin → **Kode pairing** → pairing di tablet.
+
+`provision-device.php` dipakai kalau proses pairing tidak bisa dipakai — misalnya
+server sedang dalam kondisi tertentu atau perlu membuat kredensial terminal
+secara manual dari sisi server. Jalankan hanya oleh teknisi berwenang:
+
+```powershell
+cd D:\Aplikasi\Ticketing\app
+..\php\php.exe .\provision-device.php --code=LOKET-01 --name="Loket Kasir 01" --type=POS --sn=SERIAL_TABLET
+```
+
+> ⚠️ **Perhatikan:** alat ini memakai alur **lama** (kode pairing 6 digit, berlaku
+> 15 menit). Jangan mencampurkannya dengan alur baru (8 karakter / 24 jam).
+> Selalu cadangkan file aktif & database sebelum menjalankan tooling di server.
