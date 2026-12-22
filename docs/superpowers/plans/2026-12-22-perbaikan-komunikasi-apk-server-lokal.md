@@ -89,11 +89,109 @@ Backup paket lama: `Ticketing-Wahana-APK-2026-12-21-BACKUP-20261222-115702` (8 f
 | backend `tests/Feature/Prepaid` | **46/46** (253) |
 | device-apps (full `gradle test`) | **1196/1196**, 0 failure, BUILD SUCCESSFUL |
 
+---
+
+## ✅ FASE 6 — DEPLOY FIX BACKEND KE SERVER KLIEN (22 Des 2026, SELESAI)
+
+**Target:** `D:\Aplikasi\Ticketing\app` (Windows Server 2012 R2 + IIS 8.5 + PHP 8.4.29 + Laravel 13.42.0 + PostgreSQL 15).
+
+### Cakupan deploy (diprose beforehand)
+`git diff 59d8dee..HEAD -- backend/` → **4 file**, tapi hanya **2 file app** yang perlu deploy:
+| File | Deploy? |
+|:--|:--|
+| `app/Services/Device/DevicePairingService.php` | ✅ YA |
+| `app/Http/Controllers/Api/Device/DevicePairingController.php` | ✅ YA |
+| `tests/Feature/Device/DeviceFlowContractTest.php` | ❌ test-only |
+| `tests/Feature/Device/DevicePairingContractTest.php` | ❌ test-only |
+
+**⭐ Fix payload APK TIDAK butuh deploy server** — sha `routes/prepaid.php` server = repo ⇒ fix repo otomatis berlaku.
+Fix backend (token alfanumerik, 422 JSON, audit `replaced_sn`) **baru berlaku setelah deploy ini**.
+
+### ⭐ Cek risiko pra-deploy (3 temuan, semuanya dicek — bukan asumsi)
+1. **Kolom `sn_replaced`/`previous_sn` tidak ada di tabel `device_credentials`** ⇒ kalau `forceFill` menulis
+   kolom itu, pairing akan **rusak total**. ✅ Terverifikasi aman: kedua key itu ada di **array return**
+   (baris 296–297), **bukan** di `forceFill` (baris 270–275, hanya `token_hash`/`debug_token_hash`/
+   `debug_token`/`sn`). ⇒ **Tidak ada migrasi DB.**
+2. **`Str::password()` signature** di server = `password($length, $letters, $numbers, $symbols, $spaces)`
+   ⇒ `Str::password(40, true, true, false, false)` valid. ✅
+3. **Kolom live DB** (`device_credentials` 16 kolom, `audit_logs` 11 kolom) sudah memuat semua yang
+   dipakai fix. `CryptoAuditLogger::log()` signature cocok. ✅
+
+### 📦 Backup (WAJIB, sebelum ubah) — `D:\Aplikasi\Ticketing\backup\deploy-20261222-122851`
+| Artefak | Ukuran | Status |
+|:--|--:|:--|
+| `db-before-deploy.dump` (pg_dump -Fc) | 227.017 B | ✅ non-empty, TOC **61 TABLE DATA** terverifikasi |
+| `app/Services/Device/DevicePairingService.php` | 12.775 B | ✅ sha match |
+| `app/Http/Controllers/Api/Device/DevicePairingController.php` | 3.375 B | ✅ sha match |
+| `rollback-manifest.txt` | 325 B | ✅ sha lama tercatat |
+
+### 🚀 Deploy
+Upload ke `C:\Users\xr\deploy_stage` → **validasi `php -l` di staging (syntax error = abort, tanpa copy)** →
+copy ke live → verifikasi SHA → `php -l` ulang di live.
+```
+DevicePairingService.php    server D6FC18139C12 → LIVE DA194B3E5B1BEAA4  MATCH ✅
+DevicePairingController.php server 8ED317D33E9285F2 → LIVE 472763CE5F6EB0AB MATCH ✅
+```
+(= persis sha repo HEAD `c52760c`.)
+
+### 🧪 Verifikasi fungsional di server LIVE (bukan asumsi)
+Uji lewat **HTTP kernel in-process** (controller + service + audit ikut dieksekusi), semua writes
+dibungkus `DB::transaction` luar lalu **ROLLBACK** ⇒ nol jejak di produksi.
+
+| Skenario | Hasil |
+|:--|:--|
+| A. Pairing, SN **berbeda** (device replacement) | HTTP 200 · token **40 alfanumerik** (tanpa simbol/spasi) · shared_key 48 hex · audit `reason=replaced_sn` ✅ · response **tidak** bocorkan `sn_replaced`/`previous_sn`/`merchant_id` ✅ |
+| B. Pairing, SN **sama** | HTTP 200 · token 40 alfanumerik · token **rotasi** tiap pairing ✅ · audit `reason=redeem_ok` ✅ |
+| C. Kode pairing **salah** | Ditolak: `response.code=600` "Kode pairing salah atau kedaluwarsa" ✅ |
+| D. Payload **invalid** (`{}`) | **HTTP 422 `application/json`** + body `errors` (bukan 302) ✅ |
+| E. Pairing dengan SN **lama** (setelah A) | audit `replaced_sn` — **benar**: SN di DB sudah berubah oleh skenario A, jadi SN lama memang *berbeda* |
+
+**⭐ Bukti 422 JSON dari LUAR server** (probe PHP+openssl, `verify_peer_name` ⇒ IP-SAN ikut terverifikasi):
+```
+POST /dolan/v1/device/pairing  body={}  TANPA Accept: application/json
+  → HTTP 422 · Content-Type: application/json
+  → {"response":{"code":600,"message":"validation.required (and 2 more errors)"},
+     "errors":{"kode_gate":["validation.required"],"code":["validation.required"],"sn":["validation.required"]}}
+```
+⇒ Device lawas pun sekarang **bisa baca pesan error** (dulu 302 redirect).
+
+### 🔒 Bukti nol jejak di produksi (setelah uji)
+| Cek | Nilai |_expectasi_ |
+|:--|:--|:--|
+| `device_credentials` SN | `ANDROID-67835c85728ca960` · `TN03201E40006` | sama seperti sebelum ✅ |
+| `device_credentials` `sn LIKE 'TEST-SN-%'` | **0** | 0 ✅ |
+| `device_pairing_codes` `consumed_by_sn LIKE 'TEST-SN-%'` | **0** | 0 ✅ |
+| `audit_logs` `after_data->>'sn' LIKE 'TEST-SN-%'` | **0** | 0 ✅ |
+| `audit_logs` `device.pairing.consumed` total | **1** (sebelum uji = 1) | sama ✅ |
+| `device_pairing_codes` total / aktif | **5 / 4** | sama seperti preflight ✅ |
+| `device_credentials.last_seen_at` | `20:48:11` / `20:27:29` (21 Des) | tidak tersentuh ✅ |
+
+### 🧹 Kebersihan server
+- File konsol (10 skrip `.ps1`/`.php`) + `deploy_stage` → **dihapus**.
+- `diag_reg_tmp.php` (sisa diagnosa lama di app root) → **dipindah** ke `D:\Aplikasi\Ticketing\archive-diag\`.
+- `psql.exe` menggantung (PID 4324) → **dimatikan** (skill: `psql` tanpa `-w` = proses menggantung).
+- `hc.php`/`probe_*.php` → dihapus setelah dipakai.
+- Backup **tetap disimpan** untuk rollback.
+
+### ✅ Health check FINAL dari luar server
+`verify-apk-connectivity.sh` → **EXIT=0**: TCP 443 terbuka · TLS `tls_verify=0` (CA cocok) ·
+`/api/health` `{"status":"ok","time":"2026-12-22T12:35:27+07:00"}` · 4 endpoint flow 401 terlindungi ·
+`device/pairing` **422**. IIS `state:Started`.
+
+### 📌 Rollback (kalau perlu)
+```powershell
+Copy-Item "D:\Aplikasi\Ticketing\backup\deploy-20261222-122851\app\Services\Device\DevicePairingService.php" `
+          "D:\Aplikasi\Ticketing\app\app\Services\Device\DevicePairingService.php" -Force
+Copy-Item "D:\Aplikasi\Ticketing\backup\deploy-20261222-122851\app\Http\Controllers\Api\Device\DevicePairingController.php" `
+          "D:\Aplikasi\Ticketing\app\app\Http\Controllers\Api\Device\DevicePairingController.php" -Force
+# restore DB: pg_restore -d ticketing db-before-deploy.dump
+```
+
 ### ⛔ Yang MASIH belum — butuh tablet / keputusan Aji
 | Item | Status | Kenapa belum |
 |:--|:--|:--|
 | **Uji flow di tablet klien** | ⛔ tertunda | Tablet tidak di tangan Aji |
-| **Deploy fix backend ke server klien** | ⛔ belum | Fix backend (token alfanumerik, 422 JSON, audit `replaced_sn`) ada di repo tapi **belum di-deploy**. Fix payload APK TIDAK butuh deploy server (kode server = repo, sha identik) |
+| ~~**Deploy fix backend ke server klien**~~ | ✅ **SELESAI 22 Des** | 2 file ter-deploy, sha match, backup `deploy-20261222-122851`, uji rollback nol jejak → lihat **Fase 6** |
 | Mapping 99 terminal | ❌ belum | Di luar cakupan plan ini |
 | Durable offline queue Gate | ❌ belum | Di luar cakupan |
 | **Lisensi server klien** | ⚠️ **6 hari lagi** | `berlaku s/d 2026-12-28 23:59 WIB` — perpanjangan perlu diproses terpisah |
