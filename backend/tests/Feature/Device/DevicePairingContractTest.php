@@ -3,6 +3,7 @@
 namespace Tests\Feature\Device;
 
 use App\Models\DeviceCredential;
+use App\Models\DevicePairingCode;
 use App\Models\GateSector;
 use App\Models\Merchant;
 use App\Models\Product;
@@ -13,6 +14,7 @@ use App\Services\Device\DevicePairingService;
 use Database\Seeders\ReferenceDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 /**
@@ -52,6 +54,58 @@ class DevicePairingContractTest extends TestCase
 
         $this->merchant = Merchant::where('code', 'taman-kyai-langgeng')->firstOrFail();
         $this->pairing = app(DevicePairingService::class);
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // 0. Pairing code: 8 karakter alfanumerik, berlaku 24 JAM
+    //    (plan 22 Des 2026 Task 1.1 —_long window, bukan 15 menit_)
+    // ═══════════════════════════════════════════════════════════════════
+
+    public function test_pairing_code_delapan_karakter_berlaku_24_jam(): void
+    {
+        $terminal = $this->gateTerminal('gate-ctr-ttl-1');
+        $this->mapToGate($terminal, 401);
+
+        $issued = $this->pairing->issue(
+            (int) $terminal->id,
+            (int) $this->merchant->id,
+            401,
+            null,
+        );
+
+        // 8 karakter ALFANUMERIK (tanpa simbol/spasi) — aman diketik & di QR
+        $this->assertMatchesRegularExpression('/^[A-Za-z0-9]{8}$/', $issued['code']);
+
+        // berlaku 24 jam, bukan 15 menit
+        // ⚠️ Arah operand: `now()->diffInMinutes($expires)` — kalau dibalik
+        // (expires → now) hasilnya NEGATIF.
+        $minutes = now()->diffInMinutes($issued['expires_at']);
+        $this->assertGreaterThan(
+            23 * 60,
+            $minutes,
+            'pairing code harus berlaku ~24 jam (bukan 15 menit)',
+        );
+    }
+
+    public function test_kode_pairing_lama_enam_digit_masih_bisa_diredeem(): void
+    {
+        // BACKWARD COMPAT: device lama di lapangan pakai kode 6 digit
+        $terminal = $this->gateTerminal('gate-ctr-legacy-1');
+        $this->mapToGate($terminal, 402);
+
+        $plain = '123456';
+        DevicePairingCode::create([
+            'merchant_id' => $this->merchant->id,
+            'terminal_id' => $terminal->id,
+            'kode_gate'   => 402,
+            'code_hash'   => Hash::make($plain),
+            'expires_at'  => now()->addMinutes(15),
+        ]);
+
+        $result = $this->pairing->redeem(402, $plain, 'ANDROID-legacy');
+
+        $this->assertSame('ANDROID-legacy', $result['sn']);
+        $this->assertMatchesRegularExpression('/^[A-Za-z0-9]{40}$/', $result['device_token']);
     }
 
     // ═══════════════════════════════════════════════════════════════════

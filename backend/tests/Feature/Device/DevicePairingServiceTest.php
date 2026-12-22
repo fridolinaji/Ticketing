@@ -66,7 +66,7 @@ class DevicePairingServiceTest extends TestCase
 
         $result = $this->service->issue($terminal->id, (int) $this->merchant->id, 101, null);
 
-        $this->assertMatchesRegularExpression('/^\d{6}$/', $result['code']);
+        $this->assertMatchesRegularExpression('/^[A-Za-z0-9]{8}$/', $result['code']);
         $this->assertSame('gate-pair-issue-1', $result['terminal_code']);
 
         $row = DevicePairingCode::where('terminal_id', $terminal->id)->firstOrFail();
@@ -79,7 +79,7 @@ class DevicePairingServiceTest extends TestCase
         $this->assertStringStartsWith('$2y$', $row->code_hash);
     }
 
-    public function test_terbitkan_kode_berlaku_15_menit(): void
+    public function test_terbitkan_kode_berlaku_24_jam(): void
     {
         $terminal = $this->gateTerminal('gate-pair-issue-2');
         $this->mapToGate($terminal, 102);
@@ -92,10 +92,12 @@ class DevicePairingServiceTest extends TestCase
 
         // ⭐ Selisih waktu dihitung dari timestamp (Carbon 3 diffInMinutes
         //   bisa negatif ⇒ jangan pakai diffInMinutes langsung).
+        // ⭐ 22 Des 2026: TTL 15 menit → **24 JAM** (operator tak perlu
+        //   menunggu admin pada jendela 15 menit).
         $selisihDetik = $row->expires_at->getTimestamp() - now()->getTimestamp();
 
-        $this->assertGreaterThanOrEqual(13 * 60, $selisihDetik);
-        $this->assertLessThanOrEqual(15 * 60, $selisihDetik);
+        $this->assertGreaterThanOrEqual(23 * 3600, $selisihDetik);
+        $this->assertLessThanOrEqual(24 * 3600, $selisihDetik);
         $this->assertNull($row->consumed_at);
     }
 

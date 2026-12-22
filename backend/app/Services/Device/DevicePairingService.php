@@ -50,11 +50,28 @@ use Illuminate\Support\Str;
  */
 class DevicePairingService
 {
-    /** ⭐ Masa berlaku pairing code (menit). */
-    public const TTL_MINUTES = 15;
+    /**
+     * ⭐ Masa berlaku pairing code (menit).
+     *
+     * ⭐ 22 Des 2026: 15 → **1440 menit (24 JAM)**.
+     * Alasan: operator tidak harus menunggu admin pada jendela 15 menit —
+     * itu penyebab utama "setup provisioning makan waktu". Kode tetap SEKALI
+     * PAKAI, jadi masa berlaku panjang tidak menambah risiko.
+     */
+    public const TTL_MINUTES = 1440;
 
     /** ⭐ Panjang device token (karakter). */
     public const TOKEN_LENGTH = 40;
+
+    /**
+     * ⭐ Panjang pairing code (karakter).
+     *
+     * ⭐ 22 Des 2026: 6 digit → **8 karakter alfanumerik**.
+     * 6 digit = 1 juta kombinasi ⇒ mudah ditebak. 8 karakter alfanumerik
+     * (62^8) jauh lebih mahal untuk ditebak, dan aman disalin/diketik
+     * (tanpa simbol & tanpa spasi — pelajaran dari token device).
+     */
+    public const CODE_LENGTH = 8;
 
     public function __construct(private readonly DeviceKeyService $keys) {}
 
@@ -111,8 +128,11 @@ class DevicePairingService
             );
         }
 
-        // ⭐ Kode 6 digit acak — selalu 6 digit (100000–999999).
-        $code = (string) random_int(100000, 999999);
+        // ⭐ 22 Des 2026: 6 digit → 8 karakter ALFANUMERIK.
+        // `Str::password($len, true, true, false, false)` ⇒ huruf + angka,
+        // TANPA simbol & TANPA spasi (default `Str::password` bisa menghasilkan
+        // `; - * / ,` + SPASI ⇒ rusak saat operator menyalin).
+        $code = Str::password(self::CODE_LENGTH, true, true, false, false);
 
         $expiresAt = now()->addMinutes(self::TTL_MINUTES);
 
@@ -147,8 +167,12 @@ class DevicePairingService
     {
         $code = trim($code);
 
-        if (! preg_match('/^\d{6}$/', $code)) {
-            throw DevicePairingException::invalidCode('Kode pairing harus 6 digit angka.');
+        // ⭐ Backward-compatible: 6 digit (LAMA) ATAU 8 karakter (BARU).
+        // Device lama di lapangan masih memakai kode 6 digit ⇒ jangan diputus.
+        if (! preg_match('/^(\d{6}|[A-Za-z0-9]{8})$/', $code)) {
+            throw DevicePairingException::invalidCode(
+                'Kode pairing harus 6 digit atau 8 karakter.'
+            );
         }
 
         // ⭐ Atomic one-time redemption: lock the matching active pairing row,

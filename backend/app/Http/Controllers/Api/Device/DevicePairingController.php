@@ -58,7 +58,9 @@ class DevicePairingController extends Controller
             $data = $request->validate([
                 'base_url' => ['nullable', 'string', 'max:255'],
                 'kode_gate' => ['required', 'integer', 'min:1', 'max:100000'],
-                'code' => ['required', 'string', 'size:6'],
+                // ⭐ 22 Des 2026: terima 6 digit (LAMA) ATAU 8 karakter (BARU).
+                // `size:6` lama would've menolak kode 8 karakter.
+                'code' => ['required', 'string', 'regex:/^(\d{6}|[A-Za-z0-9]{8})$/'],
                 'sn' => ['required', 'string', 'max:64'],
             ]);
         } catch (ValidationException $e) {
