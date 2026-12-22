@@ -266,7 +266,11 @@ private class LoketViewModelFactory(
         }.getOrNull()
 
         val viewModel = LoketViewModel(
-            repository = LoketRepository(api),
+            // ⭐ `gateApi` dipakai repository untuk ambil `kode_gate` milik
+            // terminal ini dari server (`dolan/v1/gate/sync`) — BUKAN hardcode.
+            // Tanpa ini, top-up hanya bisa auto-resolve kalau terminal punya
+            // tepat 1 gate mapping; >1 ⇒ server menolak code 1025.
+            repository = LoketRepository(api, gateApi = retrofit.create(GateApi::class.java)),
             mid = settings.mid,
             tid = settings.tid,
             coordinator = coordinator,

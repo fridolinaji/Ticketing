@@ -56,6 +56,24 @@ data class KeyReadinessState(
 }
 
 /**
+ * ⭐⭐⭐ Antarmuka kesiapan kunci — supaya bisa di-fake di unit test.
+ *
+ * DeviceKeyReadiness (kelas konkret) mengimplementasikan ini. ViewModel
+ * loket TIDAK butuh kelas konkret — cukup kontrak ini — supaya alur bisa
+ * diuji tanpa native engine.
+ */
+interface KeyReadinessGate {
+    /** Status kesiapan kunci — diamati UI. */
+    val state: StateFlow<KeyReadinessState>
+
+    /** True kalau kunci sudah terverifikasi. */
+    val isVerified: Boolean
+
+    /** Jalankan key ceremony + verifikasi parity. */
+    suspend fun verify(settings: DeviceSettings): KeyReadinessState
+}
+
+/**
  * ⭐⭐⭐ Penaga kesiapan kunci perangkat.
  *
  * Menyatukan [DeviceKeyInstaller] dengan satu state yang bisa dibaca UI dan
@@ -63,15 +81,15 @@ data class KeyReadinessState(
  */
 class DeviceKeyReadiness(
     private val installer: DeviceKeyInstaller,
-) {
+) : KeyReadinessGate {
 
     private val _state = MutableStateFlow(KeyReadinessState())
 
     /** Status kesiapan kunci — diamati UI. */
-    val state: StateFlow<KeyReadinessState> = _state.asStateFlow()
+    override val state: StateFlow<KeyReadinessState> = _state.asStateFlow()
 
     /** True kalau kunci sudah terverifikasi. */
-    val isVerified: Boolean get() = _state.value.isVerified
+    override val isVerified: Boolean get() = _state.value.isVerified
 
     /**
      * Jalankan key ceremony + verifikasi parity.
@@ -83,7 +101,7 @@ class DeviceKeyReadiness(
      * @param settings konfigurasi device (shared key, token, SN).
      * @return status terbaru.
      */
-    suspend fun verify(settings: DeviceSettings): KeyReadinessState {
+    override suspend fun verify(settings: DeviceSettings): KeyReadinessState {
         if (!settings.isKeyCeremonyReady) {
             return publish(
                 KeyReadinessStatus.FAILED,

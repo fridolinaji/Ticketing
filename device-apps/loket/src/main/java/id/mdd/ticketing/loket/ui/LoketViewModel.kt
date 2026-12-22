@@ -21,7 +21,7 @@ import id.mdd.ticketing.shared.card.CardException
 import id.mdd.ticketing.shared.card.CardReader
 import id.mdd.ticketing.shared.card.CardReaderPoller
 import id.mdd.ticketing.shared.device.DeviceSettings
-import id.mdd.ticketing.shared.gate.DeviceKeyReadiness
+import id.mdd.ticketing.shared.gate.KeyReadinessGate
 import id.mdd.ticketing.shared.gate.KeyReadinessState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -52,7 +52,7 @@ class LoketViewModel(
      * Nullable supaya unit test & mode server-only tetap jalan.
      * Kalau `null` ⇒ **penulisan kartu ditolak** (fail-closed).
      */
-    private val keyReadiness: DeviceKeyReadiness? = null,
+    private val keyReadiness: KeyReadinessGate? = null,
     /** Sumber konfigurasi device (shared key, token, SN) untuk key ceremony. */
     private val deviceSettingsProvider: () -> DeviceSettings? = { null },
 ) : ViewModel() {
@@ -151,6 +151,29 @@ class LoketViewModel(
     val cardNumber: StateFlow<String> = _cardNumber.asStateFlow()
 
     /**
+     * ⭐⭐⭐ `kode_gate` milik terminal ini (dari server, `dolan/v1/gate/sync`).
+     *
+     * `0` = belum diketahui (sync belum selesai / gagal) ATAU ambigu.
+     * Lihat [_kodeGateKnown] untuk membedakan keduanya.
+     */
+    private val _kodeGate = MutableStateFlow(0)
+    val kodeGate: StateFlow<Int> = _kodeGate.asStateFlow()
+
+    /**
+     * ⭐⭐⭐ True kalau sync gate **berhasil** ⇒ `_kodeGate` trustworthy.
+     *
+     * ⚠️ Kenapa perlu dibedakan:
+     *  - sync **berhasil** & `kode_gate` = 0 ⇒ server memang bilang terminal
+     *    ini ambigu/tak ada mapping ⇒ **fail-closed** di device, pesan jelas.
+     *  - sync **gagal** (jaringan) ⇒ kita tidak tahu apa pun. Memblokir di
+     *    sini = membuat mode gagal yang baru, padahal server sudah
+     *    fail-closed sendiri (auto-resolve kalau tepat 1 mapping, tolak
+     *    1025 kalau ambigu). Jadi **jangan** blokir — biarkan server yang
+     *    memutuskan.
+     */
+    private val _kodeGateKnown = MutableStateFlow(false)
+
+    /**
      * ⭐⭐⭐ Daftar nominal — STATE FLOW terpisah dari [state].
      *
      * ⚠️ Kenapa dipisah: `LoketState.CardReady` tidak membawa daftar
@@ -166,8 +189,51 @@ class LoketViewModel(
     var cardUid: String = ""
         private set
 
+    /**
+     * ⭐⭐⭐ UID kartu yang **benar-benar terbaca dari reader** (hasil tap).
+     *
+     * ⭐ **BUG LOKET 21 Des 2026 — "Kartu tidak ditemukan" (65488).**
+     * UID hasil tap ini dipakai untuk registrasi **tanpa** membaca kartu
+     * lagi. Sebelumnya registrasi selalu baca ulang ⇒ operator sudah
+     * melepas kartu ⇒ `findCard()` null ⇒ 65488 (kartu "tidak ditemukan")
+     * padahal kartu-nya **baru saja** terbaca.
+     *
+     * ⭐ Fail-closed tetap terjaga: `scannedUid` **hanya** terisi kalau
+     * kartu dibaca dari reader. Nomor kartu yang **diketik** manual ⇒
+     * `scannedUid` kosong ⇒ registrasi tetap wajib baca kartu fisik.
+     */
+    var scannedUid: String = ""
+        private set
+
     init {
         loadAmounts()
+        loadKodeGate()
+    }
+
+    /**
+     * ⭐⭐⭐ MUAT `kode_gate` DARI SERVER (fix 22 Des 2026).
+     *
+     * `kode_gate` = kode wahana yang dipetakan ke terminal ini. Ambil dari
+     * `dolan/v1/gate/sync` (`data.kode_gate`) — **BUKAN hardcode**:
+     * kalau admin memetakan wahana ke terminal, nilainya berubah dan
+     * hardcode akan salah ⇒ saldo masuk bucket keliru.
+     *
+     * ⚠️ Nilai `0` = ambigu / belum ada mapping ⇒ **fail-closed**: top-up
+     * ditolak dengan pesan jelas, bukan menebak bucket.
+     */
+    private fun loadKodeGate() {
+        viewModelScope.launch {
+            when (val result = repository.fetchKodeGate(tid)) {
+                is LoketResult.Success -> {
+                    _kodeGate.value = result.data
+                    _kodeGateKnown.value = true
+                }
+                is LoketResult.Failure -> {
+                    // ⭐ Gagal sync TIDAK memblokir flow — server yang fail-closed.
+                    // Log.w("LoketViewModel", "Gagal muat kode_gate: ${result.message}")
+                }
+            }
+        }
     }
 
     /** ⭐ Muat daftar nominal dari server. */
@@ -216,6 +282,9 @@ class LoketViewModel(
     fun onCardTyped(number: String) {
         _cardNumber.value = number
         cardUid = ""
+        // ⭐ Nomor diketik manual ⇒ TIDAK ada UID dari reader ⇒ registrasi
+        //   tetap wajib baca kartu fisik (fail-closed).
+        scannedUid = ""
 
         validateJob?.cancel()
         if (number.isBlank()) {
@@ -288,6 +357,8 @@ class LoketViewModel(
     fun onCardRead(number: String, uid: String = "") {
         _cardNumber.value = number
         cardUid = uid
+        // ⭐ UID hasil tap reader ⇒ dipakai registrasi tanpa baca ulang.
+        scannedUid = uid
         validateJob?.cancel()
 
         viewModelScope.launch {
@@ -329,7 +400,13 @@ class LoketViewModel(
         viewModelScope.launch {
             // 1) Baca UID (fail-closed di dalam coordinator).
             val outcome = try {
-                coord.registerCard(cardNumber = current.cardNumber)
+                // ⭐⭐⭐ Pakai UID hasil tap (kalau ada) ⇒ TIDAK baca kartu
+                // lagi ⇒ kartu yang sudah dilepas operator tidak bikin
+                // gagal 65488. Tanpa UID tap ⇒ tetap baca kartu fisik.
+                coord.registerCard(
+                    cardNumber = current.cardNumber,
+                    knownUidHex = scannedUid,
+                )
             } catch (e: CardException) {
                 _registeringCard.value = false
                 _state.value = LoketFlow.onError(
@@ -415,6 +492,10 @@ class LoketViewModel(
                 cardNumber = _cardNumber.value,
                 tid = tid,
                 username = username,
+                // ⭐ WAJIB — kode wahana milik terminal ini (dari server).
+                // Tanpa ini server hanya bisa auto-resolve kalau terminal
+                // punya tepat 1 mapping; >1 ⇒ ditolak code 1025.
+                kodeGate = _kodeGate.value,
                 reffNo = reffNo,
             )
 
@@ -462,6 +543,22 @@ class LoketViewModel(
         if (!LoketFlow.canConfirmTopup(current)) return
 
         viewModelScope.launch {
+            // ── ⭐⭐⭐ FAIL-CLOSED: kode wahana harus pasti ────────────────
+            //
+            // Hanya berlaku kalau sync gate SUDAH BERHASIL dan hasilnya 0
+            // (terminal ambigu / tak ada mapping). Kalau sync GAGAL, kita
+            // tidak tahu apa pun — biarkan server yang fail-closed (dia
+            // auto-resolve kalau tepat 1 mapping, tolak 1025 kalau ambigu).
+            if (_kodeGateKnown.value && _kodeGate.value <= 0) {
+                _state.value = LoketFlow.onError(
+                    Operation.TOPUP_CONFIRM,
+                    code = TicketingCode.ERROR_HOST_VALIDATION_FAILED,
+                    message = "Belum ada wahana yang dipetakan untuk terminal ini. "
+                        + "Minta admin memetakan wahana di menu Terminal & Gate.",
+                )
+                return@launch
+            }
+
             // ── ⭐⭐⭐ FAIL-CLOSED: kunci perangkat harus terverifikasi ──
             //
             // Dicek SEBELUM server disentuh.
@@ -475,11 +572,29 @@ class LoketViewModel(
                 return@launch
             }
 
+            // ── ⭐⭐⭐ GUARD `approval_code` (fix 22 Des 2026) ─────────────
+            //
+            // Server mewajibkan `approval_code` dari inquiry (kontrak berurutan:
+            // inquiry → confirm). Tanpa ini server balas code 1025
+            // ("approvalCode wajib diisi"). Lebih baik ditolak di device
+            // dengan pesan yang bisa dimengerti kasir.
+            if (current.approvalCode.isBlank()) {
+                _state.value = LoketFlow.onError(
+                    Operation.TOPUP_CONFIRM,
+                    code = TicketingCode.ERROR_HOST_VALIDATION_FAILED,
+                    message = "Inquiry top-up belum berhasil. Coba ulangi inquiry.",
+                )
+                return@launch
+            }
+
             // ── Konfirmasi ke SERVER (tidak ada tulis kartu) ────────────
             val request = TopupConfirmRequest(
                 approvalCode = current.approvalCode,
                 cardNumber = current.cardNumber,
                 tid = tid,
+                // ⭐⭐⭐ WAJIB — middleware `vendor.device` menolak tanpa
+                // `username` dengan HTTP 401 ⇒ top-up mustahil sukses.
+                username = username,
                 reffNo = current.reffNo,
                 paymentMethod = paymentMethod,
             )
@@ -511,11 +626,29 @@ class LoketViewModel(
         _state.value = LoketState.LoadingAmounts
 
         viewModelScope.launch {
+            // ── ⭐⭐⭐ FAIL-CLOSED: kode wahana harus pasti ────────────────
+            //
+            // Sama seperti top-up: hanya kalau sync gate SUDAH BERHASIL dan
+            // hasilnya 0 (terminal ambigu). Kalau sync GAGAL ⇒ biarkan
+            // server yang memutuskan (fail-closed di sisi server).
+            if (_kodeGateKnown.value && _kodeGate.value <= 0) {
+                _state.value = LoketFlow.onError(
+                    Operation.DEDUCT,
+                    code = TicketingCode.ERROR_HOST_VALIDATION_FAILED,
+                    message = "Belum ada wahana yang dipetakan untuk terminal ini. "
+                        + "Minta admin memetakan wahana di menu Terminal & Gate.",
+                )
+                return@launch
+            }
+
             val request = DeductPrepaidRequest(
                 amount = amount.toString(),
                 cardNumber = _cardNumber.value,
                 mid = mid,
                 tid = tid,
+                // ⭐⭐⭐ WAJIB — middleware `vendor.device` menolak tanpa
+                // `username` dengan HTTP 401 ⇒ potong saldo mustahil sukses.
+                username = username,
                 reffNo = reffNo,
             )
 
@@ -575,6 +708,7 @@ class LoketViewModel(
     fun reset() {
         _cardNumber.value = ""
         cardUid = ""
+        scannedUid = ""
         loadAmounts()
     }
 

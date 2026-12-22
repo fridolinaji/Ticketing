@@ -18,6 +18,9 @@ import id.mdd.ticketing.shared.api.TopupConfirmRequest
 import id.mdd.ticketing.shared.api.TopupInquiryRequest
 import id.mdd.ticketing.shared.api.ValidationRequest
 import id.mdd.ticketing.shared.api.ValidationCardData
+import id.mdd.ticketing.shared.gate.GateApi
+import id.mdd.ticketing.shared.gate.GateSyncData
+import id.mdd.ticketing.shared.gate.GateSyncRequest
 
 /**
  * ⭐ Hasil pemanggilan API loket.
@@ -36,7 +39,77 @@ sealed interface LoketResult<out T> {
  * ⭐ Semua error bisnis datang sebagai HTTP 200 + `response.code`, jadi
  * pengecekan harus lewat `response.code`, bukan HTTP status.
  */
-class LoketRepository(private val api: PrepaidApi) {
+class LoketRepository(
+    private val api: PrepaidApi,
+    /**
+     * ⭐⭐⭐ SUMBER `kode_gate` DARI SERVER (fix 22 Des 2026).
+     *
+     * `kode_gate` = kode wahana yang dipetakan ke terminal ini. WAJIB dari
+     * server, **BUKAN hardcode** — kalau admin memetakan wahana ke terminal,
+     * nilainya berubah dan hardcode akan salah (uang masuk bucket keliru).
+     *
+     * Endpoint: `POST /dolan/v1/gate/sync` (middleware `device.auth`) →
+     * `data.kode_gate`. Nilai `0` = ambigu / belum ada mapping ⇒ caller
+     * HARUS fail-closed (jangan nebak).
+     *
+     * ⚠️ Response `dolan/v1/gate/sync` memakai kode sukses **200**, bukan 0
+     * (beda kosakata dengan prepaid). Lihat [callGateSync].
+     */
+    private val gateApi: GateApi? = null,
+) {
+
+    /**
+     * Ambil `kode_gate` milik terminal dari server.
+     *
+     * @return `LoketResult.Success(0)` = ambigu/tak ada mapping (fail-closed).
+     */
+    suspend fun fetchKodeGate(tid: String): LoketResult<Int> {
+        val api = gateApi
+            ?: return LoketResult.Failure(
+                TicketingCode.ERROR_UNKNOWN,
+                "Sinkronisasi gate tidak tersedia — kode wahana tidak bisa dipastikan",
+            )
+
+        return when (val result = callGateSync { api.sync(GateSyncRequest(terminal = tid)) }) {
+            is GateSyncOutcome.Success -> LoketResult.Success(result.data.kodeGate)
+            is GateSyncOutcome.Failure -> LoketResult.Failure(result.code, result.message)
+        }
+    }
+
+    /** Hasil sync gate — dipisah karena kosakata kodenya beda dari prepaid. */
+    private sealed interface GateSyncOutcome {
+        data class Success(val data: GateSyncData) : GateSyncOutcome
+        data class Failure(val code: Int, val message: String) : GateSyncOutcome
+    }
+
+    private suspend fun callGateSync(
+        block: suspend () -> ApiEnvelope<GateSyncData>,
+    ): GateSyncOutcome {
+        val envelope = try {
+            block()
+        } catch (e: Exception) {
+            return GateSyncOutcome.Failure(
+                TicketingCode.ERROR_UNKNOWN,
+                ApiErrorMapper.messageFor(e),
+            )
+        }
+
+        val code = envelope.response?.code ?: TicketingCode.ERROR_UNKNOWN
+        val message = envelope.response?.message.orEmpty()
+
+        // ⭐ Gate = kode 200; prepaid = kode 0. Dua kosakata berbeda.
+        if (code != 200 && code != TicketingCode.NO_ERROR) {
+            return GateSyncOutcome.Failure(code, message)
+        }
+
+        val data = envelope.data
+            ?: return GateSyncOutcome.Failure(
+                TicketingCode.ERROR_UNKNOWN,
+                "Respons sinkronisasi gate tidak memuat data",
+            )
+
+        return GateSyncOutcome.Success(data)
+    }
 
     /** Daftar nominal top-up (dari server, TIDAK hardcode). */
     suspend fun topupAmounts(mid: String): LoketResult<DataTopupAmountList> =

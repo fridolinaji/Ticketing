@@ -27,13 +27,29 @@ object ApiClientFactory {
     ) : Interceptor {
         override fun intercept(chain: Interceptor.Chain): okhttp3.Response {
             val token = tokenProvider()
-            val request = if (token.isBlank()) {
-                chain.request()
-            } else {
-                chain.request().newBuilder()
-                    .addHeader("X-Device-Token", token)
-                    .build()
-            }
+            // ⭐⭐⭐ Header `Accept: application/json` (fix 22 Des 2026).
+            //
+            // Tanpa header ini, Laravel me-render error validasi sebagai
+            // **HTTP 302 redirect** ke halaman HTML — bukan JSON. Device pun
+            // tidak bisa membaca pesan errornya.
+            //
+            // Bukti (probe 22 Des 2026):
+            // ```
+            // POST /dolan/v1/device/pairing  body={}                     -> HTTP 302
+            // POST /dolan/v1/device/pairing  body={} + Accept: json       -> HTTP 422 JSON
+            // ```
+            //
+            // ⚠️ Header ini ditambahkan **bersama** `X-Device-Token` (bukan
+            // sebagai cabang `else`) — device tanpa token pun tetap butuh
+            // `Accept` agar error validasi terbaca JSON.
+            val request = chain.request().newBuilder()
+                .addHeader("Accept", "application/json")
+                .apply {
+                    if (token.isNotBlank()) {
+                        addHeader("X-Device-Token", token)
+                    }
+                }
+                .build()
             return chain.proceed(request)
         }
     }

@@ -230,7 +230,42 @@ class DevicePairingService
             }
 
             // ⭐ Token BARU — token lama tidak dibocorkan & tidak lagi berlaku.
-            $deviceToken = Str::password(self::TOKEN_LENGTH);
+            //
+            // ⭐⭐⭐ WAJIB TANPA SIMBOL (fix 22 Des 2026).
+            //
+            // Bukti: `Str::password(40)` default bisa menghasilkan karakter
+            // seperti `; - * / ,` dan SPASI. Token ini **disalin manual** oleh
+            // operator ke layar setup ⇒ karakter khusus pecah saat disalin /
+            // diketik ⇒ 401 di `key-ceremony`.
+            //
+            // Bukti lapangan (IIS log 21 Des 2026): 3× HTTP 401 pada
+            // `POST /dolan/v1/key-ceremony` (19:48, 19:58, 19:59) lalu 200
+            // pada 20:05 — pola khas "token tidak cocok", BUKAN masalah
+            // jaringan/TLS (request-nya sampai server, dibalas 401).
+            //
+            // `Str::password($len, true, true, false, false)` ⇒ panjang TEPAT
+            // $len, huruf + angka saja, tanpa simbol & tanpa spasi.
+            $deviceToken = Str::password(self::TOKEN_LENGTH, true, true, false, false);
+
+            // ⭐⭐⭐ JEJAK RE-PAIRING DENGAN SN BERBEDA (fix 22 Des 2026).
+            //
+            // Pairing dengan SN berbeda = perangkat BARU mengambil alih
+            // terminal yang sudah ada (device replacement). Ini **sah** —
+            // kode pairing diterbitkan admin dan sekali pakai.
+            //
+            // ⚠️ Tapi sebelumnya credential lama **ditimpa tanpa jejak**
+            // ⇒ device yang sedang jalan tiba-tiba kehilangan akses, dan
+            // tidak ada yang bisa menjelaskan kenapa.
+            //
+            // ⇒ DIBUKA (tidak diblokir) + dicatat lewat `audit_logs` dengan
+            //   `reason=replaced_sn` ⇒ ada bukti siapa mengambil alih.
+            //
+            // ⚠️ Alternatif "blokir SN berbeda" SALAH: device replacement
+            //    adalah kasus operasional nyata (ganti tablet rusak) dan
+            //    kode pairing sudah diterbitkan admin — memblokirnya justru
+            //    membuat operasional buntu.
+            $previousSn = (string) $credential->sn;
+            $snReplaced = $previousSn !== '' && $sn !== '' && $previousSn !== $sn;
 
             $credential->forceFill([
                 'token_hash' => Hash::make($deviceToken),
@@ -255,6 +290,11 @@ class DevicePairingService
                 'shared_key_hex' => $sharedKeyHex,
                 'sn' => (string) ($sn !== '' ? $sn : $credential->sn),
                 'kode_gate' => $kodeGate,
+                // ⭐⭐⭐ Jejak device replacement — controller mencatatnya di
+                //   `audit_logs` (reason=replaced_sn). Credential lama ditimpa
+                //   (device replacement itu sah), tapi TIDAK boleh diam-diam.
+                'sn_replaced' => $snReplaced,
+                'previous_sn' => $previousSn,
                 // ⭐ Merchant code dibutuhkan prepaid deduct (`mid`); bukan ID internal.
                 'mid' => (string) ($matched->merchant?->code ?? ''),
                 // ⭐ Untuk jejak audit saja — controller membuangnya sebelum

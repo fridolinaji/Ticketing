@@ -35,12 +35,41 @@ class DevicePairingController extends Controller
 
     public function pair(Request $request): JsonResponse
     {
-        $data = $request->validate([
-            'base_url' => ['nullable', 'string', 'max:255'],
-            'kode_gate' => ['required', 'integer', 'min:1', 'max:100000'],
-            'code' => ['required', 'string', 'size:6'],
-            'sn' => ['required', 'string', 'max:64'],
-        ]);
+        // ⭐⭐⭐ VALIDASI ⇒ 422 JSON, BUKAN 302 REDIRECT (fix 22 Des 2026).
+        //
+        // `$request->validate()` di luar try/catch `ValidationException`
+        // ⇒ Laravel melempar exception yang di-render sebagai **HTTP 302**
+        // redirect ke halaman HTML bila request tidak meminta JSON.
+        //
+        // Bukti (probe 22 Des 2026):
+        // ```
+        // POST /dolan/v1/device/pairing  body={}                    -> HTTP 302
+        // POST /dolan/v1/device/pairing  body={} + Accept: application/json
+        //                                                          -> HTTP 422 JSON
+        // ```
+        //
+        // Device Retrofit TIDAK mengirim header `Accept: application/json`
+        // ⇒ device menerima redirect, tidak bisa baca pesan errornya ⇒
+        // operator cuma lihat "gagal" tanpa alasan.
+        //
+        // ⇒ Di sini dipaksa JSON: exception ditangkap, dikembalikan sebagai
+        // 422 + body JSON yang bisa dibaca device.
+        try {
+            $data = $request->validate([
+                'base_url' => ['nullable', 'string', 'max:255'],
+                'kode_gate' => ['required', 'integer', 'min:1', 'max:100000'],
+                'code' => ['required', 'string', 'size:6'],
+                'sn' => ['required', 'string', 'max:64'],
+            ]);
+        } catch (ValidationException $e) {
+            return response()->json([
+                'response' => [
+                    'code' => 600,
+                    'message' => $e->getMessage(),
+                ],
+                'errors' => $e->errors(),
+            ], 422);
+        }
 
         $kodeGate = (int) $data['kode_gate'];
         $code = (string) $data['code'];
@@ -69,10 +98,18 @@ class DevicePairingController extends Controller
 
         // ⭐ Jejak audit: pairing BERHASIL. ⭐ Token & shared key TIDAK ikut
         //   ke metadata audit (whitelist juga menolak).
+        //
+        // ⭐⭐⭐ JEJAK DEVICE REPLACEMENT (fix 22 Des 2026): pairing dengan SN
+        //   berbeda = perangkat BARU mengambil alih terminal yang sudah ada.
+        //   Sah (kode pairing diterbitkan admin), tapi sebelumnya **tanpa
+        //   jejak** ⇒ device lama tiba-tiba kehilangan akses tanpa alasan.
+        //   Sekarang dicatat sebagai `reason=replaced_sn`.
+        $snReplaced = (bool) ($result['sn_replaced'] ?? false);
+
         $this->audit->log(
             CryptoAuditLogger::ACTION_PAIRING_CONSUMED,
             [
-                'reason' => 'redeem_ok',
+                'reason' => $snReplaced ? 'replaced_sn' : 'redeem_ok',
                 'sn' => $sn,
                 'terminal_code' => (string) $result['terminal_code'],
                 'source' => 'device',
@@ -83,8 +120,9 @@ class DevicePairingController extends Controller
             $request->ip(),
         );
 
-        // ⭐ Jangan kirim merchant_id ke device (info internal tenant).
-        unset($result['merchant_id']);
+        // ⭐⭐⭐ SN lama TIDAK boleh keluar ke device (info internal tenant)
+        //   dan tidak ada di whitelist metadata audit.
+        unset($result['merchant_id'], $result['sn_replaced'], $result['previous_sn']);
 
         return DolanResponse::make(DolanResponse::RC_OK, 'OK', $result);
     }

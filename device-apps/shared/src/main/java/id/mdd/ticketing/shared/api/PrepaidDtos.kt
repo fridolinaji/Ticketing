@@ -36,6 +36,16 @@ data class TopupInquiryRequest(
     @SerialName("request_timestamp") val requestTimestamp: String = "",
     @SerialName("tid") val tid: String = "",
     @SerialName("username") val username: String = "",
+    // ⭐ WAJIB — `kode_gate` eksplisit (fix 22 Des 2026).
+    //
+    // Server (`GateScopeResolver::resolve`) auto-pilih gate HANYA kalau
+    // terminal punya **tepat 1** gate mapping. Kalau admin memetakan wahana
+    // kedua ke terminal ini ⇒ server TOLAK dengan code 1025
+    // ("kode_gate wajib diisi — terminal ini memetakan N wahana").
+    //
+    // Mengirim eksplisit ⇒ tidak bergantung pada auto-resolve. Sumber nilai:
+    // `dolan/v1/gate/sync` → `kode_gate` milik terminal ini.
+    @SerialName("kode_gate") val kodeGate: Int = 0,
 )
 
 @Serializable
@@ -49,6 +59,16 @@ data class TopupConfirmRequest(
     @SerialName("reff_no") val reffNo: String = "",
     @SerialName("sam_report") val samReport: String = "",
     @SerialName("tid") val tid: String = "",
+    // ⭐⭐⭐ WAJIB — `username` (fix 22 Des 2026).
+    //
+    // Endpoint `POST /api/v1/topup-confirm` dilindungi middleware
+    // `vendor.device` (`AuthenticateVendorDevice`) yang mewajibkan `username`
+    // (jejak audit). TANPA field ini server balas **HTTP 401**
+    // "Perangkat tidak dikenali atau tidak aktif" ⇒ top-up mustahil sukses.
+    //
+    // Bukti: `PrepaidDtos.kt` versi lama tidak punya field ini; uji in-process
+    // 22 Des 2026 → tanpa `username` = 401, dengan `username` = 200.
+    @SerialName("username") val username: String = "",
 )
 
 @Serializable
@@ -64,6 +84,11 @@ data class DeductPrepaidRequest(
     @SerialName("request_timestamp") val requestTimestamp: String = "",
     @SerialName("sam_report") val samReport: String = "",
     @SerialName("tid") val tid: String = "",
+    // ⭐⭐⭐ WAJIB — `username` (fix 22 Des 2026).
+    //
+    // Endpoint `POST /api/v1/deduct` juga dilindungi `vendor.device` ⇒ tanpa
+    // `username` server balas **HTTP 401** ⇒ potong saldo mustahil sukses.
+    @SerialName("username") val username: String = "",
 )
 
 @Serializable
