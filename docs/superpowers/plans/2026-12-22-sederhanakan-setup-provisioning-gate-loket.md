@@ -2118,3 +2118,64 @@ sebelum tablet ada: seluruh otomatis (test backend + test device-apps + build su
 | **Perpanjangan lisensi server** | Jatuh tempo **28 Des 2026** — 6 hari lagi (di luar cakupan) |
 | **Deploy backend ke server klien** | Setelah S1 selesai & teruji ⇒ fase tersendiri (backup → deploy → verifikasi) |
 | **`provision-device.php` dihapus** | Tetap sebagai alat pemulihan (D4) — **tidak dihapus** |
+
+---
+
+## 📋 Hasil Eksekusi (terverifikasi — 23 Des 2026)
+
+Semua di bawah **diukur**, bukan asumsi. Command & output nyata ada di riwayat
+sesi. ⛔ Item yang **belum** terbukti ditandai eksplisit.
+
+### Commit
+
+| Commit | Task | Isi |
+|:--|:--|:--|
+| `03a48a7` | plan | Koreksi 3 blok "⚠️ VERIFIKASI" dari pembacaan file (bukan tebakan) |
+| `fbe690d` | 1.1 | Pairing code **8 char alfanumerik** + TTL **24 jam**; `redeem()` tetap terima 6 digit (lama) |
+| `96869cd` | 1.2 | `DevicePairingException::httpStatus()` + `terminalNotFound()` (404) + `stateConflict()` (409) |
+| `7f5c55c` | 1.3 | Endpoint **`POST /dolan/v1/device/claim`** + route + rate limiter + audit |
+| `539d506` | 2.1–2.3 | Wizard admin 4 langkah + `AutoNumberService` + link dari Terminal/Wahana |
+| `9837a67` | 3.1 | `DeviceClaimApi` + `DeviceClaimClient` (11 test) |
+| `547650d` | 3.2–3.3 | Setup screen P-A (Gate & Loket 3 field) + `username` wajib (jejak audit) |
+| `2c896a3` | 4.1–4.2 | Versi 0.3.0 + panduan tulis ulang + cek `device/claim` |
+
+### Angka terverifikasi
+
+| Suite | Command | Hasil |
+|:--|:--|:--|
+| Backend Feature | `php artisan test --testsuite=Feature` | **835 passed (3139 assertions)** — baseline 811, **+24**, 0 gagal |
+| Backend Device | `php artisan test tests/Feature/Device` | 72/72 |
+| Backend Admin | `php artisan test tests/Feature/Admin` | 55 passed, 1 skipped (fixture tenant-2 belum ada) |
+| Device-apps | `gradle test` | **1190 test, 0 fail, 0 err, 0 skip** (shared 430 · gate 124 · loket 142 · bridge 204 · card-reader-vendor 290) |
+| `CardReaderPollerTest` (flaky pre-existing) | — | **lulus di run penuh** ini (8/8) |
+| Release build | `gradle :gate:assembleRelease :loket:assembleRelease` | **BUILD SUCCESSFUL** (1m 21s) |
+| APK metadata | `aapt2 dump badging` | `versionCode='3'` `versionName='0.3.0'` (kedua APK) |
+| APK signer | `apksigner verify --print-certs` | `CN=tkl-ecopark-pilot` (kedua APK ⇒ **upgrade in-place aman**) |
+| CA | sha256 | identik di **4 lokasi** (APK asset, CA paket, `shared/src/main/assets`, `deploy/windows/tls`) |
+| Field baru di APK rilis | parser DEX string pool | `dolan/v1/device/claim`, `terminal_code`, `device_token`, `shared_key_hex`, `kode_gate`, `mid` **ADA** (Gate + Loket); `username`, `operator_name` **ADA** (Loket); `dolan/v1/device/pairing` **masih ada** (backward compat) |
+| Paket | `sha256sum -c SHA256SUMS` | **8/8 OK**; APK paket **identik** dengan build output |
+
+### Perbaikan yang ditemukan saat eksekusi (bukan di plan semula)
+
+| Temuan | Perbaikan |
+|:--|:--|
+| Controller validasi `size:6` hardcoded ⇒ kode 8 char ditolak | regex `^(\d{6}\|[A-Za-z0-9]{8})$` |
+| `mappedGateOf()` lempar 600→401; mapping ambigu harus **409** | catch → `stateConflict()` |
+| `terminal_code` unik **per merchant**, bukan global | kandidat terminal dicari lintas merchant, di-narrow pairing code milik terminal |
+| `terminal_types.code` itu **ANGKA** (Gate=2) ⇒ prefix jadi `2-01` | prefix dari `terminal_types.name` → `GTE-01` |
+| Mapping submit 2× ⇒ **HTTP 500** (unique constraint) | `updateOrCreate` + pesan ramah |
+| `DevicePairingException` punya `pairingCode` (bukan `reason`) | tambah `httpStatus()` + 2 konstanta/factory **baru**; 3 factory lama **tidak berubah** |
+
+### ⛔ Yang BELUM terbukti
+
+| Item | Alasan |
+|:--|:--|
+| **Uji tablet end-to-end** | Tablet tidak di tangan Aji. 8 langkah checklist di Task 4.4 belum dijalankan |
+| **QR pairing** | Di luar scope S1 (butuh library + font + test) |
+| **S2 — login user + plot user→terminal** | Menunggu S1 terbukti di lapangan |
+| **Mapping 99 terminal** | Butuh data klien |
+
+### Deploy
+
+Deploy backend ke server klien = **fase tersendiri** (backup → deploy → verifikasi),
+bukan bagian Fase 4. Lihat `Plan-Deploy-Backend-Claim-2026-12-23.md`.
