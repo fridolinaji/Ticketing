@@ -1,10 +1,12 @@
 package id.mdd.ticketing.shared.device
 
 import id.mdd.ticketing.shared.api.ApiEnvelope
+import id.mdd.ticketing.shared.api.ApiResponse
 import id.mdd.ticketing.shared.network.ApiClientFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.http.Body
@@ -57,6 +59,59 @@ sealed interface ClaimOutcome {
     data class Success(val credentials: ClaimCredentials) : ClaimOutcome
     data class Failure(val message: String) : ClaimOutcome
 }
+
+/**
+ * ⭐⭐⭐ Ubah error server menjadi bahasa yang dipahami operator.
+ *
+ * Prinsip: sebut **apa yang terjadi** lalu **apa yang harus dilakukan**.
+ *
+ * ⚠️ Penting: Retrofit melempar `HttpException` untuk status != 2xx ⇒ body
+ * TIDAK ter-parse ⇒ `response.code` (kode bisnis) hanya ada kalau kita
+ * parse manual. Makanya pemetaan utama memakai **HTTP status**, dan kode
+ * bisnis dipakai sebagai cadangan.
+ */
+internal fun friendlyMessage(
+    httpStatus: Int?,
+    businessCode: Int? = null,
+    serverMessage: String? = null,
+): String {
+    val core = when (httpStatus) {
+        404 -> "Kode Terminal tidak dikenal server. Minta admin memeriksa di layar Setup Device"
+        409 -> "Kode Terminal belum siap dipakai — belum terhubung ke Wahana, atau statusnya " +
+            "tidak aktif. Minta admin memperbaikinya di Setup Device"
+        422 -> "Kode Pairing tidak sesuai format. Isi 6 angka atau 8 huruf/angka"
+        429 -> "Terlalu banyak percobaan. Tunggu 1 menit lalu coba lagi."
+        401 -> "Kode Pairing salah atau sudah pernah dipakai. Minta admin menerbitkan kode baru"
+        in 500..599 -> "Server sedang bermasalah. Minta admin untuk mengecek server"
+        else -> when (businessCode) {
+            404 -> "Kode Terminal tidak dikenal server. Minta admin memeriksa di layar Setup Device"
+            409 -> "Kode Terminal belum siap dipakai. Minta admin memperbaikinya di Setup Device"
+            600 -> "Kode Pairing salah atau sudah pernah dipakai. Minta admin menerbitkan kode baru"
+            else -> "Pendaftaran gagal. Minta kode baru ke admin."
+        }
+    }
+    // ⭐ Detail server hanya ditambahkan kalau memang menambah informasi —
+    //   kalau inti pesan sudah meng-cover-nya, mengulangnya cuma membingungkan.
+    val detail = serverMessage?.trim()?.takeIf { it.isNotEmpty() }
+    val suffix = detail
+        ?.takeIf { d -> !core.contains(d.trimEnd('.'), ignoreCase = true) }
+        ?.let { " ($it)" }
+        ?: ""
+    return core + suffix
+}
+
+/**
+ * ⭐ Envelope error — HANYA buat membaca `response` dari body error.
+ *
+ * Sengaja TIDAK memuat field `errors`: server mengirim `errors` sebagai
+ * OBJECT, sedangkan model utama memakainya sebagai LIST ⇒ kalau field itu
+ * ikut di-parse, deserialisasi GAGAL. Di sini `errors` jadi unknown key ⇒
+ * diabaikan (`ignoreUnknownKeys`).
+ */
+@Serializable
+private data class ErrorEnvelope(
+    @SerialName("response") val response: ApiResponse? = null,
+)
 
 /**
  * ⭐ Client untuk proses claim (P-A).
@@ -132,9 +187,11 @@ class DeviceClaimClient(
 
             val response = envelope.response
             if (response?.code != 200) {
+                // ⭐⭐⭐ Pesan untuk OPERATOR (bukan developer): apa yang terjadi
+                // + apa yang harus dilakukan. Kode server tetap dipakai sebagai
+                // detail teknis di akhir kalimat.
                 ClaimOutcome.Failure(
-                    response?.message?.takeIf(String::isNotBlank)
-                        ?: "Kode pairing salah atau kedaluwarsa.",
+                    friendlyMessage(null, response?.code, response?.message)
                 )
             } else {
                 val credentials = envelope.data
@@ -154,13 +211,27 @@ class DeviceClaimClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
-            ClaimOutcome.Failure("Tidak bisa menghubungi server: ${e.message ?: "koneksi gagal"}")
+            ClaimOutcome.Failure(
+                "Tidak bisa menghubungi server. Cek Wi-Fi tablet, lalu pastikan " +
+                    "Alamat Server sudah benar (tanya admin bila perlu)."
+            )
         } catch (e: HttpException) {
-            if (e.code() == 429) {
-                ClaimOutcome.Failure("Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.")
-            } else {
-                ClaimOutcome.Failure("Server menolak pairing (HTTP ${e.code()}). Periksa URL dan koneksi.")
+            // ⭐ Baca pesan server dari body error (bila ada) supaya operator
+            //   dapat penjelasan yang tepat, bukan cuma angka HTTP.
+            val biz = try {
+                val raw = e.response()?.errorBody()?.string()
+                if (raw.isNullOrBlank()) {
+                    null
+                } else {
+                    Json { ignoreUnknownKeys = true; explicitNulls = false }
+                        .decodeFromString<ErrorEnvelope>(raw).response
+                }
+            } catch (_: Exception) {
+                null
             }
+            ClaimOutcome.Failure(
+                friendlyMessage(e.code(), biz?.code, biz?.message)
+            )
         } catch (e: IllegalArgumentException) {
             ClaimOutcome.Failure(e.message ?: "Base URL tidak valid.")
         } catch (e: Exception) {

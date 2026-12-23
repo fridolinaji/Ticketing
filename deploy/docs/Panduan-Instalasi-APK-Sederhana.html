@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Panduan Instalasi APK Ticketing Wahana — untuk kasir &amp; petugas gerbang</title>
+<style>
+:root{--ink:#1f2430;--mut:#5b6472;--acc:#1f6feb;--warn:#b45309;--err:#b42318;--ok:#067647;--card:#fff;--bg:#f6f7f9}
+*{box-sizing:border-box}
+body{margin:0;padding:0;background:var(--bg);color:var(--ink);
+ font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+ line-height:1.65;font-size:16px}
+.wrap{max-width:860px;margin:0 auto;padding:28px 18px 72px}
+.card{background:var(--card);border:1px solid #e4e7ec;border-radius:14px;padding:26px 30px;
+ box-shadow:0 1px 3px rgba(16,24,40,.05)}
+h1{font-size:27px;margin:0 0 6px;letter-spacing:-.4px}
+h2{font-size:21px;margin:34px 0 12px;padding-bottom:8px;border-bottom:2px solid #eef0f3}
+h3{font-size:17px;margin:24px 0 8px;color:#344054}
+p{margin:10px 0}
+ul,ol{margin:10px 0;padding-left:24px}
+li{margin:5px 0}
+table{width:100%;border-collapse:collapse;margin:14px 0;font-size:14.5px}
+th,td{border:1px solid #e4e7ec;padding:9px 11px;text-align:left;vertical-align:top}
+th{background:#f8fafc;font-weight:600}
+blockquote{margin:14px 0;padding:12px 16px;background:#f0f7ff;border-left:4px solid var(--acc);
+ border-radius:8px;color:#1c3f6e}
+blockquote p{margin:4px 0}
+code{background:#f2f4f7;padding:2px 6px;border-radius:5px;font-size:13.5px;
+ font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+hr{border:0;border-top:1px solid #e4e7ec;margin:22px 0}
+a{color:var(--acc)}
+strong{font-weight:650}
+@media print{body{background:#fff}.card{border:0;box-shadow:none;padding:0}}
+</style></head>
+<body><div class="wrap"><div class="card">
+<h1>Panduan Instalasi APK Ticketing Wahana</h1>
+<h2>Untuk Kasir &amp; Petugas Gerbang — TANPA perlu tahu IT</h2>
+<p><strong>Versi aplikasi:</strong> 0.3.1 · <strong>Waktu:</strong> sekitar 15 menit · <strong>Alamat server:</strong> <code>https://192.168.2.8/</code></p>
+<hr>
+<blockquote>### 🎯 Ringkasan 3 langkah<br>1. <strong>Pasang</strong> aplikasi (.apk) dari folder <code>APK/</code> ke tablet.<br>2. <strong>Isi 3 kotak</strong> di layar setup: Alamat Server (sudah terisi), Kode Terminal, Kode Pairing.<br>3. <strong>Ketik nama</strong> kamu sendiri (khusus aplikasi Kasir/Loket).<br>Selesai. Semua yang lain (token, kunci, kode gerbang) terisi otomatis dari server.</blockquote>
+<hr>
+<h2>📦 Yang Anda Butuhkan</h2>
+<table><thead><tr><th>#</th><th>Yang Dibutuhkan</th><th>Keterangan</th></tr></thead><tbody>
+<tr><td>1</td><td><strong>Tablet Android</strong></td><td>Tablet kasir atau tablet gerbang</td></tr>
+<tr><td>2</td><td><strong>Wi-Fi tempat ini</strong></td><td>Tablet harus terhubung ke jaringan yang bisa menjangkau server</td></tr>
+<tr><td>3</td><td><strong>Folder paket ini</strong></td><td>Sudah di-copy ke tablet atau ke flashdisk</td></tr>
+<tr><td>4</td><td><strong>2 kode dari admin</strong></td><td>✍️ <em>Kode Terminal</em> dan ✍️ <em>Kode Pairing</em> — Mintakan sebelum mulai</td></tr>
+</tbody></table>
+<blockquote>💡 <strong>Kode Terminal</strong> = kode alat Anda, contoh <code>GTE-01</code> atau <code>LOKET1</code>.<br><strong>Kode Pairing</strong> = 8 huruf/angka, contoh <code>7K2M9XQP</code>. Berlaku <strong>24 jam</strong> dan <strong>hanya bisa dipakai 1x</strong>.</blockquote>
+<hr>
+<h2>👀 Sebelum Mulai (1 menit)</h2>
+<ol><li><strong>Sambungkan tablet ke Wi-Fi</strong> di lokasi ini.</li><li><strong>Cek tanggal &amp; jam tablet</strong> sudah benar (Pengaturan → Sistem → Tanggal &amp; waktu → <strong>Otomatis</strong>).</li></ol>
+<p>   Kesalahan tanggal membuat aplikasi menolak koneksi.</p>
+<ol><li><strong>Pastikan tablet tidak terkunci</strong> ke mode hemat baterai saat dipakai.</li></ol>
+<hr>
+<h2>📲 LANGKAH 1 — Pasang Aplikasi (3 menit)</h2>
+<ol><li>Buka aplikasi <strong>Files</strong> / <strong>PengManage</strong> di tablet.</li><li>Cari folder paket ini, lalu masuk ke folder <strong><code>APK/</code></strong>.</li><li>Pilih file yang sesuai dengan tugas Anda:</li></ol>
+<p>   | Tugas Anda | File yang dipasang |</p>
+<p>   |:--|:--|</p>
+<p>   | <strong>Kasir / Loket</strong> (jual tiket, top-up, potong saldo) | <code>loket-release.apk</code> |</p>
+<p>   | <strong>Gerbang Wahana</strong> (scan tiket masuk wahana) | <code>gate-release.apk</code> |</p>
+<ol><li>Android akan bertanya <em>&quot;Izinkan installing dari sumber ini?&quot;</em> → tekan <strong>Izinkan / Install</strong>.</li><li>Tunggu sampai selesai, lalu tekan <strong>Buka</strong>.</li></ol>
+<blockquote>📌 Tablet boleh punya kedua aplikasi sekaligus. Jangan sampai tertukar — yang satu untuk kasir, yang satu untuk gerbang.</blockquote>
+<hr>
+<h2>⚙️ LANGKAH 2 — Isi 3 Kotak (2 menit)</h2>
+<p>Saat aplikasi pertama kali dibuka, muncul layar <strong>&quot;Setup Perangkat&quot;</strong>. Ada <strong>3 kotak</strong>. Isi seperti ini:</p>
+<table><thead><tr><th>Kotak</th><th>Apa yang diisi</th><th>Keterangan</th></tr></thead><tbody>
+<tr><td><strong>Alamat Server</strong></td><td>➖ <strong>sudah terisi sendiri</strong></td><td><code>https://192.168.2.8/</code> — <strong>jangan diubah</strong> kecuali admin minta</td></tr>
+<tr><td><strong>Kode Terminal</strong></td><td>✍️ dari admin</td><td>Huruf besar + angka, contoh <code>GTE-01</code>. Aplikasi otomatis jadi huruf besar</td></tr>
+<tr><td><strong>Kode Pairing</strong></td><td>✍️ dari admin</td><td><strong>8 huruf/angka</strong>, contoh <code>7K2M9XQP</code></td></tr>
+</tbody></table>
+<p>Setelah ketiga kotak terisi, tekan tombol besar <strong>&quot;Hubungkan ke Server&quot;</strong>.</p>
+<p>Tunggu beberapa detik. Kalau berhasil, layar setup <strong>hilang sendiri</strong> dan aplikasi masuk ke layar utama.</p>
+<blockquote>⏱️ <strong>Selesai dalam 1–2 detik</strong> kalau jaringan benar.<br>Kalau lama melebihi 10 detik ⇒ ada masalah jaringan, lihat tabel di bagian <a href="#-ada-masalah">Ada Masalah</a>.</blockquote>
+<hr>
+<h2>👤 LANGKAH 3 — Ketik Nama Anda (khusus Kasir/Loket)</h2>
+<p>Di aplikasi <strong>Kasir/Loket</strong>, setelah berhasil hubungkan server, muncul layar <strong>&quot;Nama Operator&quot;</strong>.</p>
+<ol><li>Ketik <strong>nama lengkap Anda</strong> (mis. <code>Budi Santoso</code>).</li><li>Tekan <strong>Simpan / Lanjut</strong>.</li></ol>
+<blockquote>ℹ️ <strong>Kenapa nama ini penting?</strong><br>Nama Anda ikut tercatat di setiap transaksi top-up dan potong saldo.<br>Kalau nanti ada selisih kas, nama Anda akan tahu transaksi itu dilakukan siapa.<br>Versi lama mencatat semua transaksi sebagai &quot;cashier&quot; — tidak bisa ditelusuri.</blockquote>
+<p>Aplikasi <strong>Gerbang</strong> tidak punya langkah ini.</p>
+<hr>
+<h2>✅ Selesai — Cek Daftar Ini</h2>
+<p>Cek semua centang ✅ sebelum meninggalkan tablet:</p>
+<ul><li>[ ] Tablet terhubung ke Wi-Fi</li><li>[ ] Aplikasi terpasang &amp; <strong>terbuka tanpa error</strong></li><li>[ ] Layar setup <strong>hilang sendiri</strong> setelah diisi</li><li>[ ] (Kasir/Loket) Nama operator sudah diketik &amp; disimpan</li><li>[ ] Aplikasi menampilkan data / antrean dari server (bukan kosong)</li></ul>
+<hr>
+<h2>🆘 Ada Masalah? (tabel)</h2>
+<h3>Yang muncul di layar aplikasi</h3>
+<table><thead><tr><th>Yang tertulis di layar</th><th>Artinya sebenarnya</th><th>Yang harus Anda lakukan</th></tr></thead><tbody>
+<tr><td><strong>&quot;Tidak bisa menghubungi server…&quot;</strong></td><td>Tablet tak bisa menjangkau server</td><td>① Cek Wi-Fi menyala ② Tutup &amp; buka lagi aplikasinya ③ Minta jaringan dicek</td></tr>
+<tr><td><strong>&quot;Kode Terminal tidak dikenal server…&quot;</strong></td><td>Kode Terminal salah ketik / belum terdaftar</td><td>Minta admin <strong>cek kode terminal</strong> di layar Setup Device</td></tr>
+<tr><td><strong>&quot;Kode Terminal belum siap dipakai…&quot;</strong></td><td>Terminal belum terhubung ke Wahana, atau statusnya nonaktif</td><td>Minta admin <strong>hubungkan terminal ke wahana</strong> di halaman Setup Device</td></tr>
+<tr><td><strong>&quot;Kode Pairing salah atau sudah pernah dipakai…&quot;</strong></td><td>Kode salah, atau <strong>sudah dipakai</strong></td><td>Minta admin <strong>terbitkan kode pairing baru</strong> (kode hanya bisa dipakai 1x)</td></tr>
+<tr><td><strong>&quot;Kode Pairing tidak sesuai format…&quot;</strong></td><td>Kode yang diketik kurang/berlebih</td><td>Ketik ulang <strong>tepat 8 huruf/angka</strong> (huruf besar + angka, tanpa spasi)</td></tr>
+<tr><td><strong>&quot;Terlalu banyak percobaan…&quot;</strong></td><td>Terlalu sering salah tebak</td><td>Tunggu <strong>1 menit</strong>, lalu coba lagi</td></tr>
+<tr><td><strong>&quot;Server sedang bermasalah…&quot;</strong></td><td>Server-nya yang trouble</td><td>Minta admin <strong>cek server</strong></td></tr>
+<tr><td><strong>&quot;Kode pairing sudah dipakai, mohon kode baru&quot;</strong> (saat setup ulang)</td><td>Normal — kode itu memang sekali pakai</td><td>Minta kode baru</td></tr>
+</tbody></table>
+<h3>Kalau gagal terus</h3>
+<ol><li><strong>Coba 1x lagi</strong> dengan kode yang sama (jarak 1 menit).</li><li>Gagal lagi? <strong>Jangan menebak kode.</strong> Minta admin menerbitkan kode pairing baru.</li><li>Kode pairing baru ⇒ <strong>langkah 2 diulang</strong> (isi ulang Kode Pairing).</li></ol>
+<blockquote>⚠️ <strong>Kode pairing tidak bisa dipakai dua kali.</strong> Kalau tablet sudah pernah berhasil setup,<br>kode lamanya <strong>tidak</strong> bisa dipakai lagi di tablet yang sama — itu normal, bukan error.</blockquote>
+<hr>
+<h2>🔄 Kalau Tablet Diganti / Reset</h2>
+<p>Tablet baru perlu setup <strong>dari nol</strong> lagi:</p>
+<ol><li>Pasang APK (LANGKAH 1).</li><li>Minta <strong>kode pairing baru</strong> ke admin (kode lama sudah terpakai).</li><li>Isi ulang 3 kotak (LANGKAH 2).</li></ol>
+<hr>
+<h2>💡 Tips Biar Tidak Salah</h2>
+<table><thead><tr><th>Tips</th><th>Kenapa</th></tr></thead><tbody>
+<tr><td>Ketik kode pairing <strong>huruf besar + angka</strong>, contoh <code>7K2M9XQP</code></td><td>Huruf kecil tetap otomatis jadi huruf besar — jadi tak salah kapitalisasi</td></tr>
+<tr><td><strong>Jangan pakai spasi</strong>. <code>7K2M 9XQP</code> akan ditolak</td><td>Aplikasi hanya menerima huruf &amp; angka</td></tr>
+<tr><td>Kode pairing <strong>berlaku 24 jam</strong></td><td>Kalau sudah lewat, minta kode baru</td></tr>
+<tr><td><strong>Catat kode pairing</strong> saat admin kirim</td><td>Kode tampil sekali saja di layar admin</td></tr>
+<tr><td>Jangan pernah <strong>salin Device Token / Shared Key</strong></td><td>Isi otomatis oleh aplikasi. Kalau ada yang minta Anda mengisinya ⇒ <strong>itu tipu</strong></td></tr>
+<tr><td><strong>Jangan kirim kode pairing lewat chat/WhatsApp groups</strong></td><td>Kode = tiket masuk ke sistem Anda</td></tr>
+</tbody></table>
+<hr>
+<h2>📞 Contacts — Siapa yang Dihubungi</h2>
+<table><thead><tr><th>Masalah</th><th>Hubungi</th></tr></thead><tbody>
+<tr><td>Kode Terminal / Kode Pairing</td><td><strong>Admin sistem</strong> (minta kode baru)</td></tr>
+<tr><td>Tablet tak bisa konek / Wi-Fi</td><td><strong>Tim jaringan lokasi</strong></td></tr>
+<tr><td>&quot;Server sedang bermasalah&quot;</td><td><strong>Admin sistem</strong></td></tr>
+<tr><td>Server mati total (semua tablet gagal)</td><td><strong>Admin sistem</strong> — server perlu dinyalakan</td></tr>
+</tbody></table>
+<hr>
+<h2>📎 Lampiran — Untuk Tim Teknis</h2>
+<p>Dokumen ini adalah panduan ringkas untuk operator. Referensi teknis lengkap:</p>
+<table><thead><tr><th>Dokumen</th><th>Isi</th></tr></thead><tbody>
+<tr><td><code>Dokumen/Panduan-Teknis-Referensi.md</code></td><td>Detail setup, CA, provisioning, uji koneksi, reset</td></tr>
+<tr><td><code>Tool-Server/verify-apk-connectivity.sh</code></td><td>Skrip diagnosis (dijalankan dari <strong>PC</strong>, bukan tablet)</td></tr>
+<tr><td><code>Tool-Server/provision-device.php</code></td><td><strong>Alat pemulihan</strong> di server — bukan jalur setup normal</td></tr>
+<tr><td><code>SHA256SUMS</code></td><td>Checksum untuk memastikan file paket tidak rusak</td></tr>
+</tbody></table>
+<p>Detail teknis alur pairing (endpoint <code>POST /dolan/v1/device/claim</code>), backward compatibility</p>
+<p>kode 6 digit, dan konfigurasi CA ada di dokumen referensi teknis.</p>
+</div></div></body></html>

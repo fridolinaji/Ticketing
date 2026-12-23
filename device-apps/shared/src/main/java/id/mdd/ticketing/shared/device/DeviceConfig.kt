@@ -21,6 +21,17 @@ private val Context.dataStore: androidx.datastore.core.DataStore<Preferences> by
  * ⭐ `sharedKey` = shared key 24 byte untuk key ceremony. ⭐ **Tidak pernah**
  * dikirim ke server; hanya dipakai untuk mendekripsi `debug_response`.
  */
+/**
+ * ⭐⭐⭐ Alamat server default untuk APK Gate & Loket.
+ *
+ * Server klien ticketing: `192.168.2.8` (LAN). Sertifikat HTTPS-nya memuat
+ * IP ini di SAN ⇒ tablet boleh akses `https://192.168.2.8/` tanpa CA tambahan.
+ *
+ * Tujuannya: operator (bukan orang IT) **tak perlu mengetik URL** saat setup.
+ * Masih bisa diubah di layar setup kalau server dipindah.
+ */
+const val DEFAULT_SERVER_BASE_URL = "https://192.168.2.8/"
+
 data class DeviceSettings(
     /** Base URL server ticketing, mis. `http://10.0.0.5:8080/` ⭐ WAJIB berakhir `/`. */
     val baseUrl: String = "",

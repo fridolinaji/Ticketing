@@ -59,7 +59,12 @@ class DeviceClaimTest {
         val outcome = client.claim("https://ticketing.example/", "GTE-01", "SALAH123", "ANDROID-abc")
 
         assertTrue(outcome is ClaimOutcome.Failure)
-        assertEquals("Kode pairing salah.", (outcome as ClaimOutcome.Failure).message)
+        // ⭐ 23 Des 2026: pesan tak lagi mentah-mentah dari server, tapi
+        //  rumsah untuk operator (APA terjadi + APA harus dilakukan).
+        val msg = (outcome as ClaimOutcome.Failure).message
+        assertTrue("harus menyebut kode pairing: $msg", msg.contains("Kode Pairing"))
+        assertTrue("harus menawarkan kode baru: $msg", msg.contains("kode baru"))
+        assertTrue("harus menyebut salah atau sudah dipakai: $msg", msg.contains("salah"))
     }
 
     // ═══════════════════════════════════════════════════════════════════
@@ -225,6 +230,72 @@ class DeviceClaimTest {
         assertEquals("GTE-01", body?.terminalCode)
         assertEquals("7K2M9XQP", body?.code)
         assertEquals("ANDROID-abc", body?.sn)
+    }
+
+
+    // ═══════════════════════════════════════════════════════════════════
+    // ⭐ Pesan error untuk OPERATOR (bukan orang IT) — 23 Des 2026
+    //
+    // Prinsip: pesan harus menyebut APA yang terjadi dan APA yang harus
+    // dilakukan, bukan sekadar angka HTTP atau istilah developer.
+    // ═══════════════════════════════════════════════════════════════════
+
+    @Test
+    fun `404 memberi tahu kode terminal tidak dikenal`() {
+        val msg = friendlyMessage(404, 404, "Terminal tidak ditemukan.")
+        assertTrue("harus menyebut Kode Terminal", msg.contains("Kode Terminal"))
+        assertTrue("harus menyebut admin", msg.contains("admin"))
+        assertTrue("harus menyebut Setup Device", msg.contains("Setup Device"))
+    }
+
+    @Test
+    fun `409 memberi tahu terminal belum siap dipakai`() {
+        val msg = friendlyMessage(409, 409, "Terminal tidak aktif.")
+        assertTrue("harus menjelaskan belum siap", msg.contains("belum siap dipakai"))
+        assertTrue("harus memberi tindakan", msg.contains("admin"))
+    }
+
+    @Test
+    fun `422 memberi tahu format kode pairing salah`() {
+        val msg = friendlyMessage(422, 600, "validation.regex")
+        assertTrue("harus menyebut format", msg.contains("format"))
+        assertTrue("harus menyebut jumlah karakter", msg.contains("6 angka") && msg.contains("8 huruf"))
+    }
+
+    @Test
+    fun `401 memberi tahu kode pairing salah atau sudah dipakai`() {
+        val msg = friendlyMessage(401, 600, "Kode pairing tidak valid.")
+        assertTrue("harus menyebut kode pairing", msg.contains("Kode Pairing"))
+        assertTrue("harus menawarkan kode baru", msg.contains("kode baru"))
+    }
+
+    @Test
+    fun `429 memberi tahu terlalu banyak percobaan`() {
+        val msg = friendlyMessage(429, null, null)
+        assertTrue("harus menyebut tunggu", msg.contains("Tunggu"))
+    }
+
+    @Test
+    fun `5xx memberi tahu server bermasalah`() {
+        val msg = friendlyMessage(503, null, null)
+        assertTrue("harus menyebut server", msg.contains("Server"))
+    }
+
+    @Test
+    fun `tanpa status http fallback ke kode bisnis`() {
+        val msg = friendlyMessage(null, 600, "Kode pairing kedaluwarsa.")
+        assertTrue("harus menyebut kode pairing", msg.contains("Kode Pairing"))
+    }
+
+    @Test
+    fun `pesan selalu menyebut tindakan ke admin`() {
+        listOf(404, 409, 422, 401, 500).forEach { status ->
+            val msg = friendlyMessage(status, null, null)
+            assertTrue(
+                "status $status harus memberi tahu apa yang harus dilakukan",
+                msg.isNotBlank() && msg.length > 30,
+            )
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════════

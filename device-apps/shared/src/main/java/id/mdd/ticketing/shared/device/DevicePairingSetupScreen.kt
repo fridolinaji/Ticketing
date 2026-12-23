@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,7 +40,9 @@ fun DeviceSetupScreen(
     claimClient: DeviceClaimClient,
     onSave: suspend (DeviceSettings) -> Unit,
 ) {
-    var baseUrl by remember { mutableStateOf(initial.baseUrl) }
+    // ⭐⭐⭐ Alamat server sudah terisi otomatis.
+    // Operator (bukan orang IT) tak perlu mengetik URL ⇒ sumber salah ketik #1 hilang.
+    var baseUrl by remember { mutableStateOf(initial.baseUrl.ifBlank { DEFAULT_SERVER_BASE_URL }) }
     var terminalCode by remember { mutableStateOf("") }
     var pairingCode by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -61,22 +64,24 @@ fun DeviceSetupScreen(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Provisioning Device", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("Setup Perangkat", fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Text(
-            "Masukkan Base URL server, Kode Terminal, dan Kode Pairing dari admin. " +
-                "Token, terminal, dan shared key akan diisi otomatis.",
-            fontSize = 13.sp,
+            "Isi 2 data ini saja, sisanya otomatis:\n" +
+                "1. Kode Terminal  — dari admin\n" +
+                "2. Kode Pairing  — dari admin (berlaku 24 jam, 1x pakai)",
+            fontSize = 14.sp,
         )
 
         OutlinedTextField(
             value = baseUrl,
             onValueChange = { baseUrl = it; error = null },
-            label = { Text("Base URL server *") },
-            placeholder = { Text("https://server/ atau http://IP:PORT/") },
+            label = { Text("Alamat Server") },
             isError = baseUrl.isNotBlank() && !baseUrlValid,
             supportingText = {
                 if (baseUrl.isNotBlank() && !baseUrlValid) {
-                    Text("Gunakan http:// atau https:// dan akhiri dengan /")
+                    Text("Alamat server tidak valid. Minta admin, atau kembalikan ke alamat bawaan.")
+                } else {
+                    Text("Sudah terisi otomatis. Jangan diubah kecuali admin minta.")
                 }
             },
             singleLine = true,
@@ -94,7 +99,7 @@ fun DeviceSetupScreen(
             label = { Text("Kode Terminal *") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
             isError = terminalCode.isNotBlank() && terminalCode.trim().isEmpty(),
-            supportingText = { Text("Kode terminal dari admin, contoh GTE-01") },
+            supportingText = { Text("Contoh: GTE-01. Minta ke admin atau lihat di layar Setup Device.") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             enabled = !busy,
@@ -108,9 +113,19 @@ fun DeviceSetupScreen(
                 error = null
             },
             label = { Text("Kode Pairing *") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            // ⭐ WAJIB Text (bukan Password): keyboard Password di Android sering
+            // tanpa tombol huruf => operator tak bisa mengetik kode 8 karakter.
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
             isError = pairingCode.isNotEmpty() && !pairingCodeValid,
-            supportingText = { Text("8 karakter, berlaku 24 jam, hanya dapat dipakai sekali") },
+            supportingText = {
+                Text(
+                    if (pairingCode.isNotEmpty() && !pairingCodeValid) {
+                        "Kode pairing harus 6 angka atau 8 huruf/angka."
+                    } else {
+                        "8 huruf/angka, berlaku 24 jam, hanya bisa dipakai 1x. Minta ke admin."
+                    }
+                )
+            },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             enabled = !busy,
@@ -120,7 +135,9 @@ fun DeviceSetupScreen(
             Text("Identitas device tidak tersedia; pairing dibatalkan.", fontSize = 13.sp)
         }
 
-        error?.let { Text(it, fontSize = 14.sp) }
+        error?.let {
+            Text(it, fontSize = 14.sp, color = MaterialTheme.colorScheme.error)
+        }
 
         Button(
             onClick = {
@@ -156,7 +173,7 @@ fun DeviceSetupScreen(
             if (busy) {
                 CircularProgressIndicator()
             } else {
-                Text("Pairing & Mulai", fontSize = 17.sp)
+                Text("Hubungkan ke Server", fontSize = 17.sp)
             }
         }
     }

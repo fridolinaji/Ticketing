@@ -1,0 +1,112 @@
+=====================================================================
+ TICKETING WAHANA - PAKET APK GATE & LOKET
+=====================================================================
+ Versi paket : 0.3.1 (23 Des 2026)
+ Alamat server: https://192.168.2.8/ (HTTPS/443). Jangan pakai port 8080.
+ Backend claim: SUDAH LIVE di server (23 Des 2026, 09:06-09:16 WIB).
+
+
+DOKUMEN YANG MANA YANG SAYA BACA?
+=====================================================================
+  ORANG AWAM (kasir, petugas gerbang)
+    -> Dokumen/Panduan-Instalasi-APK.html   (buka di Chrome, atau print)
+    -> Dokumen/Panduan-Instalasi-APK.md     (kalau mau dibaca di HP)
+
+  ORANG IT (teknisi)
+    -> Dokumen/Panduan-Teknis-Referensi.md  (detail setup, CA, provisioning)
+    -> Tool-Server/verify-apk-connectivity.sh  (diagnosa, jalankan dari PC)
+
+
+CARA PAKAI SINGKAT (3 LANGKAH)
+=====================================================================
+ 1. Pasang APK sesuai tugas (lihat tabel di bawah).
+ 2. Buka aplikasi -> isi 3 KOTAK:
+      Kode Terminal  : dari admin, contoh GTE-01 atau LOKET1
+      Kode Pairing   : dari admin, 8 huruf/angka, contoh 7K2M9XQP
+      Alamat Server  : SUDAH TERISI OTOMATIS, jangan diubah
+    Tekan "Hubungkan ke Server".
+ 3. (Khusus Kasir/Loket) ketik NAMA OPERATOR, lalu Simpan.
+
+  Yang lain (token, kunci, kode gerbang) terisi OTOMATIS dari server.
+  Ada yang minta Anda mengisikan Device Token / Shared Key? itu tipu.
+
+
+PASANG YANG MANA?
+=====================================================================
+  APK/loket-release.apk  -> kasir / loket  (id.mdd.ticketing.loket)
+  APK/gate-release.apk   -> gerbang wahana (id.mdd.ticketing.gate)
+
+  Tablet boleh punya keduanya. Jangan tertukar.
+
+
+SEBELUM PASANG
+=====================================================================
+ 1. Tablet konek ke Wi-Fi lokasi ini.
+ 2. Tanggal & jam tablet = otomatis (Pengaturan -> Sistem -> Tanggal & waktu).
+ 3. Kalau Android minta izin installing dari sumber, pilih IZINKAN.
+
+  APLIKASI TIDAK PERLU PASANG CA MANUAL - CA sudah ikut di dalam APK.
+  (Cara manual justru gagal di Android 7.1: "credential not saved, err: 0".)
+
+
+CEK FILE PAKET TIDAK RUSAK (opsional, untuk teknisi)
+=====================================================================
+  Linux/WSL  : sha256sum -c SHA256SUMS
+  PowerShell : Get-FileHash <file> -Algorithm SHA256
+  Harusnya semua "OK".
+
+
+ISI PAKET
+=====================================================================
+  APK/gate-release.apk            aplikasi gerbang (0.3.1)
+  APK/loket-release.apk           aplikasi kasir/loket (0.3.1)
+  CA/ca.crt                       sertifikat CA server (untuk diagnosa PC)
+  Dokumen/Panduan-Instalasi-APK.md    panduan untuk kasir/petugas gerbang
+  Dokumen/Panduan-Instalasi-APK.html  panduan yang sama, siap buka di browser
+  Dokumen/Panduan-Teknis-Referensi.md referensi teknis lengkap
+  Tool-Server/provision-device.php     ALAT PEMULIHAN di server (bukan jalur setup)
+  Tool-Server/verify-apk-connectivity.sh  skrip diagnosa (dari PC, bukan tablet)
+  SHA256SUMS                     checksum semua file
+  README.txt                     file ini
+
+
+PERUBAHAN vs PAKET 0.3.0
+=====================================================================
+ - Alamat Server sekarang TERISI OTOMATIS (operator tak perlu ketik URL).
+ - Keyboard Kode Pairing diperbaiki: sebelumnya keyboard "password" yang
+   sering tanpa tombol huruf, jadi kode 8 karakter tak bisa diketik.
+ - Judul layar & tombol lebih jelas ("Setup Perangkat", "Hubungkan ke Server").
+ - Pesan error sekarang jelas: APA yang terjadi + APA yang harus dilakukan.
+   Tiap kode server (salah/sudah dipakai/tidak dikenal/belum siap/format)
+   punya penjelasan sendiri, plus kode teknisnya untuk admin.
+ - Kode pairing: 8 huruf/angka, berlaku 24 JAM, SEKALI PAKI.
+   KODE LAMA 6 DIGIT TETAP DITERIMA - tablet lapangan tidak ikut mati.
+ - Nama operator kasir WAJIB (jejak audit). Versi lama semua transaksi
+   tercatat sebagai "cashier" sehingga tidak bisa ditelusuri.
+
+
+DI PANEL ADMIN (sekali saja, untuk semua tablet)
+=====================================================================
+ Ada tombol "Wizard Setup" di halaman Terminal & Gate dan Wahana:
+   Langkah 1 Tambah Wahana     -> kode gate otomatis
+   Langkah 2 Tambah Terminal   -> kode terminal otomatis
+   Langkah 3 Hubungkan Gerbang -> WAJIB, tanpa ini device ditolak
+   Langkah 4 Terbitkan Kode    -> kode pairing 8 karakter
+
+ Kode pairing juga bisa diterbitkan dari halaman "Terminal & Gate"
+ (tombol "Kode pairing device") pada baris terminal yang mau dipakai.
+
+ Kode Terminal tampil di kolom terminal pada halaman "Terminal & Gate".
+ Untuk Loket Masuk, kodenya: LOKET1.
+
+ Kode pairing berlaku 24 jam dan hanya bisa dipakai SATU KALI.
+ Tampil sekali di layar admin lalu hilang - catat atau teruskan langsung
+ ke kasir/petugas gerbang.
+
+
+PENTING
+=====================================================================
+ Jangan kirim password, Device Token, Shared Key, atau kode pairing lewat
+ chat/email/grup WhatsApp. Paket ini tidak menyertakan credential aktif.
+
+ Lisensi server berakhir 28 Des 2026 - hubungi admin sebelum tanggal itu.

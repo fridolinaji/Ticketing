@@ -6,11 +6,27 @@
 
 ---
 
+## 🆕 Perubahan di versi 0.3.1 (23 Des 2026)
+
+| # | Perubahan | Kenapa |
+|:--|:--|:--|
+| 1 | **Alamat Server terisi otomatis** (`https://192.168.2.8/`) | Sumber salah ketik #1 bagi operator non-IT dihilangkan. Masih bisa diubah bila server dipindah |
+| 2 | **Keyboard Kode Pairing diubah ke teks biasa** | ⭐ **Bug nyata**: keyboard `Password` di Android sering **tanpa tombol huruf** ⇒ operator tak bisa mengetik kode 8 karakter |
+| 3 | **Judul layar** "Provisioning Device" → **"Setup Perangkat"** | Bahasa operator, bukan istilah developer |
+| 4 | **Tombol** "Pairing & Mulai" → **"Hubungkan ke Server"** | Tindakan yang terjadi jadi jelas |
+| 5 | **Pesan error SERVER-friendly** | Tiap status HTTP (401/404/409/422/429/5xx) dipetakan ke bahasa operator: *apa yang terjadi* + *apa yang harus dilakukan*. Detail teknis tetap disertakan untuk admin |
+| 6 | **Panduan baru untuk non-IT** | `Panduan-Instalasi-APK-Sederhana.md` / `.html` — 3 langkah, tabel "Ada Masalah", tanpa istilah teknis |
+
+> 📄 **Dokumen ini = referensi teknis.** Untuk kasir & petugas gerbang, pakai
+> `Panduan-Instalasi-APK-Sederhana.md` (versi HTML untuk dibaca di browser/print).
+
+---
+
 ## Isi paket
 
 - `APK/loket-release.apk` — aplikasi kasir/loket.
 - `APK/gate-release.apk` — aplikasi gerbang wahana.
-- `APK/gate-release.apk` & `APK/loket-release.apk` — **versi 0.3.0** (alur pairing baru).
+- `APK/gate-release.apk` & `APK/loket-release.apk` — **versi 0.3.1** (alur pairing baru).
 - `Tool-Server/provision-device.php` — **alat pemulihan** (lihat catatan di bawah). Tidak dipakai untuk setup normal.
 - `Tool-Server/verify-apk-connectivity.sh` — skrip diagnosis (dijalankan dari PC se-jaringan, bukan di tablet).
 - `Dokumen/Panduan-Instalasi-APK.md` — panduan ini.
@@ -99,7 +115,7 @@ Halaman **Terminal & Gate** dan **Wahana** tetap berfungsi seperti biasa.
 Untuk menerbitkan kode pairing: buka **Terminal & Gate**, lalu tekan
 **Kode pairing device** pada baris terminal yang mau dipakai.
 
-> ⭐ **Kode pairing (versi 0.3.0):**
+> ⭐ **Kode pairing (versi 0.3.1):**
 > - **8 karakter** alfanumerik (huruf + angka, tanpa simbol), contoh `7K2M9XQP`
 > - berlaku **24 jam**
 > - **sekali pakai**
@@ -109,15 +125,15 @@ Untuk menerbitkan kode pairing: buka **Terminal & Gate**, lalu tekan
 
 ## 5. Setup di tablet (Gate & Loket — sama persis)
 
-Layar setup kedua aplikasi menampilkan judul **Provisioning Device**. Isi 3 field:
+Layar setup kedua aplikasi menampilkan judul **"Setup Perangkat"**. Isi 3 field:
 
 | Field | Nilai | Keterangan |
 |:--|:--|:--|
-| **Base URL server** | `https://192.168.2.8/` | Wajib diakhiri `/` |
+| **Alamat Server** | `https://192.168.2.8/` | ⭐ **sudah terisi otomatis** (versi 0.3.1) — operator tak perlu mengetik URL. Tetap bisa diubah |
 | **Kode Terminal** | `GTE-01` / `LOKET1` / dst. | Dari admin. Huruf + angka. **Untuk Loket Masuk: `LOKET1`.** |
 | **Kode Pairing** | 8 karakter, contoh `7K2M9XQP` | Dari admin. Berlaku 24 jam, sekali pakai. |
 
-Tekan **Pairing & Mulai**. Token, shared key, merchant, dan kode terminal
+Tekan **"Hubungkan ke Server"**. Token, shared key, merchant, dan kode terminal
 diterima otomatis dari server setelah pairing berhasil — **tidak ada lagi
 field Device Token / Shared Key yang harus disalin manual**.
 
@@ -150,7 +166,7 @@ Periksa setiap tablet dan catat hasilnya:
 |:--|:--|
 | Chrome membuka server tanpa peringatan sertifikat | ☐ |
 | APK yang benar terpasang dan dapat dibuka | ☐ |
-| Pairing berhasil (**Pairing & Mulai** tanpa pesan error) | ☐ |
+| Pairing berhasil (**"Hubungkan ke Server"** tanpa pesan error) | ☐ |
 | Loket: nama operator sudah diisi | ☐ |
 | Aplikasi mencapai layar utama dan dapat berkomunikasi dengan server | ☐ |
 | Pembaca kartu terdeteksi (jika digunakan) | ☐ |
@@ -180,7 +196,7 @@ Gunakan hanya tiket/kartu uji yang disetujui klien. Jangan membuat transaksi pen
 | "Nama operator wajib diisi" | Isi nama operator di layar setup Loket. |
 | **"kode_gate wajib diisi"** saat top-up | Terminal ini memetakan lebih dari satu wahana. Minta admin memilih wahana yang benar di **Terminal & Gate**, lalu jalankan ulang setup device. |
 | **"Belum ada wahana yang dipetakan untuk terminal ini"** | Belum ada `gate_sectors` untuk terminal ini di server. Minta admin memetakan wahana. |
-| Token device ditolak saat key ceremony | Token hanya boleh berisi **huruf dan angka** (tanpa simbol/spasi). APK 0.3.0 sudah membuat token seperti itu. |
+| Token device ditolak saat key ceremony | Token hanya boleh berisi **huruf dan angka** (tanpa simbol/spasi). APK 0.3.1 sudah membuat token seperti itu. |
 
 ---
 
