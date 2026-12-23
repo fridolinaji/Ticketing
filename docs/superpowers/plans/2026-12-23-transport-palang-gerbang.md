@@ -214,6 +214,10 @@ Yang **dibaca** dari server (bukan diubah): `may_open_barrier` (dari `POST /dola
 | 18 | `docs/device/Kontrak-Device.md` | update §5: status implementasi transport + port yang dipakai + temuan discovery |
 | 18b | `docs/device/Analisis-Palang-Gerbang.md` | **BARU** — analisis lengkap palang (fakta tablet, peta kode, 5 opsi transport, batas bukti) |
 | 18c | `deploy/scripts/probe-gate-serial.ps1` | **BARU** — probe perangkat keras, 1 perintah ⇒ keputusan A/B/E |
+| 18d | `device-apps/shared/src/main/java/id/mdd/ticketing/gate/hardware/AutoBarrierTransport.kt` | **BARU** (Fase 4b) — transport yang **memilih sendiri** kandidat: auto-select + cache + auto-reconnect + cooldown 30 dtk + fail-closed + `status()` |
+| 18e | `device-apps/shared/src/test/java/id/mdd/ticketing/gate/hardware/AutoBarrierTransportTest.kt` | **BARU** (Fase 4b) — 11 test: auto-select, cache winner, auto-reconnect, cooldown, fail-closed, status |
+| 18f | `device-apps/gate/src/test/java/id/mdd/ticketing/gate/domain/GateBarrierControllerTest.kt` | **BARU** (Fase 4) — 7 test: fail-closed, respons, **timeout keras**, auto-close |
+| 18g | `device-apps/gate/src/test/java/id/mdd/ticketing/gate/domain/GateCardCoordinatorBarrierTest.kt` | **BARU** (Fase 4) — 3 test: kontrak suspending + rollback |
 | 19 | `docs/superpowers/plans/2026-12-23-transport-palang-gerbang.md` | plan ini |
 
 **File yang TIDAK boleh ikut berubah:** `device-apps/bridge/**` & `device-apps/card-reader-vendor/**` yang sudah punya modifikasi pre-existing (LoketCardCoordinator, MddNativeEngine, CardService, dll.) — semuanya harus tetap **unstaged** saat commit.
@@ -230,7 +234,7 @@ Yang **dibaca** dari server (bukan diubah): `may_open_barrier` (dari `POST /dola
 | **1** Abstraksi `BarrierTransport` ke `:shared` | ✅ **SELESAI 23 Des 2026** | `BarrierTransport.kt` baru; `BarrierService.Transport` ⇒ typealias; `GateBarrierController.transport` ⇒ `BarrierTransport`; **8 berkas guardrail utuh** (checksum diverifikasi) |
 | **2** `SerialBarrierChannel` murni | ✅ **SELESAI 23 Des 2026** | TDD: RED (compile error) → GREEN; 16 test baru hijau |
 | **3** Implementasi I/O (A / B / E) | ⏸️ menunggu Fase 0 | |
-| **4** Anti-ANR (suspend + timeout) | ⏸️ | |
+| **4** Anti-ANR (suspend + timeout) | ✅ **SELESAI 23 Des 2026** | `openBarrier` → `suspend () -> Boolean`; `GateBarrierController.open/close` suspending + timeout keras 1200 ms ditegakkan di thread I/O (`Future.get(timeout)` + `cancel`) · auto-close setelah `openHoldMs` (default 5 s) · `lastError` untuk operator · 7 test controller + 3 test koordinator baru |
 | **5** Setting + tombol Tes Palang | ⏸️ | |
 | **6** Bridge `/barrier/open` | ⏸️ | |
 | **7** Uji lapangan | ⏸️ butuh tablet + palang asli | |
@@ -335,13 +339,22 @@ adb shell 'cat /proc/cmdline' | grep -o 'androidboot\..*' | head
 **Files:** #9, #10, #16, #17
 
 1. `GateCardCoordinator.openBarrier: () -> Boolean` → **`suspend () -> Boolean`**.
-2. `GateBarrierController.open(context, channel)` → `suspend`:
+2. `GateBarrierController.open(context, channel)` → `suspend`, dengan **timeout keras yang benar-benar membatasi**.
+   ⚠️ **Temuan teknis saat implementasi:** `withTimeoutOrNull { withContext(Dispatchers.IO) { blockingCall() } }`
+   **TIDAK** membatasi waktu — coroutine tidak bisa interrupting kode blocking, jadi
+   `withTimeout` baru selesai setelah blok selesai (terbukti: test timeout gagal,
+   durasi 3 detik meski batas 1200 ms).
+   ⇒ **Perbaikan:** deadline ditegakkan **di thread**:
    ```kotlin
-   suspend fun open(context: Context, channel: Int = DEFAULT_CHANNEL): Boolean =
-       withContext(Dispatchers.IO) { withTimeoutOrNull(IO_TIMEOUT_MS) { blockingOpen(channel) } ?: false }
+   val future = ioExecutor.submit(Callable { blockingOpen(tr, channel) })
+   future.get(IO_TIMEOUT_MS, TimeUnit.MILLISECONDS)   // ← deadline nyata
+   // TimeoutException → future.cancel(true) + lastError
    ```
-3. Auto-close: `open()` sukses ⇒ jadwalkan `close()` setelah `gateOpenHoldMs` (coroutine + `delay`); `open()` berikutnya ⇒ `close()` dulu.
+   Thread I/O khusus: `gate-barrier-io` (daemon).
+3. Auto-close: `open()` sukses ⇒ jadwalkan `close()` setelah `openHoldMs` (default 5 s);
+   `open()` berikutnya ⇒ batalkan auto-close yang tertunda.
 4. `lastError: String?` untuk ditampilkan di layar setup.
+5. `installTransport(transport)` untuk memasang/melepas transport (dipakai Fase 5).
 
 **Test (RED → GREEN):**
 - `transport = null` ⇒ `open()` false
@@ -353,6 +366,37 @@ adb shell 'cat /proc/cmdline' | grep -o 'androidboot\..*' | head
 **Stop condition:** semua test hijau, angka test modul lain tak berubah.
 
 **Commit:** `feat(gate): openBarrier suspend + timeout keras + auto-close (anti ANR)`
+
+### Fase 4b — ⭐⭐ Koneksi palang **sustain tanpa perlu menjalankan script**
+
+> Permintaan Aji (23 Des 2026): *"koneksi APK ke gate ini bisa sustain di segala
+> jenis kondisi tanpa harus menjalankan script itu."*
+
+**Prinsip:** detect + pilih + pulih **secar otomatis di dalam app**. Teknisi
+**tidak perlu** menjalankan `probe-gate-serial.ps1` (script itu tetap berguna
+untuk diagnosis, tapi **tidak lagi syarat** agar palang berfungsi).
+
+| Syarat dunia nyata |penyelesaian otomatis |
+|:--|:--|
+| Ada beberapa UART (`/dev/ttyS0..2`) ⇒ harus pilih yang benar | **auto-select**: kandidat di-probe satu per satu, yang merespons dipakai |
+| Kabel palang dicabut / dicolak | kandidat gagal ⇒ dicoret + **cooldown 30 detik**, lalu dicoba lagi ⇒ pulih sendiri |
+| Controller relay reboot (listrik padam) | sama — kandidat dicoret, dicoba ulang setelah cooldown |
+| Tablet sleep / app restart | daftar kandidat diambil **saat runtime** (supplier), bukan saat app start ⇒ perangkat baru langsung terdeteksi |
+| USB-serial adapter dicolak-colak | supplier mengembalikan daftar baru tiap kali kandidat dipilih ⇒ yang baru langsung dipakai |
+| Semua kandidat mati | **fail-closed**: `send()` = `null` ⇒ palang tidak dibuka ⇒ coordinator rollback ke server |
+
+**Implementasi (Sudah ada, TDD):** `shared/.../gate/hardware/AutoBarrierTransport.kt`
+· `candidates: () -> List<BarrierTransport>` — **supplier**, dievaluasi saat runtime
+· `probe: (BarrierTransport) -> Boolean` — default: kirim `*OUT{n}OFF#` (idempoten, fail-safe)
+· kandidat aktif di-**cache** (probe tidak diulang tiap tap)
+· kandidat gagal ⇒ dicoret + cooldown 30 detik (`RETRY_COOLDOWN_MS`)
+· `status()` ⇒ kandidat aktif, jumlah kandidat, `lastError`, waktu sukses terakhir
+· **11 test** (`:shared`) — auto-select, cache, auto-reconnect, cooldown, fail-closed, status
+
+⭐ **Sisa pekerjaan Fase 3** (perlu tablet):_transport konkret per kandidat —
+(A) NDK/JNI termios, (E) platform API `android.serialport.SerialPort`, (B) UsbSerial.
+Setelah itu, supplier-nya cukup: `AutoBarrierTransport { listOfNotNull(jni, platformApi, usbSerial) }`
+⇒ **palang langsung hidup tanpa setting manual**.
 
 ### Fase 5 — Konfigurasi, pemasangan transport & tombol Tes Palang
 

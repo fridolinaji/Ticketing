@@ -157,6 +157,31 @@ Yang tersisa: **kaki I/O** (Fase 3) — itu yang butuh keputusan A/B/E dari tabl
 
 ⭐ **Implikasi untuk pekerjaan palang:** transport palang **tidak mengubah** arsitektur ini. Yang kita kerjakan hanya **kaki I/O** agar `openBarrier()` benar-benar membuka palang — **di dalam** payung aturan A/B/C yang sudah terkunci.
 
+## 6b. ⭐ Koneksi palang **sustain tanpa perlu menjalankan script**
+
+Permintaan Aji (23 Des 2026): palang harus **bertahan dalam segala jenis kondisi**
+tanpa teknisi menjalankan `probe-gate-serial.ps1`.
+
+**Prinsip:** detect + pilih + pulih **otomatis di dalam app**.
+
+| Kondisi lapangan | institutionalized di app |
+|:--|:--|
+| Beberapa UART (`/dev/ttyS0..2`) | **auto-select**: kandidat di-probe satu per satu; yang merespons dipakai |
+| Kabel dicabut / dicolak | kandidat gagal ⇒ dicoret + **cooldown 30 detik** ⇒ dicoba lagi ⇒ **pulih sendiri** |
+| Controller relay reboot | idem — kandidat dicoret, dicoba ulang setelah cooldown |
+| Tablet sleep / app restart | daftar kandidat diambil **saat runtime** (supplier), bukan saat app start |
+| USB-serial dicolak-colak | supplier mengembalikan daftar baru tiap kali kandidat dipilih |
+| Semua kandidat mati | **fail-closed** ⇒ `send()` = `null` ⇒ palang tak dibuka ⇒ rollback ke server |
+
+**Sudah diimplementasikan (Fase 4b, TDD):** `AutoBarrierTransport` di `:shared`
+— auto-select · cache winner · auto-reconnect · cooldown 30 dtk · `status()` untuk UI & log.
+**Sisa (Fase 3, butuh tablet):** transport konkret per kandidat — NDK/JNI · platform API · UsbSerial.
+Setelah itu: `AutoBarrierTransport { listOfNotNull(jni, platformApi, usbSerial) }` ⇒ **palang hidup tanpa setting manual**.
+
+⭐ Además ada dua lapis keamanan di atasnya:
+· **timeout keras 1200 ms** di thread I/O (Fase 4) ⇒ kabel mati tidak menggantung,
+· **auto-close 5 detik** ⇒ relay tidak nyangkut terbuka.
+
 ## 7. Yang masih belum diketahui — & cara mendapatkannya dalam 1 perintah
 
 | # | Tidak diketahui | Kenapa belum tahu | Cara mendapatkannya |

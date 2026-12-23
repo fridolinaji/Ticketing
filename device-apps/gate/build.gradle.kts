@@ -141,10 +141,15 @@ dependencies {
     // `CardService` yang konkret.
     implementation(project(":card-reader-vendor"))
 
+    // ⭐ FASE 4 — `GateBarrierController` memakai Dispatchers.IO + timeout
+    //  + auto-close (anti-ANR). Coroutines masuk lewat lifecycle, tapi
+    //  dideklarasikan eksplisit supaya tidak bergantung transitif.
+
     // ⭐ BOM Compose WAJIB dipakai sebagai platform — tanpa ini library
     //   Compose tidak punya versi dan build gagal.
     implementation(platform(libs.androidx.compose.bom))
 
+    implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

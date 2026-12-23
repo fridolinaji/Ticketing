@@ -40,8 +40,16 @@ class GateCardCoordinator(
     private val uidReader: UidReader,
     /** ⭐ Server = sumber kebenaran saldo. */
     private val gateApi: GateCardApi,
-    /** Aksi buka palang. Return true kalau berhasil. */
-    private val openBarrier: () -> Boolean,
+    /**
+     * ⭐ Aksi buka palang. Return true kalau berhasil.
+     *
+     * ⭐ FASE 4 — **suspending**: implementasi I/O serial (tulis + baca
+     * respons) bersifat blocking. Kalau dipanggil dari thread UI ⇒ ANR saat
+     * tap kartu. Karena itu kontrak ini suspending, dan implementasinya
+     * memindahkan kerja blocking ke `Dispatchers.IO` + timeout keras
+     * (lihat `GateBarrierController`).
+     */
+    private val openBarrier: suspend () -> Boolean,
     /**
      * ⭐⭐⭐ **FAIL-CLOSED** — apakah kunci perangkat sudah terverifikasi?
      *
