@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Panduan Setup Terminal &amp; Wahana — Admin Panel Ticketing Wahana</title>
+<style>
+:root{--ink:#1f2430;--mut:#5b6472;--acc:#1f6feb;--bg:#f6f7f9}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;line-height:1.65;font-size:16px}
+.wrap{max-width:880px;margin:0 auto;padding:28px 18px 72px}
+.card{background:#fff;border:1px solid #e4e7ec;border-radius:14px;padding:26px 30px;box-shadow:0 1px 3px rgba(16,24,40,.05)}
+h1{font-size:27px;margin:0 0 6px}h2{font-size:21px;margin:34px 0 12px;padding-bottom:8px;border-bottom:2px solid #eef0f3}
+h3{font-size:17px;margin:24px 0 8px;color:#344054}p{margin:10px 0}ul,ol{margin:10px 0;padding-left:24px}li{margin:5px 0}
+table{width:100%;border-collapse:collapse;margin:14px 0;font-size:14.5px}th,td{border:1px solid #e4e7ec;padding:9px 11px;text-align:left;vertical-align:top}
+th{background:#f8fafc;font-weight:600}blockquote{margin:14px 0;padding:12px 16px;background:#f0f7ff;border-left:4px solid var(--acc);border-radius:8px;color:#1c3f6e}
+blockquote p{margin:4px 0}code{background:#f2f4f7;padding:2px 6px;border-radius:5px;font-size:13.5px;font-family:ui-monospace,Menlo,Consolas,monospace}
+hr{border:0;border-top:1px solid #e4e7ec;margin:22px 0}a{color:var(--acc)}strong{font-weight:650}
+@media print{body{background:#fff}.card{border:0;box-shadow:none;padding:0}}
+</style></head><body><div class="wrap"><div class="card">
+<h1>Panduan Setup Terminal &amp; Wahana (Admin Panel)</h1>
+<h2>Untuk Admin Sistem — Tanpa perlu paham IT</h2>
+<p><strong>Alamat panel:</strong> <code>https://192.168.2.8/</code> · <strong>Waktu:</strong> sekitar 10 menit untuk Terminal &amp; Wahana pertama</p>
+<hr>
+<blockquote>### 🎯 Ringkasan: Yang Perlu Anda Siapkan<br>| Angka | Yang Dibuat | Gunanya | Halaman |<br>|:--|:--|:--|:--|<br>| 1 | <strong>Wahana</strong> |wahana yang bisa dimainkan (mis. &quot;Kereta Tombak&quot;) | Langkah 1 |<br>| 2 | <strong>Terminal / Gerbang</strong> | alat di lokasi (mis. &quot;Gerbang Wahana Utama&quot;) | Langkah 2 |<br>| 3 | <strong>Hubungan keduanya</strong> | &quot;gerbang ini untuk wahana itu&quot; | Langkah 3 |<br>| 4 | <strong>Kode Pairing</strong> | kode sekali pakai supaya tablet boleh masuk | Langkah 4 |<br>⚠️ <strong>Langkah 3 WAJIB.</strong> Tanpa hubungan Terminal ↔ Wahana, tablet akan ditolak server<br>saat setup (&quot;Kode Terminal belum siap dipakai&quot;).</blockquote>
+<hr>
+<h2>📚 Dulu, Pahami Dulu 3 Istilah Ini</h2>
+<table><thead><tr><th>Istilah</th><th>Bahasa Sederhana</th><th>Contoh</th></tr></thead><tbody>
+<tr><td><strong>Wahana</strong></td><td>Wahana yang bisa dimainkan</td><td>&quot;Kereta Tombak&quot;, &quot;Baling-Baling&quot;</td></tr>
+<tr><td><strong>Terminal / Gerbang</strong></td><td>alat fisik di lokasi yang dipakai untuk scan tiket</td><td>&quot;Gerbang Wahana Utama&quot;, &quot;Loket Kasir 1&quot;</td></tr>
+<tr><td><strong>Kode Gate</strong></td><td>nomor untuk wahana ini (dibuat otomatis)</td><td><code>2</code></td></tr>
+<tr><td><strong>Kode Terminal</strong></td><td>nomor untuk alat ini (dibuat otomatis)</td><td><code>GTE-01</code>, <code>LOK-01</code></td></tr>
+<tr><td><strong>Kode Pairing</strong></td><td>kode sekali pakai untuk tablet</td><td><code>7K2M9XQP</code></td></tr>
+</tbody></table>
+<blockquote>💡 <strong>Kode Gate &amp; Kode Terminal TIDAK perlu Anda pilih</strong> — sistem yang mengisinya otomatis.<br>Anda cukup memberi <strong>nama</strong>.</blockquote>
+<hr>
+<h2>🔐 LANGKAH 0 — Masuk ke Panel (1 menit)</h2>
+<ol><li>Buka <strong>Chrome</strong> di komputer.</li><li>Ketik di kolom alamat: <strong><code>https://192.168.2.8/</code></strong> lalu Enter.</li><li>Chrome akan memberi peringatan sertifikat — itu <strong>normal</strong> (sertifikat internal, bukan dari internet).</li></ol>
+<p>   Klik <strong>Advanced → Proceed anyway</strong>.</p>
+<ol><li>Login dengan akun admin yang Anda punya.</li></ol>
+<blockquote>⚠️ <strong>Kalau halaman tidak terbuka sama sekali:</strong> minta tim jaringan cek dulu.<br>Jangan ganti alamat ke <code>http://</code> atau tambah <code>:8080</code> — itu Pasti gagal.</blockquote>
+<hr>
+<h2>⭐ CARA UTAMA — Wizard Setup (4 Langkah, Disarankan)</h2>
+<p>Setelah login, buka langsung:</p>
+<h3><code>https://192.168.2.8/admin/setup</code></h3>
+<blockquote>Anda juga bisa masuk lewat tombol <strong>&quot;⭐ Wizard Setup&quot;</strong> di halaman <strong>Wahana</strong> atau <strong>Terminal &amp; Gate</strong>.</blockquote>
+<p>Wizard menampilkan 4 langkah di <strong>satu halaman</strong>. Kerjakan dari atas ke bawah.</p>
+<hr>
+<h3>📘 LANGKAH 1 — Tambah Wahana</h3>
+<blockquote><em>&quot;Wahana = satu produk + satu sektor (kode gate &amp; kuota).&quot;</em></blockquote>
+<table><thead><tr><th>Kotak</th><th>Isi</th><th>Tips</th></tr></thead><tbody>
+<tr><td><strong>Nama Wahana</strong></td><td>mis. <code>Kereta Tombak</code></td><td>Nama yang <strong>dikenali pengunjung</strong>, mis. &quot;Kereta Tombak&quot;</td></tr>
+<tr><td><strong>Jenis</strong></td><td>pilih dari daftar</td><td>Wahana = wahana biasa; <strong>Bundle/Paket</strong> = paket beberapa wahana sekaligus; <strong>Tiket/Voucher</strong> = tiket umum; <strong>Event/Deposit</strong> = acara atau deposit</td></tr>
+<tr><td><strong>Harga (Rp)</strong></td><td>mis. <code>35000</code></td><td>Angka bulat, <strong>tanpa titik atau koma</strong></td></tr>
+<tr><td><strong>Durasi (menit)</strong></td><td>mis. <code>5</code></td><td>Berapa menit satu kali main</td></tr>
+<tr><td><strong>Kuota per Sesi</strong></td><td>mis. <code>50</code></td><td>Berapa orang boleh main wahana ini <strong>dalam 1 sesi</strong></td></tr>
+<tr><td><strong>Nama Sektor</strong></td><td>mis. <code>Sktor Utama</code></td><td>Nama area/kelompok wahana</td></tr>
+</tbody></table>
+<p>Tekan <strong>Tambah Wahana</strong>.</p>
+<blockquote>✅ <strong>Kode Gate dibuat otomatis.</strong> Anda tak perlu dan tak boleh memilih nomornya.<br>Setelah ditambah, wahana ini langsung muncul di daftar (kolom <strong>Kode Gate</strong> terisi).</blockquote>
+<blockquote>💡 <strong>Kuota vs Redeem:</strong> field &quot;Kuota per Sesi&quot; dipakai saat <strong>redeem di gerbang</strong> (potong kuota kartu).<br>Kalau wahana ini <strong>tak punya batas</strong> per sesi, <strong>kosongkan</strong> saja nilainya.<br>Field &quot;Kuota per Redeem&quot; di halaman Wahana punya arti sama: <strong>1 = sekali main per redeem</strong>.</blockquote>
+<hr>
+<h3>📗 LANGKAH 2 — Tambah Terminal / Gerbang</h3>
+<table><thead><tr><th>Kotak</th><th>Isi</th><th>Tips</th></tr></thead><tbody>
+<tr><td><strong>Nama Terminal</strong></td><td>mis. <code>Gerbang Wahana Utama</code></td><td>Nama alat, bukan nama orang</td></tr>
+<tr><td><strong>Tipe</strong></td><td>pilih dari daftar yang tersedia</td><td><strong>Gate</strong> = tempat scan tiket di wahana · <strong>Kiosk</strong> = alat self-service · <strong>POS</strong> = mesin kasir · <strong>EDC</strong> = alat edisi · <strong>Locker</strong> = lemari · <strong>Dashboard</strong> = layar info</td></tr>
+</tbody></table>
+<p>Tekan <strong>Tambah Terminal</strong>.</p>
+<blockquote>✅ <strong>Kode Terminal dibuat otomatis</strong>, jadi seperti <code>GTE-01</code> (untuk Gate), <code>KSK-01</code> (untuk Kiosk).<br>Terminal langsung muncul di tabel: <strong>Kode | Nama | Tipe | Status</strong>.</blockquote>
+<blockquote>💡 <strong>Pilih tipe dengan benar.</strong> Tipe menentukan 2 hal:<br>1. <strong>Awalan kode otomatis</strong> — Gate ⇒ <code>GTE-xx</code>, Kiosk ⇒ <code>KSK-xx</code>, POS ⇒ <code>POS-xx</code>, EDC ⇒ <code>EDC-xx</code>, Locker ⇒ <code>LCK-xx</code>.<br>2. <strong>Form pemetaan ke Wahana</strong> — hanya muncul di halaman Terminal &amp; Gate kalau tipenya <strong>Gate</strong>.<br>Terminal tipe lain dipetakan lewat <strong>Wizard Setup (Langkah 3)</strong>.</blockquote>
+<blockquote>⚠️ <strong>Catatan: di daftar Tipe belum ada &quot;Loket&quot;.</strong> Untuk alat kasir/loket, pilih <strong>Kiosk</strong> atau <strong>POS</strong>.<br>(Sudah dikonfirmasi langsung ke server: <code>terminal_types</code> terisi EDC, Gate, POS, Kiosk, Locker, Dashboard.<br>Kalau perlu tipe &quot;Loket&quot; khusus, minta ke admin sistem — jangan pilih Gateway untuk kasir.)</blockquote>
+<hr>
+<h3>📙 LANGKAH 3 — Hubungkan Gerbang ke Wahana ⭐ WAJIB</h3>
+<blockquote><em>&quot;Tanpa pemetaan ini, device tidak bisa claim (ditolak server).&quot;</em></blockquote>
+<table><thead><tr><th>Kotak</th><th>Isi</th></tr></thead><tbody>
+<tr><td><strong>Terminal</strong></td><td>pilih terminal yang barusan dibuat (mis. <code>Gerbang Wahana Utama</code>)</td></tr>
+<tr><td><strong>Wahana</strong></td><td>pilih wahana yang barusan dibuat (mis. <code>Kereta Tombak</code>)</td></tr>
+<tr><td><strong>Kuota</strong></td><td>batas orang per sesi di terminal ini</td></tr>
+</tbody></table>
+<p>Tekan <strong>Hubungkan</strong>.</p>
+<p>Selesai — tabel di bawahnya kini terisi: <strong>Terminal | Kode Gate | Wahana</strong>.</p>
+<blockquote>⚠️ <strong>PENTING — Gateway (tipe Gate) hanya boleh terhubung ke SATU wahana.</strong><br>Kalau satu Gate dipetakan ke 2 wahana, tablet <strong>akan ditolak</strong> saat setup<br>(&quot;Kode Terminal belum siap dipakai&quot;) karena server tak bisa memastikan gerbang itu untuk wahana mana.<br>- Terminal <strong>tipe Gate</strong> ⇒ <strong>1 wahana saja</strong>. Ingin ganti? Hapus pemetaan lama dulu.<br>- Terminal <strong>tipe lain</strong> (Kiosk/POS/EDC) ⇒ boleh lebih dari satu wahana.<br>Pilih <strong>Terminal</strong> lalu <strong>Wahana</strong> yang mau dihubungkan, isi <strong>Kuota</strong>, tekan <strong>Hubungkan</strong>.<br>Kalau Anda menekan dua kali dengan data yang sama, sistem memperbarui — bukan error.</blockquote>
+<hr>
+<h3>📕 LANGKAH 4 — Terbitkan Kode Pairing Device</h3>
+<blockquote><em>&quot;Kode berlaku <strong>24 jam</strong> dan <strong>sekali pakai</strong>.&quot;</em></blockquote>
+<ol><li>Buka <strong>halaman Terminal &amp; Gate</strong>: <code>https://192.168.2.8/admin/terminal</code></li><li>Cari baris terminal yang mau dipakai, tekan tombol <strong>&quot;Kode pairing device&quot;</strong>.</li><li>Muncul kotak berisi <strong>8 huruf/angka</strong>, mis. <code>7K2M9XQP</code>, plus keterangan</li></ol>
+<p>   &quot;Berlaku sampai jam XX:XX WIB&quot;.</p>
+<ol><li><strong>Catat atau langsung teruskan</strong> ke operator yang memegang tablet.</li></ol>
+<blockquote>⚠️ <strong>Kode ini TIDAK bisa dilihat lagi</strong> setelah halaman ditutup — server hanya menyimpan<br>hash-nya (artinya hanya sidik digital (hash), bukan kodenya). Kalau hilang, <strong>buat kode baru</strong>.</blockquote>
+<hr>
+<h2>🧪 CARA MANUAL — Kalau Tak Mau Pakai Wizard</h2>
+<p>Kedua halaman ini tetap berfungsi seperti biasa. Pilih salah satu:</p>
+<table><thead><tr><th>Halaman</th><th>Untuk</th><th>Isi form</th></tr></thead><tbody>
+<tr><td><code>/admin/wahana</code> — <strong>Daftar Wahana</strong></td><td>Tambah/edit wahana</td><td>Kode Wahana, Nama Wahana, Harga (Rp), <strong>Kode Gate</strong>, Nama Sektor, Kuota per Redeem, Durasi (menit), Sewa/Deposit (Rp)</td></tr>
+<tr><td><code>/admin/terminal</code> — <strong>Daftar Terminal</strong></td><td>Tambah/edit terminal &amp; hubungkan ke wahana</td><td>Kode Terminal, Nama, Tipe, MID/TID, Wahana Dijual, <strong>Wahana Dipakai</strong> (pilih), Status</td></tr>
+</tbody></table>
+<blockquote>⚠️ Di halaman manual, <strong>Kode Gate</strong> Anda isi sendiri.<br>Pakai <strong>Wizard</strong> kalau tak yakin — di sana kodenya dibuat otomatis dan mustahil salah.</blockquote>
+<hr>
+<h2>✅ Checklist Sebelum Tablet Dipasang</h2>
+<table><thead><tr><th>#</th><th>Cek</th><th>Kalau belum</th></tr></thead><tbody>
+<tr><td>1</td><td>Wahana sudah ada di daftar <strong>Wahana</strong>, Kode Gate terisi</td><td>Kembali ke Langkah 1</td></tr>
+<tr><td>2</td><td>Terminal sudah ada di <strong>Terminal &amp; Gate</strong>, Kode Terminal terisi</td><td>Kembali ke Langkah 2</td></tr>
+<tr><td>3</td><td>Terminal sudah <strong>terhubung</strong> ke Wahana (ada di tabel Wahana Dipakai)</td><td>Kembali ke Langkah 3</td></tr>
+<tr><td>4</td><td>Kode Pairing sudah terbit (8 huruf/angka) &amp; dicatat</td><td>Kembali ke Langkah 4</td></tr>
+<tr><td>5</td><td>Tablet sudah terpasang APK &amp; sudah diisi 3 kotak</td><td>Lihat <code>Panduan-Instalasi-APK-Sederhana.md</code></td></tr>
+</tbody></table>
+<blockquote>📋 <strong>Yang dibawa ke operator tablet:</strong> <strong>Kode Terminal</strong> + <strong>Kode Pairing</strong>.<br>Kode Gate <strong>tidak</strong> perlu — aplikasinya tidak menanyakannya.</blockquote>
+<hr>
+<h2>🆘 Ada Masalah?</h2>
+<table><thead><tr><th>Yang terjadi di layar</th><th>Artinya</th><th>Yang harus Anda lakukan</th></tr></thead><tbody>
+<tr><td><strong>&quot;Halaman tidak bisa dibuka&quot;</strong> / 403</td><td>Akun Anda <strong>tidak punya izin</strong> untuk halaman itu</td><td>Minta admin sistem memberi izin: <code>master.terminal</code> (Terminal &amp; Gate), <code>master.sector</code> (Wahana), atau salah satu dari ketiganya (Wizard)</td></tr>
+<tr><td><strong>&quot;Lisensi kedaluwarsa. Transaksi dan top-up dinonaktifkan.&quot;</strong></td><td>Lisensi server habis</td><td>Hubungi pemilik lisensi — transaksi &amp; top-up otomatis mati sampai lisensi diperpanjang</td></tr>
+<tr><td><strong>&quot;Lisensi terkunci…&quot;</strong></td><td>Lisensi dikunci (mis. dengan sengaja dimatikan)</td><td>Hubungi pemilik lisensi</td></tr>
+<tr><td><strong>&quot;Lisensi belum diaktivasi atau tidak valid…&quot;</strong></td><td>Lisensi belum diaktivasi</td><td>Hubungi vendor untuk kode aktivasi</td></tr>
+<tr><td>Wahana tersimpan tapi <strong>Kode Gate kosong</strong></td><td>Ada wahana lama sebelum sistem ini</td><td>Isi Kode Gate manual di halaman Wahana, atau hapus &amp; buat ulang lewat Wizard</td></tr>
+<tr><td>Kode Terminal <strong>duplikat</strong> / ditolak</td><td>Terminal dengan nama sama sudah ada</td><td>Pakai nama berbeda, atau cek daftar terminal yang sudah ada</td></tr>
+<tr><td><strong>&quot;Kode Terminal belum siap dipakai&quot;</strong> saat setup tablet</td><td>Terminal belum terhubung ke Wahana</td><td>Kembali ke <strong>Langkah 3</strong></td></tr>
+<tr><td><strong>&quot;Kode Terminal tidak dikenal server&quot;</strong> saat setup tablet</td><td>Kode Terminal salah ketik / belum terdaftar</td><td>Cocokkan dengan kolom Kode Terminal di <strong>Terminal &amp; Gate</strong></td></tr>
+<tr><td><strong>&quot;Kode Pairing salah atau sudah pernah dipakai&quot;</strong></td><td>Kode salah ketik, atau <strong>sudah dipakai</strong></td><td>Terbitkan <strong>kode baru</strong> (kode hanya bisa dipakai 1x)</td></tr>
+<tr><td>Pairing code <strong>hilang</strong></td><td>Halaman sudah di-refresh</td><td>Terbitkan kode baru — kode lama tak bisa dilihat lagi</td></tr>
+</tbody></table>
+<hr>
+<h2>🔐 Catatan Keamanan</h2>
+<table><thead><tr><th>Aturan</th><th>Kenapa</th></tr></thead><tbody>
+<tr><td><strong>Jangan</strong> bagikan kode pairing di grup WhatsApp</td><td>Kode = tiket masuk ke sistem Anda</td></tr>
+<tr><td><strong>Jangan</strong> menulis password admin di kolom mana pun</td><td>Panel ini tak butuh password device</td></tr>
+<tr><td>Kode pairing <strong>segera</strong> diberikan ke operator yang tepat</td><td>Berlaku 24 jam, sekali pakai</td></tr>
+<tr><td>Jangan screenshot halaman <strong>Terminal &amp; Gate</strong> lalu kirim ke orang yang tak perlu</td><td>Halaman itu memuat kode pairing yang masih aktif</td></tr>
+</tbody></table>
+<hr>
+<h2>📞 Contacts — Siapa yang Dihubungi</h2>
+<table><thead><tr><th>Masalah</th><th>Hubungi</th></tr></thead><tbody>
+<tr><td>Tidak bisa buka halaman (izin kurang)</td><td><strong>Admin sistem</strong> (pemberi akun)</td></tr>
+<tr><td>Lisensi kedaluwarsa</td><td><strong>Pemilik lisensi</strong></td></tr>
+<tr><td>Kode pairing habis / tablet ditolak</td><td><strong>Admin sistem</strong> (publish code baru)</td></tr>
+<tr><td>Panel lambat / error</td><td><strong>Tim teknis</strong></td></tr>
+</tbody></table>
+<hr>
+<h2>📎 Lampiran — Untuk Tim Teknis</h2>
+<table><thead><tr><th>Topik</th><th>Letak</th></tr></thead><tbody>
+<tr><td>Route &amp; permission</td><td><code>GET /admin/setup</code> (wizard, izin <code>master.terminal</code>/<code>master.gate</code>/<code>master.sector</code> · salah satu) · <code>GET /admin/terminal</code> (izin <code>master.terminal</code>) · <code>GET /admin/wahana</code> (izin <code>master.sector</code>)</td></tr>
+<tr><td>Pembuatan kode otomatis</td><td><code>app/Services/Master/AutoNumberService.php</code> — prefix: <code>GATE→GTE</code>, <code>KIOSK→KSK</code>, <code>LOCKER→LCK</code>, <code>DASHBOARD→DSH</code>, <code>EDC→EDC</code>, <code>POS→POS</code>; format <code>&lt;PREFIX&gt;-&lt;2 digit&gt;</code></td></tr>
+<tr><td>Kode pairing</td><td>8 karakter alfanumerik · berlaku 1440 menit (24 jam) · sekali pakai · hanya hash tersimpan di server (<code>Hash::make</code>)</td></tr>
+<tr><td>Endpoint claim device</td><td><code>POST /dolan/v1/device/claim</code> — server menentukan <code>kode_gate</code> dari pemetaan; pemetaan ambigu ⇒ HTTP 409</td></tr>
+<tr><td>Pairing lama</td><td><code>POST /dolan/v1/device/pairing</code> masih hidup (backward compatible), kode 6 digit tetap diterima</td></tr>
+<tr><td>Middleware lisensi</td><td><code>app/Http/Middleware/EnsureLicenseIsActive.php</code> — semua halaman admin mensyaratkannya</td></tr>
+<tr><td>Panduan tablet</td><td><code>Panduan-Instalasi-APK-Sederhana.md</code> / <code>.html</code></td></tr>
+<tr><td>Panduan setup device</td><td><code>Panduan-Setup-Device-Loket-Gate.md</code> (referensi teknis)</td></tr>
+</tbody></table>
+</div></div></body></html>

@@ -48,9 +48,12 @@ echo "   + CA/ca.crt"
 # Panduan untuk kasir/petugas gerbang (non-IT) = dokumen utama
 cp "$DOCS/Panduan-Instalasi-APK-Sederhana.md" "$PKG/Dokumen/Panduan-Instalasi-APK.md"
 cp "$DOCS/Panduan-Instalasi-APK-Sederhana.html" "$PKG/Dokumen/Panduan-Instalasi-APK.html"
+# Panduan admin panel (untuk admin sistem, non-IT)
+cp "$DOCS/Panduan-Admin-Setup-Terminal-Wahana.md" "$PKG/Dokumen/Panduan-Admin-Panel.md"
+cp "$DOCS/Panduan-Admin-Setup-Terminal-Wahana.html" "$PKG/Dokumen/Panduan-Admin-Panel.html"
 # Referensi teknis (untuk teknisi)
 cp "$DOCS/Panduan-Setup-Device-Loket-Gate.md" "$PKG/Dokumen/Panduan-Teknis-Referensi.md"
-echo "   + Dokumen/ (3 file)"
+echo "   + Dokumen/ (5 file)"
 
 # --- 4. Tool server ---
 cp "$REPO/deploy/windows/provision-device.php" "$PKG/Tool-Server/provision-device.php"

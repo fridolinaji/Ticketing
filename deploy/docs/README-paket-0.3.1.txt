@@ -8,6 +8,12 @@
 
 DOKUMEN YANG MANA YANG SAYA BACA?
 =====================================================================
+  ADMIN SISTEM (buat terminal & wahana di server) - MULAI DARI SINI
+    -> Dokumen/Panduan-Admin-Panel.html   (buka di Chrome, atau print)
+    -> Dokumen/Panduan-Admin-Panel.md     (kalau mau dibaca di HP)
+       Isinya: cara bikin Wahana, Terminal/Gerbang, meng hubungkan keduanya,
+       dan menerbitkan kode pairing untuk tablet.
+
   ORANG AWAM (kasir, petugas gerbang)
     -> Dokumen/Panduan-Instalasi-APK.html   (buka di Chrome, atau print)
     -> Dokumen/Panduan-Instalasi-APK.md     (kalau mau dibaca di HP)
@@ -63,6 +69,7 @@ ISI PAKET
   CA/ca.crt                       sertifikat CA server (untuk diagnosa PC)
   Dokumen/Panduan-Instalasi-APK.md    panduan untuk kasir/petugas gerbang
   Dokumen/Panduan-Instalasi-APK.html  panduan yang sama, siap buka di browser
+  Dokumen/Panduan-Admin-Panel.md/html   panduan admin panel (terminal & wahana)
   Dokumen/Panduan-Teknis-Referensi.md referensi teknis lengkap
   Tool-Server/provision-device.php     ALAT PEMULIHAN di server (bukan jalur setup)
   Tool-Server/verify-apk-connectivity.sh  skrip diagnosa (dari PC, bukan tablet)
