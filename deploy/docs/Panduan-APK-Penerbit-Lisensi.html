@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Panduan APK Penerbit Lisensi</title>
+<style>
+:root{--ink:#1f2430;--acc:#1f6feb;--bg:#f6f7f9;--warn:#b42318}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;line-height:1.65;font-size:16px}
+.wrap{max-width:880px;margin:0 auto;padding:28px 18px 72px}
+.card{background:#fff;border:1px solid #e4e7ec;border-radius:14px;padding:26px 30px;box-shadow:0 1px 3px rgba(16,24,40,.05)}
+h1{font-size:27px;margin:0 0 6px}h2{font-size:21px;margin:34px 0 12px;padding-bottom:8px;border-bottom:2px solid #eef0f3}
+h3{font-size:17px;margin:24px 0 8px;color:#344054}p{margin:10px 0}ul,ol{margin:10px 0;padding-left:24px}li{margin:5px 0}
+table{width:100%;border-collapse:collapse;margin:14px 0;font-size:14.5px}th,td{border:1px solid #e4e7ec;padding:9px 11px;text-align:left;vertical-align:top}
+th{background:#f8fafc;font-weight:600}blockquote{margin:14px 0;padding:12px 16px;background:#fff7ed;border-left:4px solid #f79009;border-radius:8px;color:#7a2e0e}
+blockquote p{margin:4px 0}code{background:#f2f4f7;padding:2px 6px;border-radius:5px;font-size:13.5px;font-family:ui-monospace,Menlo,Consolas,monospace}
+hr{border:0;border-top:1px solid #e4e7ec;margin:22px 0}a{color:var(--acc)}strong{font-weight:650}
+@media print{body{background:#fff}.card{border:0;box-shadow:none;padding:0}}
+</style></head><body><div class="wrap"><div class="card">
+<h1>Panduan APK Penerbit Lisensi</h1>
+<blockquote><strong>Untuk:</strong> penerbit (Aji) — <strong>bukan</strong> untuk operator/kasir di klien.<br><strong>Alat:</strong> aplikasi Android &quot;Penerbit Lisensi&quot; (APK), 100% offline, tanpa internet.<br><strong>Ganti fungsi:</strong> script <code>issue-license.sh</code> (bulan) &amp; <code>issue-license-days.php</code> (hari).</blockquote>
+<hr>
+<h2>⚠️ 3 peringatan sebelum mulai</h2>
+<ol><li><strong>APK ini BUKAN untuk dibagikan ke klien.</strong> APK ini adalah alat penerbit.</li></ol>
+<p>   Jangan pernah dikirim ke pelanggan — cukup kirim <strong>kode lisensi</strong>-nya.</p>
+<ol><li><strong>Passphrase jangan lupa.</strong> Kunci privat disimpan terenkripsi di perangkat ini</li></ol>
+<p>   dengan passphrase buatanmu. Hilang ⇒ kunci tidak bisa dibuka (wajib pasang ulang</p>
+<p>   dari berkas <code>.pem</code> asli).</p>
+<ol><li><strong>Passphrase minimal 8 karakter</strong>, disarankan 20+ karakter acak.</li></ol>
+<p>  Kalau terlalu lemah, orang yang pegang APK-nya bisa mencoba menebak.</p>
+<hr>
+<h2>🎯 Apa yang berubah dari cara lama</h2>
+<table><thead><tr><th></th><th>Cara lama ❌</th><th>APK ✅</th></tr></thead><tbody>
+<tr><td>Cara terbit</td><td>Terminal + 2 perintah + private key di disk</td><td>Buka APK → isi durasi → tap tombol</td></tr>
+<tr><td>Durasi</td><td>bulanan <strong>atau</strong> harian (2 script)</td><td>1 form: Hari / Minggu / Bulan / Tahun</td></tr>
+<tr><td>Lamanya</td><td>±3 menit</td><td>±20 detik</td></tr>
+<tr><td>Kode</td><td>harus disalin manual dari terminal</td><td>tampil di layar, tombol <strong>Salin</strong></td></tr>
+</tbody></table>
+<hr>
+<h2>📦 Yang perlu disiapkan</h2>
+<table><thead><tr><th>Kebutuhan</th><th>Keterangan</th></tr></thead><tbody>
+<tr><td>Berkas private key</td><td><code>issuer-private-k202601.pem</code> (mode 600). <strong>Jangan dikirim ke siapa pun.</strong></td></tr>
+<tr><td>Passphrase</td><td>yang kamu pakai saat encrypting berkas itu</td></tr>
+<tr><td>Perangkat</td><td>HP/tablet Android milik penerbit (min Android 7.0)</td></tr>
+</tbody></table>
+<blockquote>Berkas <code>.pem</code> itu <strong>tidak pernah</strong> ikut masuk APK dan <strong>tidak pernah</strong> ada di<br>server klien. Yang di server klien cuma public key-nya.</blockquote>
+<hr>
+<h2>👣 Langkah 1 — Pasang APK</h2>
+<ol><li>Copy <code>license-issuer-release.apk</code> ke perangkat.</li><li>Buka dari file manager. Android akan minta izin &quot;install dari sumber tak dikenal&quot; → izinkan <strong>file manager</strong> yang kamu pakai.</li><li>Setelah terpasang, buka aplikasi <strong>Penerbit Lisensi</strong>.</li></ol>
+<blockquote><strong>Kalau Android minta izin install:</strong> itu normal untuk APK yang di-install manual<br>(bukan dari Play Store). Pilih &quot;Install anyway&quot;.</blockquote>
+<hr>
+<h2>🔐 Langkah 2 — Pasang Kunci Penerbit (sekali saja)</h2>
+<ol><li>Tap <strong>&quot;Pilih berkas kunci (.pem)&quot;</strong> → pilih <code>issuer-private-k202601.pem</code>.</li><li>Isi <strong>Passphrase</strong>.</li><li>Tap <strong>&quot;Pasang Kunci&quot;</strong>.</li></ol>
+<p>Kalau muncul ✅ <strong>&quot;Kunci terpasang.&quot;</strong> → selesai. Kunci sekarang tersimpan</p>
+<p>terenkripsi (AES-256-GCM) di penyimpanan privat aplikasi.</p>
+<blockquote>Kenapa begini, bukan private key-nya langsung dijejalkan ke APK?<br>Karena APK itu bisa dibongkar orang lain. Kalau private key-nya tertanam di<br>dalam APK, klien bisa membuat lisensi sendiri — nilai lisensi jadi hilang.<br>Dengan cara ini, <strong>APK-nya sendiri nol byte private key</strong>.</blockquote>
+<p>Kalau mau pindah ke HP lain: uninstall APK ini, install ulang, pilih ulang berkas</p>
+<p><code>.pem</code>, masukkan passphrase yang sama. Tidak perlu generate ulang.</p>
+<hr>
+<h2>📝 Langkah 3 — Terbitkan Kode</h2>
+<p>Isi form, lalu tap <strong>&quot;Terbitkan Kode&quot;</strong>:</p>
+<table><thead><tr><th>Kolom</th><th>Isi</th><th>Keterangan</th></tr></thead><tbody>
+<tr><td><strong>Merchant</strong></td><td><code>1</code></td><td>Tenant klien. Saat ini: 1 = Taman Wahana Ecopark</td></tr>
+<tr><td><strong>Jumlah</strong></td><td>angka</td><td>Durasi, mis. <code>1</code>, <code>3</code>, <code>12</code></td></tr>
+<tr><td><strong>Satuan</strong></td><td>Hari / Minggu / Bulan / Tahun</td><td>Pilih sesuai kebutuhan</td></tr>
+<tr><td><strong>Periode</strong></td><td><code>2026-12</code></td><td>Boleh dikosongkan (otomatis = bulan berjalan). Maks 20 karakter</td></tr>
+<tr><td><strong>Device</strong></td><td>opsional</td><td>Kode device terminal, kalau mau mengikat lisensi ke perangkat</td></tr>
+</tbody></table>
+<p>Teks <strong>&quot;Berlaku: ... sampai ...&quot;</strong> di bawah form menampilkan masa berlaku yang</p>
+<p>akan dipakai — <strong>periksa sebelum menerbitkan</strong>.</p>
+<p>Hasilnya: kode <code>LIC1.…</code> tampil di layar, tinggal tap <strong>Salin</strong> (atau <strong>Simpan ke File</strong>).</p>
+<h3>Contoh</h3>
+<table><thead><tr><th>Diminta</th><th>Isi form</th><th>Berlaku</th></tr></thead><tbody>
+<tr><td>1 bulan</td><td>Jumlah <code>1</code>, Satuan <code>Bulan</code></td><td>23 Des 2026 00:00 → 23 Jan 2027 23:59:59</td></tr>
+<tr><td>7 hari</td><td>Jumlah <code>7</code>, Satuan <code>Hari</code></td><td>23 Des 2026 00:00 → 30 Des 2026 23:59:59</td></tr>
+<tr><td>1 tahun</td><td>Jumlah <code>1</code>, Satuan <code>Tahun</code></td><td>23 Des 2026 00:00 → 23 Des 2027 23:59:59</td></tr>
+</tbody></table>
+<p>Semua jam dihitung dalam <strong>WIB (Asia/Jakarta)</strong>, sama persis dengan server.</p>
+<hr>
+<h2>📤 Langkah 4 — Kirim ke Klien &amp; Redeem</h2>
+<ol><li><strong>Kirim kode</strong> <code>LIC1.…</code> ke klien (WhatsApp/email — kode ini aman dikirim).</li><li>Klien membuka panel admin server-nya → <strong><code>/admin/license</code></strong></li></ol>
+<p>   (menu Lisensi, butuh akun Super Admin).</p>
+<ol><li>Di kotak <strong>&quot;Redeem kode&quot;</strong>, tempel kode → <strong>Redeem kode</strong>.</li><li>Kalau sukses, panel langsung menampilkan status lisensi &amp; masa berlakunya.</li></ol>
+<blockquote>Server klien memverifikasi tanda tangan dengan <strong>public key</strong> miliknya.<br>Kode yang tidak cocok key atau rusak akan ditolak — itu normal, bukan bug.</blockquote>
+<hr>
+<h2>⚠️ Aturan Periode (penting)</h2>
+<p><code>licenses.period</code> di server punya <strong>satu baris unik per (merchant, periode)</strong>.</p>
+<p>Artinya:</p>
+<ul><li>Kode dengan <strong>periode yang sama</strong> → <strong>MENGGANTI</strong> lisensi periode itu (bukan menambah).</li><li>Kode dengan <strong>periode berbeda</strong> → membuat baris lisensi terpisah.</li></ul>
+<table><thead><tr><th>Tujuan</th><th>Cara</th></tr></thead><tbody>
+<tr><td>Perpanjang lisensi yang sedang jalan</td><td>Pakai <strong>periode yang sama</strong> dengan yang aktif. Perhatikan masa berlaku di pratinjau — kalau lebih pendek, lisensi jadi lebih pendek.</td></tr>
+<tr><td>Simpan lisensi terpisah (mis. lisensi uji coba)</td><td>Pakai <strong>periode berbeda</strong>, mis. <code>2026-12</code> untuk yang aktif dan <code>2027-01</code> untuk yang lain.</td></tr>
+</tbody></table>
+<hr>
+<h2>🛠️ Kalau Ada Masalah</h2>
+<table><thead><tr><th>Pesan di aplikasi</th><th>Artinya</th><th>Yang harus dilakukan</th></tr></thead><tbody>
+<tr><td>&quot;Berkas ini bukan private key PEM yang valid&quot;</td><td>Berkas yang dipilih bukan private key</td><td>Pilih berkas <code>issuer-private-*.pem</code> yang benar</td></tr>
+<tr><td>&quot;Passphrase salah atau berkas kunci rusak&quot;</td><td>Passphrase tidak cocok</td><td>Ulangi passphrase. Kalau lupa: pasang ulang dari berkas <code>.pem</code> asli</td></tr>
+<tr><td>&quot;Passphrase minimal 8 karakter&quot;</td><td>Terlalu pendek</td><td>Pakai passphrase lebih panjang</td></tr>
+<tr><td>&quot;Masukkan jumlah antara 1 dan 3650&quot;</td><td>Durasi di luar batas</td><td>Masukkan angka 1..3650</td></tr>
+<tr><td>&quot;Periode maksimal 20 karakter&quot;</td><td>Periode kepanjangan</td><td>Pendekkan periode</td></tr>
+<tr><td>&quot;Merchant harus berupa angka lebih dari 0&quot;</td><td>Kolom merchant kosong/salah</td><td>Isi <code>1</code></td></tr>
+<tr><td>&quot;Kunci penerbit belum terpasang&quot;</td><td>Kunci terhapus / belum dipasang</td><td>Ulangi Langkah 2</td></tr>
+<tr><td>Klien: <code>unknown_key</code></td><td>Kunci publisher di perangkat ini berbeda dari yang dipercaya server klien</td><td>Pasang private key yang <strong>key_id-nya</strong> <code>k202601</code></td></tr>
+<tr><td>Klien: <code>bad_signature</code></td><td>Kode rusak saat dikirim / karakter berubah</td><td>Terbitkan ulang, kirim ulang</td></tr>
+<tr><td>Klien: <code>merchant_mismatch</code></td><td>Merchant di kode ≠ tenant klien</td><td>Terbitkan ulang dengan Merchant yang benar</td></tr>
+</tbody></table>
+<hr>
+<h2>🔒 Keamanan — yang perlu dijaga</h2>
+<table><thead><tr><th>Yang dijamin aplikasi</th><th>Yang jadi tanggung jawabmu</th></tr></thead><tbody>
+<tr><td>APK <strong>tidak memuat</strong> private key (nol byte, sudah diverifikasi saat build)</td><td>Jangan bagikan APK ini ke klien</td></tr>
+<tr><td>Kunci privat terenkripsi AES-256-GCM di perangkat</td><td>Simpan berkas <code>.pem</code> asli di tempat aman</td></tr>
+<tr><td>Passphrase tidak pernah ditulis ke disk</td><td>Jangan pakai passphrase yang dipakai juga di tempat lain</td></tr>
+<tr><td>Aplikasi tidak punya akses internet</td><td>Jangan install dari sumber tak dikenal</td></tr>
+</tbody></table>
+<blockquote>⚠️ <strong>Risiko yang perlu diketahui:</strong> di perangkat yang sudah di-<em>root</em> atau<br>diinstrumentasi, private key bisa terbaca saat sedang dibuka. Untuk itu<br>APK ini sebaiknya dipakai di perangkat publisher yang bersih dan tidak di-root.</blockquote>
+<hr>
+<h2>🔎 Verifikasi Mandiri (opsional, di mesin penerbit)</h2>
+<p>Untuk memastikan tanda tangan yang dibuat APK sama persis dengan yang dipakai</p>
+<p>server klien:</p>
+<p>```bash</p>
+<h1>1) jalankan test modul -&gt; menghasilkan fixture</h1>
+<p>cd device-apps</p>
+<p>export JAVA_HOME=/home/hype_amd/jdk-17.0.13+11 ANDROID_HOME=/home/hype_amd/android-sdk</p>
+<p>gradle :license-issuer:test</p>
+<h1>2) verifikasi dengan PHP (offline, tanpa sentuh server)</h1>
+<p>cd ..</p>
+<p>php deploy/scripts/verify-license-apk-token.php</p>
+<p>```</p>
+<p>Hasil yang benar:</p>
+<p>```</p>
+<p>PASS|SIGNATURE_MATCH|len=512</p>
+<p>PASS|IDENTICAL|signature APK == signature PHP (byte per byte)</p>
+<p>PASS|NEGATIVE|1 byte diubah =&gt; verifikasi ditolak (benar)</p>
+<p>PASS|PAYLOAD_OK|field wajib lengkap, kode decode ke payload yang sama</p>
+<p>RESULT|ALL_OK</p>
+<p>```</p>
+<hr>
+<h2>📎 Lampiran — Fakta Teknis</h2>
+<table><thead><tr><th>Item</th><th>Nilai</th></tr></thead><tbody>
+<tr><td>ID aplikasi</td><td><code>id.mdd.ticketing.licenseissuer</code></td></tr>
+<tr><td>Versi</td><td><code>0.1.0</code> (versionCode 1)</td></tr>
+<tr><td>Android minimum</td><td>7.0 (API 24)</td></tr>
+<tr><td>Permission</td><td>Tidak ada. AndroidX menambah 1 permission internal milik app sendiri (signature-level, tanpa akses data pengguna)</td></tr>
+<tr><td>Format kode</td><td><code>LIC1.&lt;base64url(payload)&gt;.&lt;base64url(signature)&gt;</code></td></tr>
+<tr><td>Algoritma tanda tangan</td><td>RSA-SHA256 (PKCS#1 v1.5), atas byte payload mentah</td></tr>
+<tr><td>Kunci penerbit</td><td>RSA 4096-bit, PKCS#8, <code>key_id = k202601</code></td></tr>
+<tr><td>Payload</td><td><code>v, merchant_id, period, starts_at, not_after, issued_at, code_id, key_id</code></td></tr>
+<tr><td>Enkripsi kunci lokal</td><td>AES-256-GCM + PBKDF2-HMAC-SHA256 (200.000 iterasi), AAD = <code>key_id</code></td></tr>
+<tr><td>Lokasi kunci lokal</td><td><code>filesDir/issuer-key.bin</code> (storage privat app)</td></tr>
+<tr><td>Server klien</td><td><strong>tidak disentuh</strong> — nol migrasi, nol endpoint baru</td></tr>
+</tbody></table>
+<h3>Sumber - perintah yang sering dipakai</h3>
+<table><thead><tr><th>Tujuan</th><th>Perintah</th></tr></thead><tbody>
+<tr><td>Bangun ulang APK</td><td><code>cd device-apps &amp;&amp; gradle :license-issuer:assembleRelease</code></td></tr>
+<tr><td>Jalankan test</td><td><code>cd device-apps &amp;&amp; gradle :license-issuer:test</code></td></tr>
+<tr><td>Verifikasi tanda tangan</td><td><code>php deploy/scripts/verify-license-apk-token.php</code></td></tr>
+<tr><td>Cek APK bebas private key</td><td>`unzip -p &lt;apk&gt; \</td><td>strings \</td><td>grep -c &quot;BEGIN PRIVATE KEY&quot;<code> → harus </code>0`</td></tr>
+</tbody></table>
+</div></div></body></html>

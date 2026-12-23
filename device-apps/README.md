@@ -19,8 +19,28 @@ device-apps/
 │   ├── api/                     DTO + Retrofit prepaid/loket
 │   └── crypto/                  3DES DES-EDE3-CBC NoPadding
 ├── gate/                        ⭐ APK Gate
-└── loket/                       ⭐ APK Loket
+├── loket/                       ⭐ APK Loket
+└── license-issuer/              ⭐ APK Penerbit Lisensi (alat PUBLISHER, bukan untuk klien)
 ```
+
+## ⭐ Modul `license-issuer` — APK Penerbit Lisensi (alat publisher)
+
+Modul **tidak** untuk klien. Membuat kode aktivasi lisensi (`LIC1.…`) yang
+tandatangani RSA-SHA256 dengan private key penerbit.
+
+| Aspek | Nilai |
+|:--|:--|
+| ID aplikasi | `id.mdd.ticketing.licenseissuer` · versi `0.1.0` (versionCode 1) |
+| Permission | **tidak ada** (AndroidX menambah 1 permission internal signature-level milik app sendiri) |
+| Private key | **TIDAK pernah ada di dalam APK** — di-install sekali dari berkas `.pem` ke storage privat app (AES-256-GCM + PBKDF2 200.000 iterasi) |
+| Format kode | `LIC1.<base64url(payload)>.<base64url(signature)>`, RSA-SHA256 atas byte payload mentah |
+| `key_id` penerbit | `k202601` (harus sama dengan trusted key di server klien) |
+| Server klien | **tidak disentuh** — nol migrasi, nol endpoint |
+| Panduan | `deploy/docs/Panduan-APK-Penerbit-Lisensi.md` |
+| Verifikasi tanda tangan | `php deploy/scripts/verify-license-apk-token.php` (offline, cross-check Kotlin vs PHP) |
+
+Bukti build release: `unzip -p <apk> | strings | grep -c "BEGIN PRIVATE KEY"` → **0**,
+`unzip -l <apk> | grep -c "assets/"` → **0**.
 
 ## Toolchain (terverifikasi di host)
 
