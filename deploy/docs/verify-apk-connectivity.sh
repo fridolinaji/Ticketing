@@ -33,6 +33,7 @@ BASE="${BASE%/}/"
 CA_CANDIDATES=(
   "${CA_FILE:-}"
   "deploy/windows/tls/ca.crt"
+  "deploy/dist/staging-apk-client/Ticketing-Wahana-APK-2026-12-23/CA/ca.crt"
   "deploy/dist/staging-apk-client/Ticketing-Wahana-APK-2026-12-22/CA/ca.crt"
   "deploy/dist/staging-apk-client/Ticketing-Wahana-APK-2026-12-21/CA/ca.crt"
   "../deploy/windows/tls/ca.crt"
