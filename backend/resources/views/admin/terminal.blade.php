@@ -218,9 +218,9 @@
                                 </details>
 
                                 {{-- ⭐ FASE 4 (Opsi A) — kode pairing device.
-                                     Hanya untuk terminal bertipe Gate. Kode 8 karakter,
-                                     berlaku 24 jam, SEKALI PAKAI. --}}
-                                @if (strtolower((string) ($terminal->terminalType?->name ?? '')) === 'gate')
+                                     Gate ATAU Loket (23 Des 2026, Opsi B). Kode 8 karakter,
+                                     berlaku 24 jam, SEKALI PAKI. --}}
+                                @if (in_array(strtolower((string) ($terminal->terminalType?->name ?? '')), ['gate', 'loket'], true))
                                     <form method="POST" class="mt-1"
                                           action="{{ route('admin.terminal.pairing-code', $terminal->id) }}">
                                         @csrf

@@ -89,21 +89,23 @@ Tekan **Tambah Wahana**.
 | Kotak | Isi | Tips |
 |:--|:--|:--|
 | **Nama Terminal** | mis. `Gerbang Wahana Utama` | Nama alat, bukan nama orang |
-| **Tipe** | pilih dari daftar yang tersedia | **Gate** = tempat scan tiket di wahana · **Kiosk** = alat self-service · **POS** = mesin kasir · **EDC** = alat edisi · **Locker** = lemari · **Dashboard** = layar info |
+| **Tipe** | pilih dari daftar yang tersedia | ⭐ **Loket** = alat kasir (PILIH INI untuk kasir) · **Gate** = tempat scan tiket di wahana · **Kiosk** = alat self-service · **POS** = mesin kasir · **EDC** = alat edisi · **Locker** = lemari · **Dashboard** = layar info |
 
 Tekan **Tambah Terminal**.
 
 > ✅ **Kode Terminal dibuat otomatis**, jadi seperti `GTE-01` (untuk Gate), `KSK-01` (untuk Kiosk).
 > Terminal langsung muncul di tabel: **Kode | Nama | Tipe | Status**.
 
-> 💡 **Pilih tipe dengan benar.** Tipe menentukan 2 hal:
-> 1. **Awalan kode otomatis** — Gate ⇒ `GTE-xx`, Kiosk ⇒ `KSK-xx`, POS ⇒ `POS-xx`, EDC ⇒ `EDC-xx`, Locker ⇒ `LCK-xx`.
-> 2. **Form pemetaan ke Wahana** — hanya muncul di halaman Terminal & Gate kalau tipenya **Gate**.
->    Terminal tipe lain dipetakan lewat **Wizard Setup (Langkah 3)**.
+> 💡 **Pilih tipe dengan benar.** Tipe menentukan 3 hal:
+> 1. **Awalan kode otomatis** — Loket ⇒ `LOK-xx`, Gate ⇒ `GTE-xx`, Kiosk ⇒ `KSK-xx`, POS ⇒ `POS-xx`, EDC ⇒ `EDC-xx`, Locker ⇒ `LCK-xx`.
+> 2. **Tombol "Kode pairing"** — hanya muncul untuk tipe **Gate** dan **Loket**.
+> 3. **Batas 1 wahana per terminal** — berlaku untuk Gate dan Loket (lihat Langkah 3).
 
-> ⚠️ **Catatan: di daftar Tipe belum ada "Loket".** Untuk alat kasir/loket, pilih **Kiosk** atau **POS**.
-> (Sudah dikonfirmasi langsung ke server: `terminal_types` terisi EDC, Gate, POS, Kiosk, Locker, Dashboard.
-> Kalau perlu tipe "Loket" khusus, minta ke admin sistem — jangan pilih Gateway untuk kasir.)
+> ✅ **Pakai tipe "Loket" untuk alat kasir** (sudah tersedia sejak 23 Des 2026).
+>
+> ⚠️ **Jangan pilih POS untuk kasir.** Tipe POS **tidak bisa** mendapat kode pairing ⇒ tablet kasir
+> tak akan bisa setup sama sekali. Tipe yang boleh dapat kode pairing cuma **Gate** dan **Loket**.
+> Tipe yang tersedia di server: **Loket, Gate, POS, Kiosk, EDC, Locker, Dashboard**.
 
 ---
 
@@ -125,8 +127,9 @@ Selesai — tabel di bawahnya kini terisi: **Terminal | Kode Gate | Wahana**.
 > Kalau satu Gate dipetakan ke 2 wahana, tablet **akan ditolak** saat setup
 > ("Kode Terminal belum siap dipakai") karena server tak bisa memastikan gerbang itu untuk wahana mana.
 >
-> - Terminal **tipe Gate** ⇒ **1 wahana saja**. Ingin ganti? Hapus pemetaan lama dulu.
-> - Terminal **tipe lain** (Kiosk/POS/EDC) ⇒ boleh lebih dari satu wahana.
+> - Terminal **tipe Gate atau Loket** ⇒ **1 wahana saja**. Ingin ganti? Hapus pemetaan lama dulu.
+> - Terminal **tipe lain** (Kiosk/POS/EDC) ⇒ boleh lebih dari satu wahana — tapi tipe itu tidak bisa
+>   mendapat kode pairing, jadi jangan dipakai untuk tablet.
 >
 > Pilih **Terminal** lalu **Wahana** yang mau dihubungkan, isi **Kuota**, tekan **Hubungkan**.
 > Kalau Anda menekan dua kali dengan data yang sama, sistem memperbarui — bukan error.
@@ -187,7 +190,8 @@ Kedua halaman ini tetap berfungsi seperti biasa. Pilih salah satu:
 | **"Lisensi belum diaktivasi atau tidak valid…"** | Lisensi belum diaktivasi | Hubungi vendor untuk kode aktivasi |
 | Wahana tersimpan tapi **Kode Gate kosong** | Ada wahana lama sebelum sistem ini | Isi Kode Gate manual di halaman Wahana, atau hapus & buat ulang lewat Wizard |
 | Kode Terminal **duplikat** / ditolak | Terminal dengan nama sama sudah ada | Pakai nama berbeda, atau cek daftar terminal yang sudah ada |
-| **"Kode Terminal belum siap dipakai"** saat setup tablet | Terminal belum terhubung ke Wahana | Kembali ke **Langkah 3** |
+| **"Kode Terminal belum siap dipakai"** saat setup tablet | Terminal belum terhubung ke Wahana, **atau** terminal Gate/Loket-nya dipetakan ke >1 wahana | Kembali ke **Langkah 3** (pastikan 1 terminal = 1 wahana) |
+| Tombol **"Kode pairing"** tidak muncul di baris terminal | Tipenya bukan **Gate**/**Loket** | Untuk alat kasir pilih tipe **Loket** (bukan POS/Kiosk) |
 | **"Kode Terminal tidak dikenal server"** saat setup tablet | Kode Terminal salah ketik / belum terdaftar | Cocokkan dengan kolom Kode Terminal di **Terminal & Gate** |
 | **"Kode Pairing salah atau sudah pernah dipakai"** | Kode salah ketik, atau **sudah dipakai** | Terbitkan **kode baru** (kode hanya bisa dipakai 1x) |
 | Pairing code **hilang** | Halaman sudah di-refresh | Terbitkan kode baru — kode lama tak bisa dilihat lagi |
@@ -221,7 +225,8 @@ Kedua halaman ini tetap berfungsi seperti biasa. Pilih salah satu:
 | Topik | Letak |
 |:--|:--|
 | Route & permission | `GET /admin/setup` (wizard, izin `master.terminal`/`master.gate`/`master.sector` · salah satu) · `GET /admin/terminal` (izin `master.terminal`) · `GET /admin/wahana` (izin `master.sector`) |
-| Pembuatan kode otomatis | `app/Services/Master/AutoNumberService.php` — prefix: `GATE→GTE`, `KIOSK→KSK`, `LOCKER→LCK`, `DASHBOARD→DSH`, `EDC→EDC`, `POS→POS`; format `<PREFIX>-<2 digit>` |
+| Tipe terminal | `app/Models/TerminalType.php` — `isGateOrLoket(name, code)`: **hanya Gate (code 2) & Loket (code 3)** yang boleh mendapat kode pairing & dibatasi 1 wahana. `terminal_types.code` = wire contract (1 EDC, 2 Gate, **3 Loket**, 4 POS, 5 Kiosk, 6 Locker, 7 Dashboard) |
+| Pembuatan kode otomatis | `app/Services/Master/AutoNumberService.php` — prefix: `GATE→GTE`, **`LOKET→LOK`**, `KIOSK→KSK`, `LOCKER→LCK`, `DASHBOARD→DSH`, `EDC→EDC`, `POS→POS`; format `<PREFIX>-<2 digit>` |
 | Kode pairing | 8 karakter alfanumerik · berlaku 1440 menit (24 jam) · sekali pakai · hanya hash tersimpan di server (`Hash::make`) |
 | Endpoint claim device | `POST /dolan/v1/device/claim` — server menentukan `kode_gate` dari pemetaan; pemetaan ambigu ⇒ HTTP 409 |
 | Pairing lama | `POST /dolan/v1/device/pairing` masih hidup (backward compatible), kode 6 digit tetap diterima |

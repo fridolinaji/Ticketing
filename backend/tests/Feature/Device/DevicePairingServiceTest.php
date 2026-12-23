@@ -108,7 +108,7 @@ class DevicePairingServiceTest extends TestCase
         $this->service->issue(999999, (int) $this->merchant->id, 103, null);
     }
 
-    public function test_terbitkan_kode_gagal_bila_terminal_bukan_gate(): void
+    public function test_terbitkan_kode_gagal_bila_terminal_bertipe_pos(): void
     {
         $type = TerminalType::where('code', '4')->firstOrFail();
         $terminal = Terminal::updateOrCreate(
@@ -124,6 +124,33 @@ class DevicePairingServiceTest extends TestCase
         $this->expectException(DevicePairingException::class);
 
         $this->service->issue($terminal->id, (int) $this->merchant->id, 103, null);
+    }
+
+    /**
+     * ⭐ 23 Des 2026 — terminal bertipe LOKET juga boleh menerbitkan kode pairing.
+     *
+     * Opsi B: tipe "Loket" (wire contract code 3) jadi tipe一等 untuk alat kasir.
+     * Tanpa ini, terminal kasir tak bisa setup lewat panel admin sama sekali.
+     */
+    public function test_terbitkan_kode_berhasil_bila_terminal_bertipe_loket(): void
+    {
+        $type = TerminalType::where('code', '3')->firstOrFail();
+        $terminal = Terminal::updateOrCreate(
+            ['merchant_id' => $this->merchant->id, 'terminal_code' => 'lok-pair-issue-1'],
+            [
+                'terminal_type_id' => $type->id,
+                'name' => 'Loket Pairing',
+                'online' => false,
+                'active' => true,
+            ]
+        );
+        $this->mapToGate($terminal, 131);
+
+        $result = $this->service->issue($terminal->id, (int) $this->merchant->id, 131, null);
+
+        $this->assertSame('lok-pair-issue-1', $result['terminal_code']);
+        $this->assertSame(131, $result['kode_gate']);
+        $this->assertMatchesRegularExpression('/^[A-Za-z0-9]{8}$/', $result['code']);
     }
 
     public function test_terbitkan_kode_gagal_bila_terminal_belum_dipetakan_ke_gate(): void

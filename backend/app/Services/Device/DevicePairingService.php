@@ -98,15 +98,14 @@ class DevicePairingService
             throw DevicePairingException::invalidTerminal('Terminal tidak aktif.');
         }
 
-        // ⭐ Hanya terminal bertipe GATE (wire contract code '2').
-        $isGate = TerminalType::query()
-            ->whereKey($terminal->terminal_type_id)
-            ->where('code', '2')
-            ->exists();
+        // ⭐ Hanya terminal bertipe GATE (code '2') atau LOKET (code '3').
+        //   ⭐ 23 Des 2026 (Opsi B): Loket = alat kasir ⇒ juga butuh pairing P-A.
+        //   POS/Kiosk/dll BUKAN device Ticketing ⇒ tetap ditolak.
+        $type = TerminalType::query()->find($terminal->terminal_type_id);
 
-        if (! $isGate) {
+        if (! TerminalType::isGateOrLoket($type?->name, $type?->code)) {
             throw DevicePairingException::invalidTerminal(
-                'Pairing hanya untuk terminal bertipe Gate.'
+                'Pairing hanya untuk terminal bertipe Gate atau Loket.'
             );
         }
 

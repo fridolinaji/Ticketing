@@ -52,8 +52,10 @@ class ReferenceDataSeeder extends Seeder
         );
 
         // Tipe terminal — kode angka kompatibel dengan sistem existing.
+        // ⭐ code '3' (Loket) — slot yang dari awal dilompati, kini dipakai
+        //   untuk alat kasir (Opsi B, 23 Des 2026).
         foreach ([
-            '1' => 'EDC', '2' => 'Gate', '4' => 'POS',
+            '1' => 'EDC', '2' => 'Gate', '3' => 'Loket', '4' => 'POS',
             '5' => 'Kiosk', '6' => 'Locker', '7' => 'Dashboard',
         ] as $code => $name) {
             TerminalType::updateOrCreate(['code' => $code], ['name' => $name]);

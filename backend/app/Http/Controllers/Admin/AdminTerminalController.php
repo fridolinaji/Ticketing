@@ -210,7 +210,9 @@ class AdminTerminalController extends Controller
             ->findOrFail((int) $data['product_sector_id']);
 
         // ⭐ R2 — terminal bertipe GATE hanya boleh punya SATU wahana.
-        $isGate = $this->isGateTerminal($model);
+        // ⭐ Gate ATAU Loket hanya boleh dipetakan ke SATU wahana.
+        //   (Loket ikut aturan ini supaya `claim()` tak pernah ambigu ⇒ 409.)
+        $isGate = $this->isGateOrLoket($model);
 
         if ($isGate) {
             $existing = GateSector::query()
@@ -224,7 +226,7 @@ class AdminTerminalController extends Controller
                 return back()
                     ->withInput()
                     ->withErrors([
-                        'product_sector_id' => 'Terminal tipe Gate hanya boleh dipetakan ke SATU wahana '
+                        'product_sector_id' => 'Terminal tipe Gate atau Loket hanya boleh dipetakan ke SATU wahana '
                             .'(R2). Hapus mapping lama dulu kalau mau ganti wahana.',
                     ]);
             }
@@ -264,9 +266,10 @@ class AdminTerminalController extends Controller
             ->where('merchant_id', $merchantId)
             ->findOrFail($terminal);
 
-        if (! $this->isGateTerminal($model)) {
+        // ⭐ 23 Des 2026 (Opsi B): Gate ATAU Loket (alat kasir).
+        if (! $this->isGateOrLoket($model)) {
             return back()->withErrors([
-                'terminal' => 'Kode pairing hanya untuk terminal bertipe Gate.',
+                'terminal' => 'Kode pairing hanya untuk terminal bertipe Gate atau Loket.',
             ]);
         }
 
@@ -363,7 +366,14 @@ class AdminTerminalController extends Controller
      * ⭐ Terminal ini bertipe `Gate`? (wire contract existing: `code` = ANGKA,
      * `Gate` = '2'; nama human-readable ada di kolom `name`.)
      */
-    private function isGateTerminal(Terminal $terminal): bool
+    /**
+     * ⭐ Terminal bertipe GATE atau LOKET (23 Des 2026, Opsi B).
+     *
+     * Gate = gerbang wahana · Loket = alat kasir.
+     * Keduanya device Ticketing ⇒ boleh dapat kode pairing P-A, dan hanya boleh
+     * dipetakan ke SATU wahana (mapping ambigu ⇒ `claim()` balas 409).
+     */
+    private function isGateOrLoket(Terminal $terminal): bool
     {
         $type = TerminalType::query()->find($terminal->terminal_type_id);
 
@@ -371,6 +381,6 @@ class AdminTerminalController extends Controller
             return false;
         }
 
-        return strtolower((string) $type->name) === 'gate' || (string) $type->code === '2';
+        return TerminalType::isGateOrLoket($type->name, $type->code);
     }
 }

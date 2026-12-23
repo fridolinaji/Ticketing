@@ -2284,3 +2284,64 @@ Struktur: 3 istilah dasar → LANGKAH 0 login → **Wizard 4 langkah** (tambah W
 
 `Ticketing-Wahana-APK-2026-12-23-v0.3.1` ⇒ **12 file** · `SHA256SUMS` **11/11 OK**
 (APK 2 + CA 1 + Dokumen 5 + Tool-Server 2 + README + SHA256SUMS)
+
+---
+
+## 🧩 Fase 7 — Opsi B: Tipe "Loket" (23 Des 2026) — LIVE di server
+
+### 🎯 Masalah yang Dissembunyikan
+
+Ternyata `terminal_types.id` **≠** `terminal_types.code` (id = PK auto-increment, code = wire contract).
+`LOKET1.terminal_type_id = 3` ⇒ baris id=3 ⇒ **code 4 = POS**. Jadi LOKET1 **memang bertipe POS**, bukan referensi rusak.
+
+Konsekuensi (semua terverifikasi ke kode + DB live):
+
+| Fakta | Bukti |
+|:--|:--|
+| Kode pairing **hanya** untuk Gate | `AdminTerminalController::pairingCode()` → `isGateTerminal()` + `DevicePairingService::issue()` → `where('code','2')` ⇒ **2 lapis penolak** |
+| POS/Kiosk/EDC/Locker/Dashboard **tidak bisa** dapat kode pairing |stonya karena `isGateTerminal()` hanya true utk name `gate` / code `2` |
+| LOKET1 dibuat **tanpa** pairing code | ⭐ DB live: **5 pairing code semuanya milik terminal `01` (Gate)**, LOKET1 = **0**. Credential LOKET1 dibuat 21 Des 18:50 (1j37m sebelum pairing Gate pertama) ⇒ via `provision-device.php --type=POS` yang bypass pairing |
+| `type` ke device **tak berpengaruh** | device hanya menyimpannya di DB lokal (`SyncManager`) — tak pernah bercabang |
+
+### 🛠️ Perubahan (7 file backend + 1 perubahan DB)
+
+| File | Perubahan |
+|:--|:--|
+| `app/Models/TerminalType.php` | + `CODE_GATE='2'`, `CODE_LOKET='3'`, + `isGateOrLoket(?name, ?code): bool` |
+| `app/Services/Device/DevicePairingService.php` | `issue()` ⇒ **Gate ATAU Loket**; pesan ⇒ *"Pairing hanya untuk terminal bertipe Gate atau Loket."* |
+| `app/Http/Controllers/Admin/AdminTerminalController.php` | `isGateTerminal()` ⇒ `isGateOrLoket()`; guard pairing-code & aturan 1-wahana ikut Loket; pesan di-update |
+| `resources/views/admin/terminal.blade.php` | Tombol "Kode pairing" tampil untuk **Gate atau Loket** |
+| `app/Services/Master/AutoNumberService.php` | prefix `LOKET → LOK` (⇒ kode terminal kasir `LOK-01`) |
+| `database/seeders/ReferenceDataSeeder.php` | + `'3' => 'Loket'` (slot code 3 yang memang dilompati seeder) |
+| `deploy/windows/provision-device.php` | + `--type LOKET` |
+
+**Perubahan DB (live, 1 transaksi):**
+```sql
+INSERT INTO terminal_types (code, name) SELECT '3','Loket' WHERE NOT EXISTS (...);
+UPDATE terminals SET terminal_type_id = (SELECT id FROM terminal_types WHERE code='3')
+WHERE terminal_code='LOKET1' AND terminal_type_id <> (...);
+```
+⇒ `terminal_types` id=7 code=3 "Loket" · `LOKET1` → tipe Loket · `01` tetap Gate · mapping LOKET1 tetap **1**.
+**`terminal_code` tidak berubah** ⇒ tablet tak perlu provisioning ulang.
+
+### 🧪 Verifikasi
+
+| Yang diukur | Hasil |
+|:--|:--|
+| Test Feature (full) | **837 passed, 1 skipped, 0 failure** (baseline 835 ⇒ +2 test baru) |
+| Test baru | `DevicePairingServiceTest::…terminal bertipe loket` ✅ · `AdminDevicePairingTest::…terminal loket` ✅ · POS **tetap ditolak** ✅ |
+| Deploy | 7/7 file · `php -l` 7/7 · **SHA live == repo 7/7** · `optimize:clear` ✅ |
+| Uji live (in-process, `ROLLBACK`) | LOKET1 (tipe Loket) ⇒ **kode pairing terbit**, 8 karakter alfanumerik, `kode_gate=2` dari mapping, **plaintext tidak disimpan** (hash saja), berlaku 24 jam ✅ |
+| POS live | ditolak: *"Kode pairing hanya untuk terminal bertipe Gate atau Loket."* + 0 kode terbit ✅ |
+| Residue | pairing LOKET1 **0** · terminal probe **0** · total pairing **5 = 5** (sebelum) · audit LOKET1 **16 = 16** (sebelum) · audit probe **0** ✅ |
+| Health eksternal | `/api/health` **200** · `/login` **200** · `/admin/terminal` & `/admin/setup` **302** (login, auth-protected) ✅ |
+| Backup | `D:\Aplikasi\Ticketing\backup\deploy-20261223-loket-type` — 7 file + `pg_dump` 227.244 B + `rollback-manifest.txt` 928 B |
+
+### 🐛 Dua Jebakan Selama Eksekusi
+
+1. **`Set-Content -Value @(...)+$manifest`** ⇒ PS 4.0 error *"A positional parameter cannot be found that accepts argument '+'"* — array + array tak bisa digabung langsung. Fix: `New-Object System.Collections.ArrayList` + `[void]$mf.Add(...)`.
+2. **Path relatif keliru** — project root = `D:\Aplikasi\Ticketing\app`, dan kode Laravel ada di `app\app\` (standar Laravel). Jadi `app\Models\...` **benar**; yang keliru hanya `provision-device.php` (ada di project root, bukan `app\`).
+
+### 📚 Panduan Diperbaiki
+
+`Panduan-Admin-Setup-Terminal-Wahana.md` (235 baris) — versi lama **salah** ("pilih Kiosk/POS untuk kasir"karena membuat tablet kasir tak bisa setup. Sekarang: **pilih tipe "Loket"**, + peringatan eksplisit "Jangan pilih POS untuk kasir", + `LOK-xx`, + baris tabel masalah untuk tombol pairing yang tak muncul. HTML & paket di-refresh (**12 file**, `SHA256SUMS` **11/11 OK**).

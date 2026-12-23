@@ -57,9 +57,9 @@ if ($code === '') { die_err('--code wajib diisi (contoh: LOKET-01).'); }
 if ($name === '') { die_err('--name wajib diisi (contoh: "Loket Kasir 01").'); }
 if ($sn   === '') { die_err('--sn wajib diisi (serial number tablet).'); }
 
-$typeCodes = ['POS' => '4', 'EDC' => '1', 'GATE' => '2'];
+$typeCodes = ['POS' => '4', 'EDC' => '1', 'GATE' => '2', 'LOKET' => '3'];
 if (! isset($typeCodes[$type])) {
-    die_err('--type harus salah satu dari: POS, EDC, GATE.');
+    die_err('--type harus salah satu dari: POS, EDC, GATE, LOKET.');
 }
 
 $merchant = Merchant::first();

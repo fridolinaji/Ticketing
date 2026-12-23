@@ -127,6 +127,35 @@ class AdminDevicePairingTest extends TestCase
         $this->assertNull($session->get('shared_key_hex'));
     }
 
+    /**
+     * ⭐ 23 Des 2026 (Opsi B) — panel admin boleh terbitkan kode pairing
+     * untuk terminal bertipe LOKET, bukan cuma Gate.
+     */
+    public function test_admin_bisa_minta_kode_pairing_untuk_terminal_loket(): void
+    {
+        $type = TerminalType::where('code', '3')->firstOrFail();
+        $terminal = Terminal::updateOrCreate(
+            ['merchant_id' => $this->merchant->id, 'terminal_code' => 'lok-pair-admin-1'],
+            [
+                'terminal_type_id' => $type->id,
+                'name' => 'Loket Admin Pairing',
+                'online' => false,
+                'active' => true,
+            ]
+        );
+        $this->mapToGate($terminal, 321);
+
+        $response = $this->actingAs($this->admin)
+            ->post('/admin/terminal/'.$terminal->id.'/pairing-code');
+
+        $response->assertRedirect();
+        $response->assertSessionHasNoErrors();
+
+        $row = DevicePairingCode::where('terminal_id', $terminal->id)->firstOrFail();
+        $this->assertSame(321, (int) $row->kode_gate);
+        $this->assertNull($row->consumed_at);
+    }
+
     public function test_terminal_tanpa_mapping_gate_ditolak(): void
     {
         $terminal = $this->gateTerminal('gate-pair-admin-unmapped');
@@ -140,7 +169,7 @@ class AdminDevicePairingTest extends TestCase
         $this->assertSame(0, DevicePairingCode::where('terminal_id', $terminal->id)->count());
     }
 
-    public function test_terminal_non_gate_ditolak(): void
+    public function test_terminal_bertipe_pos_ditolak(): void
     {
         $type = TerminalType::where('code', '4')->firstOrFail();
         $terminal = Terminal::updateOrCreate(

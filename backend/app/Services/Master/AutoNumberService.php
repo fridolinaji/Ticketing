@@ -91,6 +91,7 @@ class AutoNumberService
 
         return match ($normalized) {
             'GATE' => 'GTE',
+            'LOKET' => 'LOK',
             'EDC' => 'EDC',
             'POS' => 'POS',
             'KIOSK' => 'KSK',
