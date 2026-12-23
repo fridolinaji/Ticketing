@@ -2179,3 +2179,55 @@ sesi. ⛔ Item yang **belum** terbukti ditandai eksplisit.
 
 Deploy backend ke server klien = **fase tersendiri** (backup → deploy → verifikasi),
 bukan bagian Fase 4. Lihat `Plan-Deploy-Backend-Claim-2026-12-23.md`.
+
+---
+
+## 📱 Fase 5 — APK 0.3.1 untuk Operator Non-IT (23 Des 2026, 09:31–09:45 WIB)
+
+Backend claim sudah live ⇒ APK perlu facilitating operator yang **bukan orang IT**.
+
+### 🔧 6 Perubahan APK
+
+| # | Perubahan | Kenapa | Bukti |
+|:--|:--|:--|:--|
+| 1 | **Alamat Server terisi otomatis** (`https://192.168.2.8/`) | Sumber salah ketik #1 bagi operator dihilangkan | DEX: `Alamat Server` ADA |
+| 2 | ⭐ **FIX keyboard Kode Pairing**: `Password` → `Text` | **Bug nyata** — keyboard `Password` di Android sering tanpa tombol huruf ⇒ operator tak bisa mengetik kode 8 karakter | DEX `Hubungkan ke Server` ADA; `KeyboardType.Password` = 0 |
+| 3 | Judul layar "Provisioning Device" → **"Setup DEVICE"** | Bahasa operator | DEX ADA |
+| 4 | Tombol "Pairing & Mulai" → **"Hubungkan ke Server"** | Tindakan jadi jelas | DEX ADA |
+| 5 | **Pesan error per HTTP status** (401/404/409/422/429/5xx) | Tiap kode ⇒ *apa yang terjadi* + *apa yang harus dilakukan*; detail server tetap untuk admin | DEX: `Kode Terminal tidak dikenal server`, `Kode Pairing tidak sesuai format` ADA |
+| 6 | **`ErrorEnvelope` terpisah** | Server kirim `errors` sebagai OBJECT; model utama memakainya sebagai LIST ⇒ deserialisasi gagal. DTO khusus + `ignoreUnknownKeys` | 8 test baru |
+
+### 🐛 Dua Bug yang Saya Temukan & Perbaiki Saat Build
+
+| Bug | Akar masalah | Perbaikan |
+|:--|:--|:--|
+| **Compile error** — `Modifier 'internal' is not applicable inside 'interface'` | Helper `friendlyMessage` tersisip **di dalam `interface DeviceClaimApi`** (`s.index('suspend fun claim(')` menemukan yang pertama, yaitu di interface) | Blok helper dipindah ke level top-level; interface dirapikan |
+| **1 test gagal** — `expected:<Kode [pairing salah.]>` | Test lama meng-*assertEquals* pesan mentah server; pesan **sengaja** diperkaya | Test diperbarui (assert `contains`), pesan direstrukturisasi: detail server hanya ditambahkan bila inti pesan belum cover-nya (anti-redundansi) |
+
+### 📊 Verifikasi
+
+| Yang diukur | Hasil |
+|:--|:--|
+| Test `shared` + `gate` + `loket` | **712 test, 0 failure, 0 error** (446 / 124 / 142) |
+| Release build | `BUILD SUCCESSFUL` — Gate 09:41:01, Loket 09:41:16 |
+| Versi APK | `versionCode='4'` `versionName='0.3.1'` (kedua APK) |
+| Signer | `CN=tkl-ecopark-pilot` — SHA-256 cert `c4993647…` **tetap sama** ⇒ **upgrade in-place aman** (data lisensi & cache tak hilang) |
+| CA | `bf4bc311250d76ee` identik di 3 lokasi (paket / APK asset / repo) |
+| DEX | Semua string baru ADA di kedua APK |
+| Paket | `Ticketing-Wahana-APK-2026-12-23-v0.3.1` — 10 file, `SHA256SUMS` **9/9 OK** |
+| APK paket == APK build output | **IDENTIK** (`9a762b92…` gate, `fc494a7f…` loket) |
+
+### 📚 Dokumentasi
+
+| File | Untuk siapa |
+|:--|:--|
+| `deploy/docs/Panduan-Instalasi-APK-Sederhana.md` + `.html` | ⭐ **Kasir & petugas gerbang** — 3 langkah, tabel "Ada Masalah", tanpa istilah teknis |
+| `deploy/docs/Panduan-Setup-Device-Loket-Gate.md` | Tim teknis (referensi) |
+| `deploy/docs/README-paket-0.3.1.txt` | Isi paket + ringkasan |
+| `deploy/scripts/build-apk-package.sh` | Rakit paket + checksum (1 perintah) |
+
+### ⚠️ Catatan
+
+- `deploy/dist/` **tetap gitignored** — artefak paket tak masuk VCS.
+- APK **memuat** perubahan pre-existing `LoketCardCoordinator.kt` (fix bug field "Kartu tidak ditemukan" 65488) karena modul `loket` dikompilasi dari working tree. Perubahan itu **tidak** di-commit (milik sesi lain) — statusnya tetap unstaged.
+- Paket versi 0.3.0 (lama) **tidak dihapus** — tetap ada untuk fallback & perbandingan.
