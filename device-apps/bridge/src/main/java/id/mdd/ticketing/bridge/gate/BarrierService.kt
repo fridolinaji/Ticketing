@@ -1,5 +1,6 @@
 package id.mdd.ticketing.bridge.gate
 
+import id.mdd.ticketing.gate.hardware.BarrierTransport
 import id.mdd.ticketing.gate.hardware.GateBarrierProtocol
 
 /**
@@ -12,14 +13,22 @@ import id.mdd.ticketing.gate.hardware.GateBarrierProtocol
  *
  * Bridge hanya menambah 1 hal: transport (port serial/SDK) + pelaporan
  * berhasil/gagal.
+ *
+ * ⭐ FASE 1 — `Transport` **dipindah** ke modul `:shared`
+ * ([BarrierTransport]) supaya `:gate` (pembuka palang) dan `:bridge`
+ * (route `/barrier/open`) memakai **satu tipe yang sama** tanpa kelas dobel,
+ * dan supaya implementasi transport (Fase 3) bisa hidup di `:shared` juga.
+ *
+ * ⭐ Catatan: Kotlin **tidak mendukung nested type alias**, jadi
+ * `BarrierService.Transport` (yang dulu `fun interface` nested di kelas ini)
+ * **dihapus** dan semua pemakaiannya diarahkan ke `BarrierTransport`.
+ *
+ * ⭐ Fail-closed (arsitektur K-A1, 17 Des 2026): palang **hanya** boleh
+ * dibuka kalau server sudah mengizinkan (`may_open_barrier`). Kalau palang
+ * gagal ⇒ coordinator melakukan **rollback ke SERVER** (bukan refund ke
+ * kartu — kartu tidak pernah disentuh).
  */
-class BarrierService(private val transport: Transport) {
-
-    /** Transport ke hardware gerbang (implementasi nyata memakai SDK/port serial). */
-    fun interface Transport {
-        /** Kirim perintah, kembalikan respons mentah (null = tidak ada respons). */
-        fun send(command: String): String?
-    }
+class BarrierService(private val transport: BarrierTransport) {
 
     /** Buka gerbang. */
     fun open(channel: Int = 1): Boolean {

@@ -197,18 +197,18 @@ Yang **dibaca** dari server (bukan diubah): `may_open_barrier` (dari `POST /dola
 | 1 | `device-apps/shared/build.gradle.kts` | + blok `externalNativeBuild` (CMake) + `ndkVersion` + `abiFilters` (arm64-v8a, armeabi-v7a) |
 | 2 | `device-apps/shared/src/main/cpp/CMakeLists.txt` | **BARU** — target `gate_serial` |
 | 3 | `device-apps/shared/src/main/cpp/gate_serial.cpp` | **BARU** — JNI: `open`, `write`, `readWithTimeout`, `close` (termios 9600 8N1) |
-| 4 | `device-apps/shared/src/main/java/…/shared/gate/hardware/BarrierTransport.kt` | **BARU** — `fun interface BarrierTransport { fun send(command: String): String? }` (dipindah dari `:bridge`) |
-| 5 | `device-apps/shared/src/main/java/…/shared/gate/hardware/SerialBarrierChannel.kt` | **BARU** — **murni** (tanpa I/O): bangun perintah, baca respons per baris, normalisasi, bandingkan `OUTPUT ON OK` |
+| 4 | `device-apps/shared/src/main/java/id/mdd/ticketing/gate/hardware/BarrierTransport.kt` | **BARU** — `fun interface BarrierTransport { fun send(command: String): String? }` (dipindah dari `:bridge`). ⭐ package **`id.mdd.ticketing.gate.hardware`** — satu paket dengan `GateBarrierProtocol` |
+| 5 | `device-apps/shared/src/main/java/id/mdd/ticketing/gate/hardware/SerialBarrierChannel.kt` | **BARU** — **murni** (tanpa I/O): `commandFor(action, channel)`, `takeResponse(buffer)`, `normalize(raw)`, `isSuccess(response)` |
 | 6 | `device-apps/shared/src/main/java/…/shared/gate/hardware/SerialBarrierTransport.kt` | **BARU** — implementasi `BarrierTransport` via JNI (butuh Fase 0 = opsi A) |
 | 7 | `device-apps/shared/src/main/java/…/shared/gate/hardware/UsbSerialBarrierTransport.kt` | **BARU** — alternatif opsi B (hanya kalau Fase 0 = USB adapter) |
-| 8 | `device-apps/bridge/src/main/java/…/bridge/gate/BarrierService.kt` | `Transport` jadi **typealias** ke `BarrierTransport` (perilaku tak berubah) |
-| 9 | `device-apps/gate/src/main/java/…/gate/domain/GateBarrierController.kt` | `open()`/`close()` jadi **suspend** + timeout + `lastError` + auto-close setelah hold; `installTransport()` |
+| 8 | `device-apps/bridge/src/main/java/id/mdd/ticketing/bridge/gate/BarrierService.kt` | `Transport` jadi **typealias** ke `BarrierTransport` (perilaku tak berubah) + docblock fail-closed K-A1 |
+| 9 | `device-apps/gate/src/main/java/id/mdd/ticketing/gate/domain/GateBarrierController.kt` | `open()`/`close()` jadi **suspend** + timeout + `lastError` + auto-close setelah hold; `installTransport()`. ⭐ FASE 1: tipe `transport` ⇒ `BarrierTransport` + docblock diselaraskan ke K-A1 |
 | 10 | `device-apps/gate/src/main/java/…/gate/domain/GateCardCoordinator.kt` | `openBarrier: () -> Boolean` → **`suspend () -> Boolean`** |
 | 11 | `device-apps/gate/src/main/java/…/gate/MainActivity.kt` | pasang transport saat start (dari `DeviceSettings`); wiring `openBarrier` ke controller suspend |
 | 12 | `device-apps/shared/src/main/java/…/shared/device/DeviceConfig.kt` | `DeviceSettings` + `gateSerialPort` (default `/dev/ttyS2`), `gateChannel` (default 1), `gateOpenHoldMs` (default 5000) |
 | 13 | `device-apps/shared/src/main/java/…/shared/device/DeviceSetupScreen.kt` | field port/channel/durasi + status palang + tombol "Tes Palang" + dialog konfirmasi |
 | 14 | `device-apps/bridge/src/main/java/…/bridge/android/BridgeLauncher.kt` + `BridgeForegroundService` | teruskan barrier (dengan transport yang sama) ke `BridgeRuntime.start(barrier = …)` |
-| 15 | `device-apps/shared/src/test/java/…/SerialBarrierChannelTest.kt` | **BARU** — TDD: parse respons, timeout, normalisasi, sisa buffer |
+| 15 | `device-apps/shared/src/test/java/id/mdd/ticketing/gate/hardware/SerialBarrierChannelTest.kt` | **BARU** — TDD (16 test): perintah tanpa spasi & sama persis dengan `GateBarrierProtocol`, channel 1..4, terminator CRLF/LF, buffer 2 respons, normalisasi, respons sah/tidak sah, alur buka sukses & gagal |
 | 16 | `device-apps/gate/src/test/java/…/GateBarrierControllerTest.kt` | **BARU** — TDD: transport null ⇒ `false`; transport lambat ⇒ timeout ⇒ `false`; respons OK ⇒ `true`; jadwal auto-close |
 | 17 | `device-apps/gate/src/test/java/…/GateCardCoordinatorBarrierTest.kt` | **BARU** — TDD: palang gagal ⇒ `cardRollback` dipanggil; palang sukses ⇒ rollback **tidak** dipanggil |
 | 18 | `docs/device/Kontrak-Device.md` | update §5: status implementasi transport + port yang dipakai + temuan discovery |
@@ -221,6 +221,22 @@ Yang **dibaca** dari server (bukan diubah): `may_open_barrier` (dari `POST /dola
 ---
 
 ## 📋 Urutan Eksekusi
+
+### Status
+
+| Fase | Status | Bukti |
+|:-:|:--|:--|
+| **0** Discovery perangkat | ⏸️ **TERBLOKIR** — tablet tak terjangkau | alat siap: `deploy/scripts/probe-gate-serial.ps1` (belum pernah dijalankan) |
+| **1** Abstraksi `BarrierTransport` ke `:shared` | ✅ **SELESAI 23 Des 2026** | `BarrierTransport.kt` baru; `BarrierService.Transport` ⇒ typealias; `GateBarrierController.transport` ⇒ `BarrierTransport`; **8 berkas guardrail utuh** (checksum diverifikasi) |
+| **2** `SerialBarrierChannel` murni | ✅ **SELESAI 23 Des 2026** | TDD: RED (compile error) → GREEN; 16 test baru hijau |
+| **3** Implementasi I/O (A / B / E) | ⏸️ menunggu Fase 0 | |
+| **4** Anti-ANR (suspend + timeout) | ⏸️ | |
+| **5** Setting + tombol Tes Palang | ⏸️ | |
+| **6** Bridge `/barrier/open` | ⏸️ | |
+| **7** Uji lapangan | ⏸️ butuh tablet + palang asli | |
+| **8** Docs + commit akhir | ⏸️ | |
+
+
 
 ### Fase 0 — ⭐ Discovery di perangkat nyata (WAJIB, gerbang keputusan)
 

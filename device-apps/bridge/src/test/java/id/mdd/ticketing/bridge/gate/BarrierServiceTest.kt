@@ -1,5 +1,6 @@
 package id.mdd.ticketing.bridge.gate
 
+import id.mdd.ticketing.gate.hardware.BarrierTransport
 import id.mdd.ticketing.gate.hardware.GateBarrierProtocol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,11 +9,14 @@ import org.junit.Test
 
 /**
  * ⭐ F6.10 — `BarrierService` memakai ulang `GateBarrierProtocol` byte-per-byte.
+ *
+ * ⭐ FASE 1 — `Transport` kini `BarrierTransport` (modul `:shared`), satu tipe
+ * untuk `:gate` + `:bridge`.
  */
 class BarrierServiceTest {
 
     /** Transport palsu: mencatat perintah, mengembalikan respons tetap. */
-    private class FakeTransport(private val response: String?) : BarrierService.Transport {
+    private class FakeTransport(private val response: String?) : BarrierTransport {
         val sent = mutableListOf<String>()
 
         override fun send(command: String): String? {

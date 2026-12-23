@@ -62,7 +62,9 @@ Setting device (kontrak §6): `GATE_INTERFACE_PORT=/dev/ttyS2` · `GATE_INTERFAC
 | Lapisan | File | Isi | Status |
 |:--|:--|:--|:--|
 | Protokol (murni) | `shared/.../gate/hardware/GateBarrierProtocol.kt` | bangun `*OUT1ON#`, parse `OUTPUT ON OK`, `isSuccess` | ✅ ada · **terkunci guardrail checksum** |
-| Layanan | `bridge/.../gate/BarrierService.kt` | `Transport` = `fun interface { send(String): String? }`; `open`/`close`/`trigger` | ✅ ada |
+| Layanan | `bridge/.../gate/BarrierService.kt` | `open`/`close`/`trigger`; `Transport` ⇒ **typealias** ke `BarrierTransport` (`:shared`) | ✅ ada (Fase 1 ✅) |
+| ⭐ Abstraksi transport | `shared/.../gate/hardware/BarrierTransport.kt` | `fun interface BarrierTransport { fun send(String): String? }` — **satu tipe** untuk `:gate` + `:bridge` | ✅ baru (Fase 1, 23 Des 2026) |
+| ⭐ Lapisan percakapan (murni) | `shared/.../gate/hardware/SerialBarrierChannel.kt` | `commandFor` / `takeResponse` / `normalize` / `isSuccess` — **tanpa I/O**, diuji penuh di JVM | ✅ baru (Fase 2, 23 Des 2026) |
 | Adapter | `gate/.../domain/GateBarrierController.kt` | `var transport: BarrierService.Transport? = null` (baris 43) | ⚠️ **null** |
 | Orkestrator | `gate/.../domain/GateCardCoordinator.kt` | `processTap` → deduct server → `openBarrier()` → bila `false` ⇒ `gateApi.cardRollback()` | ✅ fail-closed |
 | Wiring | `gate/.../MainActivity.kt:220` | `openBarrier = { GateBarrierController.open(ctx) }` | ✅ ada |
@@ -76,10 +78,15 @@ Setting device (kontrak §6): `GATE_INTERFACE_PORT=/dev/ttyS2` · `GATE_INTERFAC
 ## 4. Yang tidak ada — akar masalah
 
 ```
-GateBarrierController.transport : BarrierService.Transport? = null
+GateBarrierController.transport : BarrierTransport? = null
 ```
-Satu-satunya implementasi `Transport` di seluruh `device-apps/` = `FakeTransport` **di unit test**.
+Satu-satunya implementasi `BarrierTransport` di seluruh `device-apps/` = `FakeTransport` **di unit test**
+(`bridge/src/test/.../BarrierServiceTest.kt`).
 **Tidak ada** implementasi serial, USB, atau apa pun di kode produksi.
+
+⭐ **Fase 1–2 sudah selesai (23 Des 2026):** abstraksi transport dipindah ke `:shared` + lapisan percakapan
+murni (`SerialBarrierChannel`) dibuat & diuji — **tetap tanpa I/O**, jadi `open()` masih selalu `false`.
+Yang tersisa: **kaki I/O** (Fase 3) — itu yang butuh keputusan A/B/E dari tablet.
 
 ⭐ Dan: **library palang vendor (`co.id.mdd.p18qlib`) tidak ada di repo** — korpus decompile yang kita punya (`.corpus/loket_apk`, 8.493 file `.java`) adalah APK **LOKET**, dan **tidak** memuat `GateInterface` maupun string protokol (`OUTPUT ON` / `*OUT` nol hasil). APK **gate** vendor (`co.id.mdd.gatep18q`, 22 MB) ada di tablet, **tidak** di disk ⇒ **transport wajib ditulis sendiri**.
 
