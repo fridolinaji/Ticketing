@@ -53,6 +53,15 @@ object GateBarrierController {
     const val DEFAULT_CHANNEL = 1
 
     /**
+     * ⭐ Channel relay yang dipakai kalau pemanggil tidak menyebut channel.
+     *
+     * Di-set dari pengaturan perangkat (Fase 5) ⇒ operator/admin bisa
+     * memindahkan palang ke channel lain tanpa rebuild APK.
+     */
+    @Volatile
+    var defaultChannel: Int = DEFAULT_CHANNEL
+
+    /**
      * ⭐ Batas keras satu operasi palang (buka/tutup) — **dalam milidetik**.
      *
      * Alasannya: 9600 baud, perintah ~10 byte + respons ~12 byte ⇒ transfer
@@ -148,7 +157,7 @@ object GateBarrierController {
      *
      * @return true kalau palang **terbuka** (respons gerbang sukses).
      */
-    suspend fun open(context: Context? = null, channel: Int = DEFAULT_CHANNEL): Boolean {
+    suspend fun open(context: Context? = null, channel: Int = defaultChannel): Boolean {
         val tr = transport
         if (tr == null) {
             lastError = "Transport palang belum dipasang — palang TIDAK dibuka"
@@ -186,7 +195,7 @@ object GateBarrierController {
     /**
      * ⭐ Tutup palang (untuk siklus berikutnya / auto-close).
      */
-    suspend fun close(context: Context? = null, channel: Int = DEFAULT_CHANNEL): Boolean {
+    suspend fun close(context: Context? = null, channel: Int = defaultChannel): Boolean {
         val tr = transport ?: return false
         val ok = when (val hasil = runBarrierIo { blockingClose(tr, channel) }) {
             is IoOutcome.Success -> hasil.value

@@ -15,10 +15,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.mdd.ticketing.gate.data.GateRepository
+import id.mdd.ticketing.gate.ui.GateBarrierSetupSection
 import id.mdd.ticketing.gate.ui.GateScreen
 import id.mdd.ticketing.gate.ui.GateViewModel
 import id.mdd.ticketing.gate.domain.CardServiceUidReader
 import id.mdd.ticketing.gate.domain.GateBarrierController
+import id.mdd.ticketing.gate.domain.GateBarrierInstaller
 import id.mdd.ticketing.gate.domain.GateCardCoordinator
 import id.mdd.ticketing.gate.domain.GateFeeCache
 import id.mdd.ticketing.gate.domain.PrepaidGateCardApi
@@ -66,6 +68,28 @@ class MainActivity : ComponentActivity() {
                 Surface {
                     val settings by config.settings.collectAsState(initial = DeviceSettings())
 
+                    // ⭐⭐⭐ FASE 5 — pasang transport palang dari pengaturan
+                    // perangkat (port serial, channel, durasi tahan).
+                    //
+                    // Dipanggil ulang setiap pengaturan berubah ⇒ kabel/
+                    // perangkat baru langsung terdeteksi tanpa restart app.
+                    //
+                    // ⚠️ Sampai Fase 3 (implementasi I/O) terpasang, transport
+                    // = null ⇒ palang TIDAK aktif ⇒ fail-closed (aturan A/B/C).
+                    LaunchedEffect(
+                        settings.gateSerialPort,
+                        settings.gateChannel,
+                        settings.gateOpenHoldMs,
+                    ) {
+                        GateBarrierInstaller.apply(
+                            GateBarrierInstaller.Settings(
+                                serialPort = settings.gateSerialPort,
+                                channel = settings.gateChannel,
+                                openHoldMs = settings.gateOpenHoldMs,
+                            )
+                        )
+                    }
+
                     if (!settings.isConfigured) {
                         // ⭐ Opsi A — setup Gate hanya 3 field. SN diambil dari Android ID;
                         //   token/shared key/terminal/mid diterima dari endpoint pairing.
@@ -88,6 +112,15 @@ class MainActivity : ComponentActivity() {
                             deviceSn = deviceSn,
                             claimClient = claimClient,
                             onSave = { new -> config.save(new) },
+                            // ⭐ FASE 5 — seksi gerbang (khusus APK Gate).
+                            barrierSection = { port, ch, hold, onChange ->
+                                GateBarrierSetupSection(
+                                    serialPort = port,
+                                    channel = ch,
+                                    openHoldMs = hold,
+                                    onChange = onChange,
+                                )
+                            },
                         )
                     } else {
                         val factory = remember(settings) {

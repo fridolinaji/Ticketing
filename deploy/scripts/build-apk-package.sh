@@ -61,7 +61,9 @@ cp "$DOCS/verify-apk-connectivity.sh" "$PKG/Tool-Server/verify-apk-connectivity.
 echo "   + Tool-Server/"
 
 # --- 5. README ---
-cp "$DOCS/README-paket-0.3.1.txt" "$PKG/README.txt"
+README_SRC="$DOCS/README-paket-$VER.txt"
+[ -f "$README_SRC" ] || README_SRC="$DOCS/README-paket-0.3.1.txt"
+cp "$README_SRC" "$PKG/README.txt"
 echo "   + README.txt"
 
 # --- 6. SHA256SUMS (relative path, tanpa-prefix) ---

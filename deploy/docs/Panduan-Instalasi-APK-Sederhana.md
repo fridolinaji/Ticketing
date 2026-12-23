@@ -2,7 +2,7 @@
 
 ## Untuk Kasir & Petugas Gerbang — TANPA perlu tahu IT
 
-**Versi aplikasi:** 0.3.1 · **Waktu:** sekitar 15 menit · **Alamat server:** `https://192.168.2.8/`
+**Versi aplikasi:** 0.3.2 (gerbang) / 0.3.1 (kasir) · **Waktu:** sekitar 15 menit · **Alamat server:** `https://192.168.2.8/`
 
 ---
 

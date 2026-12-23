@@ -15,8 +15,9 @@ android {
         applicationId = "id.mdd.ticketing.gate"
         minSdk = 24
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.1"
+        // ⭐ FASE 4/4b/5 — palang gerbang (anti-ANR + auto-reconnect + setup).
+        versionCode = 5
+        versionName = "0.3.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

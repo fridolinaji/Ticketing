@@ -39,6 +39,21 @@ fun DeviceSetupScreen(
     deviceSn: String,
     claimClient: DeviceClaimClient,
     onSave: suspend (DeviceSettings) -> Unit,
+    /**
+     * ⭐ Slot seksi **Gerbang** (Fase 5).
+     *
+     * Hanya APK **Gate** yang mengisinya; APK Loket tidak ⇒ layar setup
+     * loket tetap bersih.
+     *
+     * Isi slot: field port serial / channel / durasi tahan, status palang,
+     * dan tombol "Tes Palang".
+     */
+    barrierSection: (@Composable (
+        serialPort: String,
+        channel: Int,
+        openHoldMs: Long,
+        onChange: (serialPort: String, channel: Int, openHoldMs: Long) -> Unit,
+    ) -> Unit)? = null,
 ) {
     // ⭐⭐⭐ Alamat server sudah terisi otomatis.
     // Operator (bukan orang IT) tak perlu mengetik URL ⇒ sumber salah ketik #1 hilang.
@@ -47,6 +62,10 @@ fun DeviceSetupScreen(
     var pairingCode by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // ⭐ FASE 5 — draft konfigurasi palang (disimpan bersama settings lain).
+    var gateSerialPort by remember { mutableStateOf(initial.gateSerialPort) }
+    var gateChannel by remember { mutableStateOf(initial.gateChannel) }
+    var gateOpenHoldMs by remember { mutableStateOf(initial.gateOpenHoldMs) }
 
     val normalizedBaseUrl = baseUrl.trim()
     val baseUrlValid = (normalizedBaseUrl.startsWith("http://") || normalizedBaseUrl.startsWith("https://")) &&
@@ -131,6 +150,15 @@ fun DeviceSetupScreen(
             enabled = !busy,
         )
 
+        // ⭐ FASE 5 — seksi gerbang (hanya APK Gate).
+        barrierSection?.let { section ->
+            section(gateSerialPort, gateChannel, gateOpenHoldMs) { port, ch, hold ->
+                gateSerialPort = port
+                gateChannel = ch
+                gateOpenHoldMs = hold
+            }
+        }
+
         if (deviceSn.isBlank()) {
             Text("Identitas device tidak tersedia; pairing dibatalkan.", fontSize = 13.sp)
         }
@@ -157,7 +185,17 @@ fun DeviceSetupScreen(
                         }
                         is ClaimOutcome.Success -> {
                             try {
-                                onSave(outcome.credentials.toDeviceSettings(normalizedBaseUrl, initial))
+                                onSave(
+                                    outcome.credentials.toDeviceSettings(
+                                        normalizedBaseUrl,
+                                        // ⭐ FASE 5 — bawa draft konfigurasi palang.
+                                        initial.copy(
+                                            gateSerialPort = gateSerialPort.trim(),
+                                            gateChannel = gateChannel,
+                                            gateOpenHoldMs = gateOpenHoldMs,
+                                        ),
+                                    )
+                                )
                             } catch (e: Exception) {
                                 error = "Pairing berhasil di server, tetapi konfigurasi lokal gagal disimpan. " +
                                     "Minta kode pairing baru ke admin."

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -74,6 +75,17 @@ data class DeviceSettings(
     val printerHost: String = "",
     /** Port printer ESC/POS (standar kiosk = 9100). */
     val printerPort: Int = 9100,
+    // ── ⭐ FASE 5 — konfigurasi palang gerbang ───────────────────────
+    /**
+     * ⭐ Port serial papan relay palang (mis. `/dev/ttyS2`).
+     *
+     * Default sama dengan `GATE_INTERFACE_PORT` di kontrak device vendor.
+     */
+    val gateSerialPort: String = "/dev/ttyS2",
+    /** Channel relay palang (1..4). */
+    val gateChannel: Int = 1,
+    /** Berapa ms palang dibiarkan terbuka sebelum ditutup otomatis. */
+    val gateOpenHoldMs: Long = 5_000L,
 ) {
     val isConfigured: Boolean get() = baseUrl.isNotBlank() && tid.isNotBlank()
     val isKeyCeremonyReady: Boolean get() = sharedKeyHex.length == 48
@@ -92,6 +104,10 @@ class DeviceConfig(private val context: Context) {
         val SN = stringPreferencesKey("sn")
         val SHARED_KEY = stringPreferencesKey("shared_key_hex")
         val DEVICE_ID = stringPreferencesKey("device_id")
+        // ⭐ FASE 5 — konfigurasi palang gerbang.
+        val GATE_SERIAL_PORT = stringPreferencesKey("gate_serial_port")
+        val GATE_CHANNEL = intPreferencesKey("gate_channel")
+        val GATE_OPEN_HOLD_MS = longPreferencesKey("gate_open_hold_ms")
         // ⭐⭐⭐ Nama operator kasir (jejak audit, D5 22 Des 2026).
         val OPERATOR_NAME = stringPreferencesKey("operator_name")
         // ⭐ P0-1
@@ -122,6 +138,10 @@ class DeviceConfig(private val context: Context) {
             bridgeOrigins = p[Keys.BRIDGE_ORIGINS].orEmpty(),
             printerHost = p[Keys.PRINTER_HOST].orEmpty(),
             printerPort = p[Keys.PRINTER_PORT] ?: 9100,
+            // ⭐ FASE 5 — konfigurasi palang.
+            gateSerialPort = p[Keys.GATE_SERIAL_PORT] ?: "/dev/ttyS2",
+            gateChannel = p[Keys.GATE_CHANNEL] ?: 1,
+            gateOpenHoldMs = p[Keys.GATE_OPEN_HOLD_MS] ?: 5_000L,
         )
     }
 
@@ -145,6 +165,10 @@ class DeviceConfig(private val context: Context) {
             p[Keys.BRIDGE_ORIGINS] = settings.bridgeOrigins
             p[Keys.PRINTER_HOST] = settings.printerHost
             p[Keys.PRINTER_PORT] = settings.printerPort
+            // ⭐ FASE 5 — konfigurasi palang.
+            p[Keys.GATE_SERIAL_PORT] = settings.gateSerialPort
+            p[Keys.GATE_CHANNEL] = settings.gateChannel
+            p[Keys.GATE_OPEN_HOLD_MS] = settings.gateOpenHoldMs
         }
     }
 }

@@ -175,6 +175,12 @@ tanpa teknisi menjalankan `probe-gate-serial.ps1`.
 
 **Sudah diimplementasikan (Fase 4b, TDD):** `AutoBarrierTransport` di `:shared`
 — auto-select · cache winner · auto-reconnect · cooldown 30 dtk · `status()` untuk UI & log.
+
+⭐ **Fase 5 (23 Des 2026) — pengaturan & tombol Tes Palang:**
+· `DeviceSettings` + `gateSerialPort` (default `/dev/ttyS2`) · `gateChannel` (1) · `gateOpenHoldMs` (5000) — tersimpan di DataStore.
+· `GateBarrierInstaller` (apply / test / status) — `apply()` dipanggil **tiap kali pengaturan berubah**, bukan hanya saat app start ⇒ perangkat baru langsung terdeteksi.
+· Slot `barrierSection` di layar Setup (khusus APK Gate) → `GateBarrierSetupSection`: field port/channel/durasi + **status palang** + tombol **Tes Palang** (dialog konfirmasi "palang terbuka 3 detik").
+· ⭐ **Pabrik transport masih kosong** (`GateBarrierInstaller.transportFactory`) ⇒ sampai Fase 3 rampung, palang **tidak aktif** & status di layar mengatakannya terus terang — bukan diam-diam.
 **Sisa (Fase 3, butuh tablet):** transport konkret per kandidat — NDK/JNI · platform API · UsbSerial.
 Setelah itu: `AutoBarrierTransport { listOfNotNull(jni, platformApi, usbSerial) }` ⇒ **palang hidup tanpa setting manual**.
 

@@ -235,7 +235,7 @@ Yang **dibaca** dari server (bukan diubah): `may_open_barrier` (dari `POST /dola
 | **2** `SerialBarrierChannel` murni | ✅ **SELESAI 23 Des 2026** | TDD: RED (compile error) → GREEN; 16 test baru hijau |
 | **3** Implementasi I/O (A / B / E) | ⏸️ menunggu Fase 0 | |
 | **4** Anti-ANR (suspend + timeout) | ✅ **SELESAI 23 Des 2026** | `openBarrier` → `suspend () -> Boolean`; `GateBarrierController.open/close` suspending + timeout keras 1200 ms ditegakkan di thread I/O (`Future.get(timeout)` + `cancel`) · auto-close setelah `openHoldMs` (default 5 s) · `lastError` untuk operator · 7 test controller + 3 test koordinator baru |
-| **5** Setting + tombol Tes Palang | ⏸️ | |
+| **5** Setting + tombol Tes Palang | ✅ **SELESAI 23 Des 2026** | `DeviceSettings` +3 field (`gateSerialPort` default `/dev/ttyS2`, `gateChannel` 1, `gateOpenHoldMs` 5000) + DataStore · `GateBarrierInstaller` (apply/test/status) + `GateBarrierController.defaultChannel` · slot `barrierSection` di layar Setup (khusus Gate) + `GateBarrierSetupSection` (field + status + tombol Tes Palang + dialog konfirmasi) · MainActivity memasang transport tiap pengaturan berubah · 7 test installer + 2 test settings · APK Gate naik ke **0.3.2** (versionCode 5) |
 | **6** Bridge `/barrier/open` | ⏸️ | |
 | **7** Uji lapangan | ⏸️ butuh tablet + palang asli | |
 | **8** Docs + commit akhir | ⏸️ | |
@@ -402,15 +402,20 @@ Setelah itu, supplier-nya cukup: `AutoBarrierTransport { listOfNotNull(jni, plat
 
 **Files:** #12, #13, #11
 
-1. `DeviceSettings` + `gateSerialPort` (default `/dev/ttyS2`), `gateChannel` (default 1), `gateOpenHoldMs` (default 5000).
-2. `MainActivity`: saat merakit `GateCardCoordinator`, pasang transport:
+1. `DeviceSettings` + `gateSerialPort` (default `/dev/ttyS2`), `gateChannel` (default 1), `gateOpenHoldMs` (default 5000) — plus key DataStore & load/save.
+2. `MainActivity`: **pasang transport tiap kali pengaturan berubah** (bukan hanya saat app start) ⇒ perangkat baru/kabel nyutuk langsung terdeteksi:
    ```kotlin
-   GateBarrierController.installTransport(
-       SerialBarrierTransport(port = settings.gateSerialPort),
-   )
+   LaunchedEffect(settings.gateSerialPort, settings.gateChannel, settings.gateOpenHoldMs) {
+       GateBarrierInstaller.apply(GateBarrierInstaller.Settings(...))
+   }
    ```
-   ( transporting = null bila port tak bisa dibuka → fail-closed tetap berlaku)
-3. Layar setup: field port/channel/durasi + **status palang** (hasil probe terakhir) + tombol **Tes Palang** (dialog konfirmasi "Palang akan terbuka 3 detik").
+   ⭐ **Penyimpangan dari plan (diserahkan):** plan menyebut `SerialBarrierTransport` langsung — kelas itu **belum ada** (Fase 3, butuh tablet).
+   ⇒ supaya Fase 5 selesai & tetap bisa diuji,transport dibuat **pluggable**:
+   `GateBarrierInstaller.transportFactory: ((Settings) -> BarrierTransport?)?` — diisi Fase 3.
+   Sampai itu: `apply()` memasang **tidak ada** transport ⇒ palang **tidak aktif** ⇒ fail-closed (aturan A/B/C utuh) dan **status di layar Setup menyatakannya terus terang**.
+3. Layar setup: slot `barrierSection` (dipakai APK Gate saja; Loket tetap bersih) → `GateBarrierSetupSection`:
+   field port/channel/durasi + **status palang** + tombol **Tes Palang** (dialog konfirmasi "Palang akan terbuka 3 detik" → `GateBarrierInstaller.test()`).
+4. `GateBarrierController.defaultChannel` — channel & durasi tahan bisa diubah dari layar setup tanpa rebuild APK.
 
 **Verifikasi:** `gradle :shared:test :gate:test` hijau.
 
