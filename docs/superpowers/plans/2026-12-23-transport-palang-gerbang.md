@@ -54,8 +54,12 @@ Satu-satunya implementasi `Transport` di seluruh repo = `FakeTransport` **di uni
 | **A. NDK/JNI + termios** ⭐ | `open("/dev/ttyS2")` + `tcsetattr` 9600 8N1 + `poll()` + `read()` | **default** — kontrak resmi menyebut `GATE_INTERFACE_PORT=/dev/ttyS2` (UART built-in tablet) |
 | **B. felHR85 UsbSerial** | pure Kotlin, CDC/CH340/FTDI | **fallback** kalau Fase 0 proves controller lewat **USB-serial adapter** (bukan UART) |
 | **C. Pakai `.so` vendor** | panggil `GateInterface` | ❌ **tidak mungkin** — lib-nya tidak ada di repo, JNI-nya tak ter-export |
+| ⭐ **E. Platform API `android.serialport.SerialPort`** | refleksi ke API platform MediaTek: `open(port, baud)` / `read` / `write` / `close` | **kandidat kuat** — **persis mekanisme yang dipakai vendor** (`p18qlib.serial.SerialDevice`); tanpa NDK, tanpa root |
 
-> Rekomendasi: **A**, tapi **Fase 0 wajib menentukan A atau B lebih dulu** di perangkat nyata. Jangan implementasi sebelum tahu port & media fisiknya.
+> Rekomendasi: **A sebagai baseline** (deterministik, tidak bergantung API tersembunyi).
+> **E sebagai bonus** kalau `android.serialport.SerialPort` terbukti ada di firmware — implementasinya sedikit dan identik dengan vendor.
+> **B** hanya kalau ternyata palang lewat USB-serial adapter.
+> ⭐ **Fase 0 wajib menentukan A / B / E lebih dulu** di perangkat nyata — jangan implementasi sebelum tahu port, izin, dan media fisiknya.
 
 #### D2 — Penempatan modul
 
@@ -89,7 +93,22 @@ Mitigasi palang nyangkut terbuka: (a) `open()` berikutnya mengirim OFF dulu, (b)
 
 Ada di **layar Setup** (bukan di layar operator), dengan konfirmasi eksplisit *"Palang akan terbuka 3 detik"*. Fungsinya: installer bisa memastikan kabel & channel benar **tanpa** perlu transaksi sungguhan. Semua eksekusi di-log.
 
-#### D6 — Sensor orang lewat (`INPUT ON/OFF`)
+#### D6 — ⭐ Keputusan terbuka: **server mati ⇒ boleh buka atau tidak?**
+
+Aturan yang tertulis dari klien (Diskusi-Trial-Kartu 24 Nov 2026 §3):
+> "ketika kartu di tap di gate dan saldo sudah berhasil terpotong dari kartu, maka dia akan menggerakkan/memutar motor/dinamo di palang gate agar terbuka."
+
+⭐ Aturan klien = **kartu dulu** ⇒ palang ditentukan oleh sukses di **kartu**, dan *"palang TIDAK boleh menunggu server"*.
+Implementasi kita = **server dulu** (server-authoritative, fail-closed) ⇒ kalau server mati, **tiket ditolak & palang tidak buka**.
+
+| Opsi | Isi | Konsekuensi |
+|:-:|:--|:--|
+| **1 (rekomendasi)** | **Tetap server-authoritative** seperti sekarang | paling aman (tak ada akses gratis), tetapi harus dikomunikasikan ke operasional lokasi: *palang tidak akan terbuka saat server mati* |
+| 2 | Server-authoritative, **tapi** server mati ⇒ izinkan palang buka + audit + antrean rollback | sesuai expectation klien; risiko: tiket terjual tanpa konfirmasi server ⇒ butuh kompensasi & rekonsiliasi |
+
+❗ **Menunggu keputusan Aji** — tidak dieksekusi sebelum ada jawaban.
+
+#### D6b — Sensor orang lewat (`INPUT ON/OFF`)
 
 **Di luar scope v1.** Kontrak menyebut `GATE_INTERFACE_WAIT_INPUT` + lapor `gate/activity`, tapi `gate/activity` termasuk endpoint GBK yang **tidak dipakai** di arsitektur server-authoritative kita (§2 kontrak). Kalau nanti dibutuhkan ⇒ fase terpisah.
 
@@ -180,6 +199,8 @@ Yang **dibaca** dari server (bukan diubah): `may_open_barrier` (dari `POST /dola
 | 16 | `device-apps/gate/src/test/java/…/GateBarrierControllerTest.kt` | **BARU** — TDD: transport null ⇒ `false`; transport lambat ⇒ timeout ⇒ `false`; respons OK ⇒ `true`; jadwal auto-close |
 | 17 | `device-apps/gate/src/test/java/…/GateCardCoordinatorBarrierTest.kt` | **BARU** — TDD: palang gagal ⇒ `cardRollback` dipanggil; palang sukses ⇒ rollback **tidak** dipanggil |
 | 18 | `docs/device/Kontrak-Device.md` | update §5: status implementasi transport + port yang dipakai + temuan discovery |
+| 18b | `docs/device/Analisis-Palang-Gerbang.md` | **BARU** — analisis lengkap palang (fakta tablet, peta kode, 5 opsi transport, batas bukti) |
+| 18c | `deploy/scripts/probe-gate-serial.ps1` | **BARU** — probe perangkat keras, 1 perintah ⇒ keputusan A/B/E |
 | 19 | `docs/superpowers/plans/2026-12-23-transport-palang-gerbang.md` | plan ini |
 
 **File yang TIDAK boleh ikut berubah:** `device-apps/bridge/**` & `device-apps/card-reader-vendor/**` yang sudah punya modifikasi pre-existing (LoketCardCoordinator, MddNativeEngine, CardService, dll.) — semuanya harus tetap **unstaged** saat commit.
@@ -210,9 +231,14 @@ adb shell 'cat /proc/cmdline' | grep -o 'androidboot\..*' | head
 | Ada USB device dengan vendorId USB-serial (CDC/CH340/FTDI) | controller via USB | → ⭐ **Opsi B (UsbSerial)** |
 | Tidak ada `/dev/tty*` untuk app & tidak ada USB-serial | controller tak terjangkau dari tablet | → **STOP** + laporkan ke Aji (opsi hardware lain) |
 
-⚠️ **Penting:** `libSmartPosJni.so` (lib vendor) **juga** memuat string `/dev/ttyS1` & `/dev/ttyS2` ⇒ EDC/SmartPos mungkin sudah memakai UART yang sama. **Cek juga** port EDC (device terminal kasir) ⇒ jangan bentrok.
+⭐ **Koreksi (terverifikasi, Rekon 11 Nov 2026):** kekhawatiran "port bentrok" **tidak berlaku di tablet Gate** — reader kartu DECARD di tablet Gate menempel **SPI on-board** (`/dev/dc_spi32765.0`, 115200), **bukan** UART. String `/dev/ttyS1|ttyS2` di `libSmartPosJni.so` berasal dari lib **EDC/SmartPos** yang dipakai di tablet **LOKET**, bukan Gate.
+⭐ **Tablet Gate:** DECARD `p18q_dual_extend`, Android 9 (API 28), **tanpa root** (`uid=2000(shell)`), **SELinux permissive** ⇒ yang menghalangi hanya **DAC** (izin file). App gate vendor (`co.id.mdd.gatep18q`, app biasa di `/data/app`) **berhasil** membuka port palang di lokasi ⇒ **app non-root pun bisa**.
+⭐ **adb harus dijalankan dari SISI WINDOWS** — WSL tidak melihat bus USB Windows ⇒ probe script ditulis dalam PowerShell.
 
-**Stop condition:** keputusan A/B + port + channel + baud **tertulis di plan ini**.
+**Stop condition:** keputusan **A / B / E** + port + channel + baud **tertulis di plan ini**.
+
+⭐ **Alat bantu:** `deploy/scripts/probe-gate-serial.ps1` (PowerShell, sisi Windows) — 1 perintah menjawab U1 (izin `/dev/ttyS2`), U2 (`android.serialport.SerialPort` ada/tidak), U3 (UART aktif), U4 (ada USB-serial adapter) + langsung mencetak **keputusan A/B/E**.
+⚠️ Script **belum pernah dijalankan** (tablet tak terjangkau saat ditulis) ⇒ harus dijalankan sekali dan output-nya dipakai untuk mengunci keputusan.
 
 ### Fase 1 — Abstraksi transport (TDD, tanpa mengubah perilaku)
 
