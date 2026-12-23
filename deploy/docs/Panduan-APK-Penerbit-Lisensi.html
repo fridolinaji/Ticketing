@@ -2,7 +2,7 @@
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Panduan APK Penerbit Lisensi</title>
 <style>
-:root{--ink:#1f2430;--acc:#1f6feb;--bg:#f6f7f9;--warn:#b42318}
+:root{--ink:#1f2430;--acc:#1f6feb;--bg:#f6f7f9}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;line-height:1.65;font-size:16px}
 .wrap{max-width:880px;margin:0 auto;padding:28px 18px 72px}
@@ -111,6 +111,18 @@ hr{border:0;border-top:1px solid #e4e7ec;margin:22px 0}a{color:var(--acc)}strong
 <tr><td>Passphrase tidak pernah ditulis ke disk</td><td>Jangan pakai passphrase yang dipakai juga di tempat lain</td></tr>
 <tr><td>Aplikasi tidak punya akses internet</td><td>Jangan install dari sumber tak dikenal</td></tr>
 </tbody></table>
+<h3>⚠️ Kenapa <code>grep &quot;BEGIN PRIVATE KEY&quot;</code> bukan bukti yang sah</h3>
+<p>Source code APK <strong>wajib</strong> memuat string header PEM <code>-----BEGIN PRIVATE KEY-----</code></p>
+<p>untuk <strong>memeriksa format</strong> berkas yang dipilih pengguna. Header itu <strong>bukan kunci</strong>.</p>
+<p>Jadi <code>grep -c &quot;BEGIN PRIVATE KEY&quot;</code> akan keluar <strong>2</strong> (satu header, satu di dalam</p>
+<p>teks pesan error) — itu NORMAL dan AMAN.</p>
+<p>Yang harus dibuktikan (dan memang dibuktikan skrip):</p>
+<table><thead><tr><th>Cek</th><th>Hasil di APK release 0.1.0</th></tr></thead><tbody>
+<tr><td>File <code>.pem</code> / <code>.key</code> / <code>.p12</code> / <code>issuer-key</code> di dalam APK</td><td><strong>0</strong></td></tr>
+<tr><td>String base64 yang bisa di-decode jadi PKCS#8 RSA private key</td><td><strong>0</strong> (71 kandidat diperiksa)</td></tr>
+<tr><td>Marker &quot;BEGIN PRIVATE KEY&quot;</td><td>hanya <strong>konstanta header</strong> (27 char) + teks pesan (99 char) — tanpa body kunci</td></tr>
+<tr><td>Aset di dalam APK</td><td>hanya profil baseline AndroidX (<code>assets/dexopt/baseline.prof*</code>), tanpa rahasia</td></tr>
+</tbody></table>
 <blockquote>⚠️ <strong>Risiko yang perlu diketahui:</strong> di perangkat yang sudah di-<em>root</em> atau<br>diinstrumentasi, private key bisa terbaca saat sedang dibuka. Untuk itu<br>APK ini sebaiknya dipakai di perangkat publisher yang bersih dan tidak di-root.</blockquote>
 <hr>
 <h2>🔎 Verifikasi Mandiri (opsional, di mesin penerbit)</h2>
@@ -153,6 +165,6 @@ hr{border:0;border-top:1px solid #e4e7ec;margin:22px 0}a{color:var(--acc)}strong
 <tr><td>Bangun ulang APK</td><td><code>cd device-apps &amp;&amp; gradle :license-issuer:assembleRelease</code></td></tr>
 <tr><td>Jalankan test</td><td><code>cd device-apps &amp;&amp; gradle :license-issuer:test</code></td></tr>
 <tr><td>Verifikasi tanda tangan</td><td><code>php deploy/scripts/verify-license-apk-token.php</code></td></tr>
-<tr><td>Cek APK bebas private key</td><td>`unzip -p &lt;apk&gt; \</td><td>strings \</td><td>grep -c &quot;BEGIN PRIVATE KEY&quot;<code> → harus </code>0`</td></tr>
+<tr><td>Cek APK bebas private key</td><td><code>php deploy/scripts/verify-license-apk-no-key.php &lt;apk&gt; --no-assets</code> → harus `RESULT\</td><td>AMAN`</td></tr>
 </tbody></table>
 </div></div></body></html>

@@ -39,8 +39,14 @@ tandatangani RSA-SHA256 dengan private key penerbit.
 | Panduan | `deploy/docs/Panduan-APK-Penerbit-Lisensi.md` |
 | Verifikasi tanda tangan | `php deploy/scripts/verify-license-apk-token.php` (offline, cross-check Kotlin vs PHP) |
 
-Bukti build release: `unzip -p <apk> | strings | grep -c "BEGIN PRIVATE KEY"` → **0**,
-`unzip -l <apk> | grep -c "assets/"` → **0**.
+Bukti build release (`license-issuer-release.apk`, 6.508.900 byte, sha256 `6dadc77f…`):
+`php deploy/scripts/verify-license-apk-no-key.php <apk> --no-assets` → `RESULT|AMAN`:
+0 file `.pem`/`.key`/`issuer-key` · 0 private-key DER (71 kandidat base64 diperiksa) ·
+marker `BEGIN PRIVATE KEY` hanya konstanta header (27 char) + teks pesan error (99 char) ·
+aset hanya profil baseline AndroidX.
+
+⚠️ `grep -c "BEGIN PRIVATE KEY"` **bukan** bukti yang sah — source code wajib memuat
+header PEM untuk memeriksa format berkas. Yang menentukan: tidak ada **isi kunci** di APK.
 
 ## Toolchain (terverifikasi di host)
 

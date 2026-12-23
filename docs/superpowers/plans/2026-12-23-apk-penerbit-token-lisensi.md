@@ -442,3 +442,154 @@ Catatan lama menyebut "lisensi kedaluwarsa 28 Des 2026" — itu **tanggal `not_a
 - [x] Field work dipisahkan dari repo-provable
 - [x] Tidak ada file pre-existing (bridge/card-reader/loket) ikut ter-commit
 - [x] APK lisensi dilarang masuk paket klien
+
+---
+
+## 📊 Hasil Eksekusi (diisi per fase)
+
+### ✅ Fase 0 — Baseline (TERUKUR)
+
+| Yang diukur | Perintah | Hasil |
+|:--|:--|:--|
+| Backend Feature | `cd backend && php artisan test --testsuite=Feature` | **837 passed, 1 skipped, 0 failures** (3146 assertions, 367.85 s) |
+| Android | `cd device-apps && gradle :shared:test :gate:test :loket:test` | **712 test, 0 failure** (shared 446 + gate 124 + loket 142) |
+
+### ✅ Fase 1 — Skeleton modul
+
+| Yang dilakukan | Hasil |
+|:--|:--|
+| `settings.gradle.kts` + `include(":license-issuer")` | OK |
+| `build.gradle.kts` (pola persis gate: signing wajib, guard release, Java 17) | OK |
+| `AndroidManifest.xml` | **0 `<uses-permission>` deklarasi sendiri** |
+| `assembleDebug` | BUILD SUCCESSFUL |
+
+> **Koreksi rencana:** APK final punya **1 permission** — `...DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` — yang **disuntikkan AndroidX core** (proteksi signature, hanya untuk app ini sendiri, tanpa akses data pengguna). Bukan permission yang kita minta. Android 13+ mewajibkan begini untuk `registerReceiver`. Tidak ada INTERNET, tidak ada storage.
+
+### ✅ Fase 2 — Inti token (TDD)
+
+| Langkah | Hasil |
+|:--|:--|
+| RED | `Unresolved reference 'DurationSpec' / 'DurationUnit' / 'LicenseTokenBuilder' / 'IssuerKeyStore'` — 22 test gagal compile ✅ |
+| GREEN | **22 test, 0 failure** |
+| 1 test gagal saat pertama hijau | Assertion test-nya salah (`substringAfterLast('+')` menghasilkan `07:00`, bukan `+07:00`) → assertion diperbaiki, bukan implementasi |
+
+**Semantics yang dijaga (terverifikasi oleh test):**
+- `1 Bulan` dari 2026-12-23 → `2026-12-23T00:00:00+07:00` → `2027-01-23T23:59:59+07:00`
+- `7 Hari` → `2026-12-30T23:59:59+07:00` (**identik** dengan `issue-license-days.php --days=7`)
+- Clamping bulan: 31 Jan 2026 + 1 bulan → 28 Feb 2026; 31 Jan 2028 → 29 Feb 2028 (sama dengan `Carbon::addMonths`)
+- Durasi 0 / −1 / 3651 ditolak
+- Always `+07:00` walau mesin di zona lain
+- Kode: `LIC1.<a>.<b>`, `a`/`b` hanya `[A-Za-z0-9_-]`, tanpa padding `=`
+- Payload JSON compact, urutan field tetap, field wajib lengkap
+
+### ✅ Fase 2.5 — Cross-check tanda tangan APK vs PHP (OFFLINE)
+
+Skrip: `deploy/scripts/verify-license-apk-token.php` (mendeteksi sendiri urutan argumen `openssl_sign` PHP ≤8.4 vs ≥8.5 lewat reflection — server klien PHP 8.2).
+
+**Mode 1 — key sekali pakai (dummy):**
+```
+PASS|SIGNATURE_MATCH|len=256
+PASS|IDENTICAL|signature APK == signature PHP (byte per byte)
+PASS|NEGATIVE|1 byte diubah => verifikasi ditolak (benar)
+PASS|NEGATIVE_PAYLOAD|payload diubah => verifikasi ditolak (benar)
+PASS|PAYLOAD_OK|field wajib lengkap, kode decode ke payload yang sama
+RESULT|ALL_OK
+```
+
+**Mode 2 — private key penerbit ASLI** (`LICENSE_ISSUER_KEY_PATH=…issuer-private-k202601.pem`):
+```
+USED_REAL_ISSUER_KEY|YA
+PASS|SIGNATURE_MATCH|len=512
+PASS|IDENTICAL|signature APK == signature PHP (byte per byte)
+PASS|NEGATIVE|1 byte diubah => verifikasi ditolak (benar)
+PASS|NEGATIVE_PAYLOAD|payload diubah => verifikasi ditolak (benar)
+PASS|PAYLOAD_OK|field wajib lengkap, kode decode ke payload yang sama
+RESULT|ALL_OK
+```
+
+> ⭐ **Temuan baru (koreksi plan):** signature publisher sepanjang **512 byte ⇒ private key penerbit = RSA-4096-bit**, bukan 2048 seperti dugaan awal. `trusted-keys.json` di server klien memakai key yang sama (`key_id = k202601`), jadi tetap cocok. APK menandatangani dengan key 4096-bit tanpa masalah (Java `SHA256withRSA` otomatis).
+
+### ✅ Fase 3 — IssuerKeyStore
+
+| Yang dijamin | Bukti |
+|:--|:--|
+| Roundtrip install → load ⇒ PEM identik | test |
+| Passphrase salah ⇒ `InvalidPassphraseException` (bukan error kripto mentah) | test |
+| Berkas bukan PEM ⇒ `InvalidKeyFileException` | test |
+| File terenkripsi **tidak** memuat `BEGIN PRIVATE KEY` | test |
+| Hapus kunci ⇒ file hilang, status jadi belum terpasang | test |
+
+Format blob: `MAGIC(8) | keyIdLen(1) | keyId | salt(16) | iv(12) | ciphertext+tag` · AES-256-GCM + PBKDF2-HMAC-SHA256 200.000 iterasi · AAD = `key_id`.
+
+### ✅ Fase 4 — UI Compose
+
+| Item | Status |
+|:--|:--|
+| Layar 1 — Pasang Kunci (pilih `.pem` via SAF + passphrase) | implemented |
+| Layar 2 — Terbitkan (merchant, jumlah, satuan dropdown, periode, device, pratinjau masa berlaku, peringatan periode menimpa) | implemented |
+| Hasil: kode mono + tombol Salin + Simpan ke File (SAF, tanpa permission) | implemented |
+| Passphrase **tidak** memakai `rememberSaveable` (kalau iya, ikut ter-serialize ke bundle Activity ⇒ terbaca disk) | implemented |
+| `assembleDebug` | BUILD SUCCESSFUL |
+
+> **Bug yang saya temukan & perbaiki saat menulis UI:** dropdown satuan sempat tidak fungsional (`unitMenuAktif` tak dideklarasi + `expanded = false` hardcode) dan passphrase sempat tidak tersambung ke aksi terbitkan. UI ditulis ulang bersih sebelum build.
+
+### ✅ Fase 5 — Build APK release + bukti "tidak ada private key"
+
+| Item | Nilai |
+|:--|:--|
+| Build | `gradle :license-issuer:test :license-issuer:assembleRelease` → **BUILD SUCCESSFUL in 1m 44s** |
+| APK | `license-issuer-release.apk` · **6.508.900 byte** · sha256 `6dadc77f34c33800d68fd6b636e8db3379463d462284501590551210c4b1316e` |
+| Versi | `versionCode=1`, `versionName=0.1.0` |
+| Signer | `CN=tkl-ecopark-pilot, OU=Mobile, O=Ticketing Wahana, L=Magelang, ST=Jawa Tengah, C=ID` — **sama** dengan Gate/Loket |
+| Permission | 1: `...DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` (disuntik AndroidX, signature-level, tanpa akses data pengguna) |
+
+> ⭐ **KOREKSI KRITERIA (plan lama salah).** Plan ini semula menulis stop condition
+> `grep -c "BEGIN PRIVATE KEY" = 0` dan `unzip -l | grep -c assets/ = 0`. **Keduanya
+> naïf dan SALAH**, karena:
+> - source code **wajib** memuat konstanta string `-----BEGIN PRIVATE KEY-----` untuk
+>   **memeriksa format** berkas .pem yang dipilih user. Itu **header, bukan kunci**.
+>   Hasil grep nyata = **2** (satu header 27 char + satu di dalam teks pesan error 99 char).
+> - `assets/` berisi **profil baseline AndroidX** (`assets/dexopt/baseline.prof` +
+>   `.profm`, 7.348 byte) — artefak optimizer ART, **bukan rahasia**.
+>
+> **Kriteria yang benar** (dan sekarang dipakai skrip `deploy/scripts/verify-license-apk-no-key.php`):
+> | Cek | Hasil APK release 0.1.0 |
+> |:--|:--|
+> | File `.pem`/`.key`/`.p12`/`.pfx`/`issuer-key` di dalam APK | **0** |
+> | String base64 yang de-decode jadi PKCS#8 RSA private key | **0** (71 kandidat diperiksa) |
+> | Marker `BEGIN PRIVATE KEY` | hanya konstanta header + teks pesan — **tanpa body kunci** |
+> | Aset di dalam APK | hanya profil baseline AndroidX (tanpa rahasia) |
+>
+> ```
+> PASS|CEK1|tidak ada file .pem/.key/.p12/issuer-key di dalam APK
+> PASS|CEK1b|aset hanya profil baseline AndroidX (2 file, tanpa rahasia)
+> PASS|CEK2|71 kandidat base64 diperiksa, 0 private key DER
+> PASS|CEK3|marker hanya konstanta header / teks pesan (tanpa body kunci)
+> RESULT|AMAN - APK tidak memuat private key
+> ```
+> Skrip yang sama juga dipakai untuk **APK Gate** ⇒ `RESULT|AMAN` (tidak ada false positive).
+
+### ✅ Fase 6 — Verifikasi token end-to-end (OFFLINE, tanpa sentuh klien)
+
+| Langkah | Hasil |
+|:--|:--|
+| Fixture dibuat dari test Kotlin | `device-apps/license-issuer/build/fixtures/license-token-fixture.json` |
+| `openssl_verify` signature APK vs public key | **PASS** (mode key dummy: 256 byte · mode key asli: 512 byte) |
+| PHP re-sign payload sama | **PASS — byte per byte identik** |
+| Uji negatif: 1 byte signature diubah | **PASS** (ditolak) |
+| Uji negatif: payload diubah | **PASS** (ditolak) |
+| Field wajib payload + kode decode ke payload sama | **PASS** |
+| Kontak server klien | **0** — seluruhnya offline |
+
+### ⏭️ Fase 7 — DILEWATI (sesuai keputusan Aji)
+
+Uji live redeem **tidak dijalankan** ⇒ lisensi live tidak disentuh sama sekali.
+
+### ✅ Fase 8 — Dokumentasi
+
+| File | Isi |
+|:--|:--|
+| `deploy/docs/Panduan-APK-Penerbit-Lisensi.md` + `.html` | panduan publisher: pasang APK, pasang kunci, terbitkan, kirim ke klien, redeem di `/admin/license`; arti tiap kolom; aturan periode; tabel troubleshooting; penjelasan keamanan + jebakan `grep` |
+| `device-apps/README.md` | tabel modul `:license-issuer` + fakta + perintah verifikasi |
+| `deploy/scripts/verify-license-apk-no-key.php` | bukti "APK bebas private key" (4 cek) |
+| plan ini + mirror vault | byte-identik |

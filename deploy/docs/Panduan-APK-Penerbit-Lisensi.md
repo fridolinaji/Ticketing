@@ -155,6 +155,22 @@ Artinya:
 | Passphrase tidak pernah ditulis ke disk | Jangan pakai passphrase yang dipakai juga di tempat lain |
 | Aplikasi tidak punya akses internet | Jangan install dari sumber tak dikenal |
 
+### ⚠️ Kenapa `grep "BEGIN PRIVATE KEY"` bukan bukti yang sah
+
+Source code APK **wajib** memuat string header PEM `-----BEGIN PRIVATE KEY-----`
+untuk **memeriksa format** berkas yang dipilih pengguna. Header itu **bukan kunci**.
+Jadi `grep -c "BEGIN PRIVATE KEY"` akan keluar **2** (satu header, satu di dalam
+teks pesan error) — itu NORMAL dan AMAN.
+
+Yang harus dibuktikan (dan memang dibuktikan skrip):
+
+| Cek | Hasil di APK release 0.1.0 |
+|:--|:--|
+| File `.pem` / `.key` / `.p12` / `issuer-key` di dalam APK | **0** |
+| String base64 yang bisa di-decode jadi PKCS#8 RSA private key | **0** (71 kandidat diperiksa) |
+| Marker "BEGIN PRIVATE KEY" | hanya **konstanta header** (27 char) + teks pesan (99 char) — tanpa body kunci |
+| Aset di dalam APK | hanya profil baseline AndroidX (`assets/dexopt/baseline.prof*`), tanpa rahasia |
+
 > ⚠️ **Risiko yang perlu diketahui:** di perangkat yang sudah di-*root* atau
 > diinstrumentasi, private key bisa terbaca saat sedang dibuka. Untuk itu
 > APK ini sebaiknya dipakai di perangkat publisher yang bersih dan tidak di-root.
@@ -212,4 +228,4 @@ RESULT|ALL_OK
 | Bangun ulang APK | `cd device-apps && gradle :license-issuer:assembleRelease` |
 | Jalankan test | `cd device-apps && gradle :license-issuer:test` |
 | Verifikasi tanda tangan | `php deploy/scripts/verify-license-apk-token.php` |
-| Cek APK bebas private key | `unzip -p <apk> \| strings \| grep -c "BEGIN PRIVATE KEY"` → harus `0` |
+| Cek APK bebas private key | `php deploy/scripts/verify-license-apk-no-key.php <apk> --no-assets` → harus `RESULT\|AMAN` |
