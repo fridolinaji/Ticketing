@@ -593,3 +593,18 @@ Uji live redeem **tidak dijalankan** ⇒ lisensi live tidak disentuh sama sekali
 | `device-apps/README.md` | tabel modul `:license-issuer` + fakta + perintah verifikasi |
 | `deploy/scripts/verify-license-apk-no-key.php` | bukti "APK bebas private key" (4 cek) |
 | plan ini + mirror vault | byte-identik |
+
+### ✅ Sweep test akhir (regresi check, seluruh modul)
+
+`gradle :shared:test :gate:test :loket:test :license-issuer:test` → **BUILD SUCCESSFUL**
+
+| Modul | Test (debug + release) | Failures | Errors |
+|:--|:--|:--|:--|
+| shared | 446 (223 + 223) | 0 | 0 |
+| gate | 124 (62 + 62) | 0 | 0 |
+| loket | 142 (71 + 71) | 0 | 0 |
+| **license-issuer (baru)** | **46** (23 + 23) | 0 | 0 |
+| **TOTAL** | **758** | **0** | **0** |
+
+> ⭐ **Tanpa regresi:** baseline lama (shared+gate+loket) = **712**, identik dengan Fase 0.
+> Modul baru menyumbang **46 test** (22 inti + 1 fixture export + 23 turunan variant release).
