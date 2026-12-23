@@ -36,3 +36,7 @@ include(":gate")
 
 // ⭐ APK loket
 include(":loket")
+
+// ⭐ Modul APK PENERBIT LISENSI - alat publisher (BUKAN untuk klien).
+//   Offline tanpa permission, private key tidak pernah ada di dalam APK.
+include(":license-issuer")

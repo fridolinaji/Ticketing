@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+        ⭐ APK PENERBIT LISENSI - SENGAJA TANPA <uses-permission> APAPUN.
+        Tidak ada INTERNET: tool ini 100% offline. Tidak ada storage: file
+        kunci privat disimpan di storage privat app (filesDir) & berkas .pem
+        dipilih user lewat Storage Access Framework (butuh TANPA permission).
+    -->
+
+    <application
+        android:allowBackup="false"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.LicenseIssuer">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>
