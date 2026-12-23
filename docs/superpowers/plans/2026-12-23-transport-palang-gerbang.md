@@ -208,6 +208,13 @@ Yang **dibaca** dari server (bukan diubah): `may_open_barrier` (dari `POST /dola
 | 12 | `device-apps/shared/src/main/java/…/shared/device/DeviceConfig.kt` | `DeviceSettings` + `gateSerialPort` (default `/dev/ttyS2`), `gateChannel` (default 1), `gateOpenHoldMs` (default 5000) |
 | 13 | `device-apps/shared/src/main/java/…/shared/device/DeviceSetupScreen.kt` | field port/channel/durasi + status palang + tombol "Tes Palang" + dialog konfirmasi |
 | 14 | `device-apps/bridge/src/main/java/…/bridge/android/BridgeLauncher.kt` + `BridgeForegroundService` | teruskan barrier (dengan transport yang sama) ke `BridgeRuntime.start(barrier = …)` |
+
+⭐ **Penyimpangan dari plan (diserahkan):** plan menyebut "teruskan barrier ke `BridgeRuntime.start(barrier = …)`" — itu **tidak cukup**, karena transport bisa dipasang/dicabut **setelah** bridge hidup.
+⇒ implementasinya: `BarrierTransportHolder` (`:shared`) jadi **satu sumber kebenaran**; `BridgeRoutes` menerima `barrierProvider: () -> BarrierService?` yang **di-resolve saat request** ⇒:
+· transport belum ada ⇒ `503 barrier_unavailable` (perilaku lama, fail-closed) ✓
+· transport dipasang belakangan ⇒ **langsung terpakai** ✓
+· transport dicabut ⇒ balik `503` ✓
+· modul `:bridge` **tidak** bergantung ke `:gate` (tipe & holder di `:shared`) ✓
 | 15 | `device-apps/shared/src/test/java/id/mdd/ticketing/gate/hardware/SerialBarrierChannelTest.kt` | **BARU** — TDD (16 test): perintah tanpa spasi & sama persis dengan `GateBarrierProtocol`, channel 1..4, terminator CRLF/LF, buffer 2 respons, normalisasi, respons sah/tidak sah, alur buka sukses & gagal |
 | 16 | `device-apps/gate/src/test/java/…/GateBarrierControllerTest.kt` | **BARU** — TDD: transport null ⇒ `false`; transport lambat ⇒ timeout ⇒ `false`; respons OK ⇒ `true`; jadwal auto-close |
 | 17 | `device-apps/gate/src/test/java/…/GateCardCoordinatorBarrierTest.kt` | **BARU** — TDD: palang gagal ⇒ `cardRollback` dipanggil; palang sukses ⇒ rollback **tidak** dipanggil |
@@ -236,7 +243,7 @@ Yang **dibaca** dari server (bukan diubah): `may_open_barrier` (dari `POST /dola
 | **3** Implementasi I/O (A / B / E) | ⏸️ menunggu Fase 0 | |
 | **4** Anti-ANR (suspend + timeout) | ✅ **SELESAI 23 Des 2026** | `openBarrier` → `suspend () -> Boolean`; `GateBarrierController.open/close` suspending + timeout keras 1200 ms ditegakkan di thread I/O (`Future.get(timeout)` + `cancel`) · auto-close setelah `openHoldMs` (default 5 s) · `lastError` untuk operator · 7 test controller + 3 test koordinator baru |
 | **5** Setting + tombol Tes Palang | ✅ **SELESAI 23 Des 2026** | `DeviceSettings` +3 field (`gateSerialPort` default `/dev/ttyS2`, `gateChannel` 1, `gateOpenHoldMs` 5000) + DataStore · `GateBarrierInstaller` (apply/test/status) + `GateBarrierController.defaultChannel` · slot `barrierSection` di layar Setup (khusus Gate) + `GateBarrierSetupSection` (field + status + tombol Tes Palang + dialog konfirmasi) · MainActivity memasang transport tiap pengaturan berubah · 7 test installer + 2 test settings · APK Gate naik ke **0.3.2** (versionCode 5) |
-| **6** Bridge `/barrier/open` | ⏸️ | |
+| **6** Bridge `/barrier/open` | ✅ **SELESAI 23 Des 2026** | `BarrierTransportHolder` di `:shared` = **satu sumber kebenaran** transport + channel · `GateBarrierController.transport` & `defaultChannel` delegasi ke holder · `BridgeRoutes.standard(barrierProvider = …)` dibaca **saat request** (bukan saat rute dibuat) ⇒ transport yang dipasang/dicabut belakangan tetap terpakai · `BridgeRuntime.barrierProvider` + `BridgeForegroundService` memasang provider dari holder · default channel route ikut holder · 4 test bridge + 3 test gate |
 | **7** Uji lapangan | ⏸️ butuh tablet + palang asli | |
 | **8** Docs + commit akhir | ⏸️ | |
 

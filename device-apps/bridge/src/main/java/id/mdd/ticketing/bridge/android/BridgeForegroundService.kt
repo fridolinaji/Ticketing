@@ -8,9 +8,11 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import id.mdd.ticketing.bridge.BridgeRuntime
+import id.mdd.ticketing.bridge.gate.BarrierService
 import id.mdd.ticketing.bridge.InMemoryBridgeConfig
 import id.mdd.ticketing.bridge.print.PrintService
 import id.mdd.ticketing.bridge.print.TcpPrintTransport
+import id.mdd.ticketing.gate.hardware.BarrierTransportHolder
 import id.mdd.ticketing.shared.device.DeviceConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +67,21 @@ class BridgeForegroundService : Service() {
 
         if (origins.isNotEmpty()) {
             BridgeRuntime.allowedOrigins = origins
+        }
+
+        // ⭐⭐⭐ FASE 6 — bridge memakai transport palang YANG SAMA dengan APK
+        // Gate (dari `BarrierTransportHolder`).
+        //
+        // Provider di-resolve **saat request** ⇒ transport yang dipasang /
+        // diganti / dicabut belakangan tetap ikut terpakai, dan saat tidak
+        // ada transport ⇒ `503 barrier_unavailable` (fail-closed).
+        BridgeRuntime.barrierProvider = {
+            val tr = BarrierTransportHolder.transport
+            if (tr == null) {
+                null
+            } else {
+                BarrierService { command -> tr.send(command) }
+            }
         }
 
         if (settings.printerHost.isNotBlank()) {

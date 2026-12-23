@@ -4,6 +4,7 @@ import id.mdd.ticketing.bridge.BridgeMode
 import id.mdd.ticketing.bridge.card.CardService
 import id.mdd.ticketing.bridge.gate.BarrierService
 import id.mdd.ticketing.bridge.print.PrintService
+import id.mdd.ticketing.gate.hardware.BarrierTransportHolder
 import id.mdd.ticketing.shared.card.CardException
 
 /**
@@ -20,17 +21,27 @@ import id.mdd.ticketing.shared.card.CardException
  */
 object BridgeRoutes {
 
+    /**
+     * @param barrierProvider ⭐⭐⭐ **FASE 6** — sumber barrier yang dibaca
+     * **saat request** (bukan saat rute dibuat).
+     *
+     * Dipakai bridge supaya ikut memakai transport palang yang **sama** dengan
+     * APK Gate, dan supaya transport yang dipasang/berubah **nanti** tetap
+     * terpakai. Kalau provider mengembalikan `null` ⇒ `503 barrier_unavailable`
+     * (fail-closed, perilaku lama).
+     */
     fun standard(
         card: CardService? = null,
         barrier: BarrierService? = null,
         printer: PrintService? = null,
+        barrierProvider: () -> BarrierService? = { barrier },
     ): List<BridgeRoute> = listOf(
         healthRoute(),
         cardReadRoute(card),
         cardTopUpRoute(card),
         cardDeductRoute(card),
-        barrierOpenRoute(barrier),
-        barrierCloseRoute(barrier),
+        barrierOpenRoute(barrier, barrierProvider),
+        barrierCloseRoute(barrier, barrierProvider),
         printReceiptRoute(printer),
     )
 
@@ -207,15 +218,18 @@ object BridgeRoutes {
         else -> 500
     }
 
-    private fun barrierOpenRoute(barrier: BarrierService?) = BridgeRoute(
+    private fun barrierOpenRoute(
+        barrier: BarrierService?,
+        barrierProvider: () -> BarrierService? = { barrier },
+    ) = BridgeRoute(
         path = "/barrier/open",
         method = "POST",
         allowedModes = setOf(BridgeMode.GATE, BridgeMode.LOKET),
         handler = BridgeHandler { request ->
-            val service = barrier
+            val service = barrierProvider()
                 ?: return@BridgeHandler BridgeResponse.json(503, """{"error":"barrier_unavailable"}""")
 
-            val channel = JsonFields.int(request.body, "channel") ?: 1
+            val channel = JsonFields.int(request.body, "channel") ?: BarrierTransportHolder.channel
 
             if (service.open(channel)) {
                 BridgeResponse.json(200, """{"opened":true,"channel":$channel}""")
@@ -225,15 +239,18 @@ object BridgeRoutes {
         },
     )
 
-    private fun barrierCloseRoute(barrier: BarrierService?) = BridgeRoute(
+    private fun barrierCloseRoute(
+        barrier: BarrierService?,
+        barrierProvider: () -> BarrierService? = { barrier },
+    ) = BridgeRoute(
         path = "/barrier/close",
         method = "POST",
         allowedModes = setOf(BridgeMode.GATE, BridgeMode.LOKET),
         handler = BridgeHandler { request ->
-            val service = barrier
+            val service = barrierProvider()
                 ?: return@BridgeHandler BridgeResponse.json(503, """{"error":"barrier_unavailable"}""")
 
-            val channel = JsonFields.int(request.body, "channel") ?: 1
+            val channel = JsonFields.int(request.body, "channel") ?: BarrierTransportHolder.channel
 
             if (service.close(channel)) {
                 BridgeResponse.json(200, """{"closed":true,"channel":$channel}""")

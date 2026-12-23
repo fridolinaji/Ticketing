@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import id.mdd.ticketing.bridge.gate.BarrierService
 import id.mdd.ticketing.gate.hardware.BarrierTransport
+import id.mdd.ticketing.gate.hardware.BarrierTransportHolder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -58,8 +59,11 @@ object GateBarrierController {
      * Di-set dari pengaturan perangkat (Fase 5) ⇒ operator/admin bisa
      * memindahkan palang ke channel lain tanpa rebuild APK.
      */
-    @Volatile
-    var defaultChannel: Int = DEFAULT_CHANNEL
+    var defaultChannel: Int
+        get() = BarrierTransportHolder.channel
+        set(value) {
+            BarrierTransportHolder.channel = value
+        }
 
     /**
      * ⭐ Batas keras satu operasi palang (buka/tutup) — **dalam milidetik**.
@@ -88,9 +92,18 @@ object GateBarrierController {
      *
      * ⭐ Tipe `BarrierTransport` tinggal di modul `:shared` supaya gate &
      * bridge memakai tipe yang sama.
+     *
+     * ⭐⭐⭐ FASE 6 — nilai ini **delegasi ke [BarrierTransportHolder]** ⇒
+     * APK Gate & bridge memakai **satu transport yang sama** (satu sumber
+     * kebenaran) ⇒ tidak ada dua jalur buka palang yang berbeda.
      */
-    @Volatile
-    var transport: BarrierTransport? = null
+    // ⭐ Tanpa `@Volatile`: properti delegasi tidak punya backing field —
+    // field-nya ada di `BarrierTransportHolder` (yang sudah @Volatile).
+    var transport: BarrierTransport?
+        get() = BarrierTransportHolder.transport
+        set(value) {
+            BarrierTransportHolder.transport = value
+        }
 
     /**
      * ⭐ Berapa lama palang dibiarkan terbuka sebelum ditutup otomatis (ms).

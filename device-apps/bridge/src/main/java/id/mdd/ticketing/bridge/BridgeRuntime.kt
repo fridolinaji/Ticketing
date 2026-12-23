@@ -34,6 +34,18 @@ object BridgeRuntime {
     @Volatile
     var printer: PrintService? = null
 
+    /**
+     * ⭐⭐⭐ **FASE 6** — sumber barrier yang dibaca **saat request**.
+     *
+     * Bridge memakai transport palang **yang sama** dengan APK Gate
+     * (lihat `BarrierTransportHolder` di `:shared`) ⇒ tidak ada dua jalur
+     * buka palang yang berbeda fail-closed-nya.
+     *
+     * Mengembalikan `null` ⇒ `503 barrier_unavailable` (fail-closed).
+     */
+    @Volatile
+    var barrierProvider: () -> BarrierService? = { null }
+
     /** Origin yang boleh memanggil bridge (halaman web di perangkat ini). */
     @Volatile
     var allowedOrigins: Set<String> = setOf("http://127.0.0.1:8137", "https://127.0.0.1:8137")
@@ -79,6 +91,7 @@ object BridgeRuntime {
         card: CardService? = null,
         barrier: BarrierService? = null,
         printer: PrintService? = this.printer,
+        barrierProvider: (() -> BarrierService?)? = this.barrierProvider,
     ): Boolean {
         if (server?.isRunning == true) return true
 
@@ -91,7 +104,12 @@ object BridgeRuntime {
             mode = mode,
             cors = BridgeCors(allowedOrigins),
             authToken = config.bridgeToken.ifEmpty { null },
-            routes = BridgeRoutes.standard(card = card, barrier = barrier, printer = printer),
+            routes = BridgeRoutes.standard(
+                card = card,
+                barrier = barrier,
+                printer = printer,
+                barrierProvider = barrierProvider ?: { barrier },
+            ),
         )
 
         val started = BridgeServer(router = router, port = config.port)
