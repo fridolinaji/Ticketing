@@ -39,5 +39,7 @@
         <domain includeSubdomains="false">192.168.1.24</domain>
         <!-- IP LAN PC dev — 20 Des 2026 (WiFi "Kontrak Nyeni" subnet 192.168.0.x) -->
         <domain includeSubdomains="false">192.168.0.111</domain>
+        <!-- ⭐ IP LAN PC dev — 23 Des 2026 (server lokal uji APK, subnet 192.168.1.x) -->
+        <domain includeSubdomains="false">192.168.1.20</domain>
     </domain-config>
 </network-security-config>
