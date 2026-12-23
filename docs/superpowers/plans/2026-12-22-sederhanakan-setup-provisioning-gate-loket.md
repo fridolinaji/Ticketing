@@ -2231,3 +2231,56 @@ Backend claim sudah live ⇒ APK perlu facilitating operator yang **bukan orang 
 - `deploy/dist/` **tetap gitignored** — artefak paket tak masuk VCS.
 - APK **memuat** perubahan pre-existing `LoketCardCoordinator.kt` (fix bug field "Kartu tidak ditemukan" 65488) karena modul `loket` dikompilasi dari working tree. Perubahan itu **tidak** di-commit (milik sesi lain) — statusnya tetap unstaged.
 - Paket versi 0.3.0 (lama) **tidak dihapus** — tetap ada untuk fallback & perbandingan.
+
+---
+
+## 📘 Fase 6 — Panduan Admin Panel (Terminal & Wahana) untuk Non-IT (23 Des 2026)
+
+### 📄 Dokumen
+
+| File | Isi |
+|:--|:--|
+| `deploy/docs/Panduan-Admin-Setup-Terminal-Wahana.md` | Panduan utama (230 baris) |
+| `deploy/docs/Panduan-Admin-Setup-Terminal-Wahana.html` | Versi browser/print |
+| `deploy/dist/.../Dokumen/Panduan-Admin-Panel.md` + `.html` | Salinan di dalam paket |
+
+Struktur: 3 istilah dasar → LANGKAH 0 login → **Wizard 4 langkah** (tambah Wahana → tambah Terminal → hubungkan → terbitkan kode pairing) → cara manual → checklist → tabel masalah → catatan keamanan → kontak → lampiran teknis.
+
+### 🔍 Semua Klaim Diverifikasi ke Kode & DB Live (bukan karangan)
+
+| Klaim di panduan | Sumber verifikasi |
+|:--|:--|
+| Tipe terminal yang tersedia | ⭐ **DB live**: `terminal_types` = EDC(1), Gate(2), POS(4), Kiosk(5), Locker(6), Dashboard(7) — **TIDAK ADA "Loket"** |
+| Terminal `LOKET1` | ⭐ **DB live**: `terminal_type_id=3` — **tidak ada di `terminal_types`** (type 3 kosong) |
+| Terminal `01` | DB live: type=2 (Gate), aktif |
+| Prefix kode otomatis | `AutoNumberService::terminalCodePrefix()` — GATE→`GTE`, KIOSK→`KSK`, LOCKER→`LCK`, DASHBOARD→`DSH`, EDC→`EDC`, POS→`POS`; format `<PREFIX>-<2 digit>` |
+| Dropdown "Tipe" | `AdminSetupWizardController` & blade: `TerminalType::query()->orderBy('id')->get()` |
+| ⭐ **Gate hanya boleh 1 wahana** | `AdminTerminalController::storeGateSector()` — aturan R2, pesan "Terminal tipe Gate hanya boleh dipetakan ke SATU wahana" |
+| Form pemetaan hanya untuk tipe Gate | `terminal.blade.php`: `@if (strtolower($terminal->terminalType?->name ?? '') === 'gate')` |
+| Wizard Steps 1–4 & nama field | `setup-wizard.blade.php` — teks UI dibaca langsung |
+| Tombol "Kode pairing device" | `terminal.blade.php` baris 50 |
+| "Kode ini tidak bisa dilihat lagi… hanya hash-nya" | `terminal.blade.php` + `Hash::make` |
+| Route & permission | `routes/web.php` — `/admin/setup` (master.terminal/gate/sector, salah satu) · `/admin/terminal` (master.terminal) · `/admin/wahana` (master.sector) |
+| Pesan lisensi persis | `EnsureLicenseIsActive::messageFor()` — Expired / Locked / Invalid |
+| Pairing 8 char · 24 jam · sekali pakai · hash-only | `DevicePairingService` |
+| Claim: mapping ambigu ⇒ 409 | `DevicePairingService::claim()` — sudah dibuktikan live (9/9 uji) |
+
+### 🚨 Dua Temuan yang Perlu Diketahui Aji
+
+1. **Tipe "Loket" tidak ada** di `terminal_types` (live). Dropdown Tipe tak punya "Loket".
+   - consequence untuk admin: untuk alat kasir/loket pilih **Kiosk** atau **POS** — panduan sudah menjelaskan ini.
+   - consequence teknis: terminal `LOKET1` menunjuk `terminal_type_id=3` yang **tidak ada** ⇒ kalau admin
+     menyimpan ulang baris itu, validasi `exists:terminal_types,id` **menolak**.
+   - ⭐ **Usulan perbaikan (perlu persetujuan Aji — ini menyentuh data produksi):**
+     `INSERT INTO terminal_types (code, name) VALUES (3, 'Loket')` — code 3 sengaja dilompati
+     seeder (`EDC=1, Gate=2, POS=4, …`), jadi ini melengkapi wire contract tanpa bentrok.
+     Setelah itu `LOKET1` jadi valid & dropdown punya "Loket" (prefix otomatis `LOK-xx`).
+2. **Gateway hanya boleh 1 wahana.** Wizard `storeMapping` **tidak** menegakkan aturan ini
+   (hanya `AdminTerminalController` yang menegakkannya) ⇒ admin bisa memetakan 1 Gate ke 2 wahana
+   ⇒ tablet lalu ditolak saat setup dengan "Kode Terminal belum siap dipakai" (409 mapping ambigu).
+   Panduan sudah memberi peringatan eksplisit di Langkah 3.
+
+### 📦 Paket
+
+`Ticketing-Wahana-APK-2026-12-23-v0.3.1` ⇒ **12 file** · `SHA256SUMS` **11/11 OK**
+(APK 2 + CA 1 + Dokumen 5 + Tool-Server 2 + README + SHA256SUMS)
