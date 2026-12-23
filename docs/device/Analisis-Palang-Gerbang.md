@@ -17,7 +17,7 @@
 | 4 | ⭐ **Reader kartu di tablet Gate bukan USB, tapi SPI on-board** (`/dev/dc_spi32765.0`, 115200) ⇒ **UART `/dev/ttyS2` memang bebas dipakai palang** — kekhawatiran "port bentrok" **tidak berlaku** di tablet Gate | ✅ PROVEN (Rekon 11 Nov) |
 | 5 | ⭐⭐ **Tablet Gate = DECARD `p18q_dual_extend`, Android 9, TIDAK ada root, SELinux permissive.** App gate vendor (`co.id.mdd.gatep18q`, app biasa di `/data/app`) **berhasil membuka port serial palang di lokasi** ⇒ **app non-root pun bisa** membuka port itu | ✅ PROVEN (Rekon 11 Nov + observasi lapangan) |
 | 6 | ⭐⭐⭐ **Ada jalur serial NON-NDK** yang dipakai vendor: `p18qlib.serial.SerialDevice` + `com.decard.driver.utils.SerialPortFinder` ⇒ API platform tersembunyi **`android.serialport.SerialPort`** (MediaTek). ⇒ **Opsi E** (lihat §5) | 🟡 QUASI-PROVEN — perlu 1 cek di tablet |
-| 7 | ⚠️ **Aturan klien ≠ aturan implementasi kita** — klien bilang *"potong kartu dulu, baru gerbang berputar"*; implementasi kita **server dulu** lalu rollback. Perlu **keputusan Aji** (lihat §6) | ❗ PERLU KEPUTUSAN |
+| 7 | ✅ **Arsitektur yang berlaku sudah terkunci** — server-authoritative + **fail-closed total (K-A1, 17 Des 2026)**: server mati ⇒ tap **ditolak**, palang **tidak** buka. Spec 24 Nov (model kartu-dulu) **sudah digantikan**; acuan sekarang `specs/2026-12-17-kartu-token-uid-server-authoritative.md` | ✅ PROVEN (kode + spec, implementasi selesai 18 Des) |
 
 ---
 
@@ -98,33 +98,57 @@ Satu-satunya implementasi `Transport` di seluruh `device-apps/` = `FakeTransport
 
 ---
 
-## 6. ⚠️ Konflik aturan: "kartu dulu" (klien) vs "server dulu" (kita)
+## 6. ✅ Arsitektur yang berlaku — server-authoritative, fail-closed (K-A1)
 
-**Aturan klien (tertulis, Diskusi-Trial-Kartu 24 Nov 2026 §3):**
-> "ketika kartu di tap di gate dan saldo sudah berhasil terpotong dari kartu, maka dia akan menggerakkan/memutar motor/dinamo di palang gate agar terbuka."
+⭐ **Spec 24 Nov 2026 (model kartu-dulu) sudah DIGANTIKAN.** Acuan sekarang =
+`docs/superpowers/specs/2026-12-17-kartu-token-uid-server-authoritative.md`
+(**"Arsitektur Kartu Token UID — Server-Authoritative, Nol Write Kartu"**, status ✅ implementasi selesai 18 Des 2026).
 
-**Implementasi kita (server-authoritative, fail-closed):**
-```
-tap → deduct di SERVER (deduct dulu di server, kartu BELUM tersentuh) → may_open_barrier?
-        → palang dibuka → saldo server terpotong permanen
-        → palang gagal → cardRollback (saldo server kembali)
-```
+### Keputusan Aji 17 Des 2026 yang sudah terkunci
 
-| | Klien | Kita | Akibat |
-|:--|:--|:--|:--|
-| Sumber kebenaran saldo | **kartu** | **server** | |
-| Urutan | potong kartu → palang | deduct server → palang | |
-| Palang gagal | kartu sudah terpotong (butuh refund) | **rollback server** (aman) |
-| Server mati | ⭐ "palang TIDAK boleh menunggu server" → **tetap boleh masuk** (kartu jadi bukti) | **tolak tap** (fail-closed) |
-
-⭐ Perbedaan ini **sengaja** ada di desain kita (server-authoritative + fail-closed, hard rule "palang hanya boleh buka setelah server bilang boleh"), dan itu **lebih aman** untuk skipping payment. Tapi **berlawanan dengan expectation klien** ⇒ **perlu keputusan Aji**:
-
-| Opsi | Isi | Konsekuensi |
+| Kode | Keputusan | Isi |
 |:-:|:--|:--|
-| **1 (rekomendasi)** | **Tetap server-authoritative** seperti sekarang; cliente diberi tahu bahwa palang **tidak** bisa terbuka kalau server mati (fail-closed) | aman; harus dikomunikasikan ke operasional lokasi |
-| 2 | **Server-authoritative, TAPI server mati ⇒ izinkan palang buka** dengan audit & antrean rollback | Risiko: tiket terjual tanpa server; perlu kompensasi/audit |
+| **K-A1** | ⭐ **fail-closed total** | Gerbang **wajib online** ke server lokal. Server mati ⇒ **tap ditolak, palang TIDAK buka**, pesan jujur *"server tidak terjangkau"*. **Tidak ada** buffer/jatah offline, **tidak ada** jalur offline |
+| **K-B3** | kartu lama hangus | kartu lama yang saldonya masih di value block ⇒ hangus, top-up ulang |
+| **K-C** | tanpa aktivasi kartu | **nol write** ke kartu sepenuhnya — kartu hanya membawa identitas UID |
 
----
+**Konsekuensi operasional yang disengaja** (tertulis di spec §6): *"gerbang macet saat server mati. Ini konsekuensi yang disengaja demi keamanan uang — saldo tak pernah keluar tanpa ledger server yang sah."* ⇒ 99 terminal gerbang butuh **LAN tersambung** ke server lokal `192.168.2.50`, plus **runbook fail-closed**, **supervisor** (restart server otomatis), dan **restore drill**.
+
+### Alur gerbang yang berlaku sekarang
+
+```
+① kartu ditap → ② device BACA UID SAJA (TIDAK menulis kartu)
+③ POST /dolan/v1/card/deduct ke SERVER (otoritatif; reff_no dihitung SEBELUM
+  request ⇒ idempotency; session_id sama ⇒ replay, bukan tap baru)
+④ server balas may_open_barrier = true  → ⑤ device BUKA PALANG
+                    may_open_barrier = false → tap DITOLAK (kode bisnis diteruskan)
+⑥ palang gagal → cardRollback ke SERVER (bukan refund ke kartu — kartu tak pernah disentuh)
+⑦ palang gagal DAN rollback gagal → PALANG GAGAL DAN ROLLBACK KE SERVER GAGAL
+   ⇒ tampil ke operator, minta bantuan teknisi (tidak boleh diswallpaper)
+```
+
+### Tiga aturan turunan yang WAJIB dijaga
+
+| # | Aturan | Diterapkan di |
+|:-:|:--|:--|
+| **A** | Palang **TIDAK BOLEH** terbuka kalau server menolak / tidak terjangkau | `processTap()` — `openBarrier()` dipanggil **HANYA** setelah `may_open_barrier == true` |
+| **B** | Potong berhasil tapi palang gagal ⇒ **rollback ke server** | `processTap()` → `gateApi.cardRollback()` (idempoten per `reff_no`) |
+| **C** | Kunci perangkat belum terverifikasi ⇒ tolak **sebelum kartu disentuh** | `processTap()` — penjaga `deviceReady()` (default `{ false }` = menolak) |
+
+**Invarian arsitektur relevan:** **I4** gerbang fail-closed · **I5** `kode_gate` selalu dari mapping server (`gate_sectors`), tak pernah dari payload device · **I6** anti-double-tap = server (idempotency + session + gate window), bukan counter kartu.
+
+### Perbedaan model lama vs model yang berlaku
+
+| | Model lama (24 Nov, kartu-dulu) | **Model sekarang (K-A1, 17 Des)** |
+|:--|:--|:--|
+| Sumber kebenaran saldo | value block kartu | **server** (`card_gate_balances`) |
+| Potong | tulis value block di kartu | `POST /dolan/v1/card/deduct` → HTTP |
+| Sync | async, boleh offline | **sync, wajib online** (fail-closed) |
+| Anti tap ganda | counter MIFARE di kartu | **server** (idempotency + session + jendela 5 detik) |
+| Rollback | refund ke **kartu** | **rollback ke SERVER** |
+| Gerbang offline | bisa 100% offline | **wajib online** — macet, disengaja |
+
+⭐ **Implikasi untuk pekerjaan palang:** transport palang **tidak mengubah** arsitektur ini. Yang kita kerjakan hanya **kaki I/O** agar `openBarrier()` benar-benar membuka palang — **di dalam** payung aturan A/B/C yang sudah terkunci.
 
 ## 7. Yang masih belum diketahui — & cara mendapatkannya dalam 1 perintah
 
@@ -177,7 +201,9 @@ Selesai ⇒ keluaran memuat keputusan **A / B / E** + mode port + daftar UART.
 | Izin `/dev/ttyS2` untuk app non-root | ⚠️ **QUASI-PROVEN** | app gate vendor (non-root) berhasil ⇒ kemungkinan besar |
 | `/dev/ttyS2` = port palang di tablet ini | ⚠️ **QUASI-PROVEN** | default vendor `GATE_INTERFACE_PORT`; belum dicek di tablet |
 | Arti `*TRIG{n}#` | ❌ **TIDAK DIKETAHUI** | tidak ada di kontrak ⇒ tidak dipakai di v1 |
-| Aturan klien "potong kartu dulu" | **PROVEN** (tertulis) | `Diskusi-Trial-Kartu-2026-11-24.md` §3 |
+| Aturan model lama "potong kartu dulu" (spec 24 Nov) | **PROVEN** (tertulis) — **telah digantikan** oleh K-A1 | `Diskusi-Trial-Kartu-2026-11-24.md` §3 |
+| Aturan yang berlaku: **fail-closed total** (server mati ⇒ tolak tap, palang tak buka) | **PROVEN** | `specs/2026-12-17-kartu-token-uid-server-authoritative.md` §6 (K-A1) + `GateCardCoordinator` (aturan A/B/C) |
+| Aturan A/B/C terimplementasi di `GateCardCoordinator` + `deviceReady()` default menolak | **PROVEN** | `gate/.../domain/GateCardCoordinator.kt` |
 | Library palang vendor tidak ada di repo | **PROVEN** | `find`/`nm`/`grep` pada `.corpus` + `jniLibs` |
 
 ### Koreksi terhadap analisis sebelumnya

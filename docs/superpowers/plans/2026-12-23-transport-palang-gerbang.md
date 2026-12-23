@@ -9,6 +9,8 @@
 
 **Tech Stack:** Kotlin 2.0.21 · AGP 8.7.3 · NDK 28.2 (CMake) · `java.io` + JNI/termios · minSdk 24 / targetSdk 35 · JDK 17 · Gradle 8.13.
 
+**Arsitektur acuan (WAJIB ikut):** `docs/superpowers/specs/2026-12-17-kartu-token-uid-server-authoritative.md` — **server-authoritative, nol write kartu, fail-closed total (K-A1)** ✅ implementasi selesai 18 Des 2026. Spec 24 Nov (model kartu-dulu) **sudah digantikan** untuk aturan gerbang.
+
 ---
 
 ## 💡 Konsep
@@ -93,20 +95,30 @@ Mitigasi palang nyangkut terbuka: (a) `open()` berikutnya mengirim OFF dulu, (b)
 
 Ada di **layar Setup** (bukan di layar operator), dengan konfirmasi eksplisit *"Palang akan terbuka 3 detik"*. Fungsinya: installer bisa memastikan kabel & channel benar **tanpa** perlu transaksi sungguhan. Semua eksekusi di-log.
 
-#### D6 — ⭐ Keputusan terbuka: **server mati ⇒ boleh buka atau tidak?**
+#### D6 — ⭐ Arsitektur yang berlaku: **server-authoritative, fail-closed total (K-A1)**
 
-Aturan yang tertulis dari klien (Diskusi-Trial-Kartu 24 Nov 2026 §3):
-> "ketika kartu di tap di gate dan saldo sudah berhasil terpotong dari kartu, maka dia akan menggerakkan/memutar motor/dinamo di palang gate agar terbuka."
+⭐ **Spec 24 Nov 2026 (model kartu-dulu) SUDAH DIGANTIKAN.** Acuan sekarang =
+`docs/superpowers/specs/2026-12-17-kartu-token-uid-server-authoritative.md`
+(✅ implementasi selesai 18 Des 2026). **Keputusan Aji 17 Des 2026 §6:**
 
-⭐ Aturan klien = **kartu dulu** ⇒ palang ditentukan oleh sukses di **kartu**, dan *"palang TIDAK boleh menunggu server"*.
-Implementasi kita = **server dulu** (server-authoritative, fail-closed) ⇒ kalau server mati, **tiket ditolak & palang tidak buka**.
-
-| Opsi | Isi | Konsekuensi |
+| Kode | Keputusan | Isi |
 |:-:|:--|:--|
-| **1 (rekomendasi)** | **Tetap server-authoritative** seperti sekarang | paling aman (tak ada akses gratis), tetapi harus dikomunikasikan ke operasional lokasi: *palang tidak akan terbuka saat server mati* |
-| 2 | Server-authoritative, **tapi** server mati ⇒ izinkan palang buka + audit + antrean rollback | sesuai expectation klien; risiko: tiket terjual tanpa konfirmasi server ⇒ butuh kompensasi & rekonsiliasi |
+| **K-A1** | ⭐ **fail-closed total** | Gerbang **wajib online**. Server mati ⇒ **tap ditolak, palang TIDAK buka**, pesan jujur "server tidak terjangkau". Tidak ada buffer/jatah offline |
+| **K-B3** | kartu lama hangus | saldo lama di value block ⇒ hangus, top-up ulang |
+| **K-C** | tanpa aktivasi kartu | **nol write** ke kartu — kartu hanya membawa identitas UID |
 
-❗ **Menunggu keputusan Aji** — tidak dieksekusi sebelum ada jawaban.
+**Tiga aturan turunan yang WAJIB dijaga dan TIDAK diubah oleh plan ini:**
+
+| # | Aturan | Diterapkan di |
+|:-:|:--|:--|
+| **A** | Palang **TIDAK BOLEH** terbuka kalau server menolak / tidak terjangkau | `openBarrier()` dipanggil **HANYA** setelah `may_open_barrier == true` |
+| **B** | Potong berhasil tapi palang gagal ⇒ **rollback ke server** | `gateApi.cardRollback()` (idempoten per `reff_no`) |
+| **C** | Kunci perangkat belum terverifikasi ⇒ tolak **sebelum kartu disentuh** | penjaga `deviceReady()` (default `{ false }` = menolak) |
+
+**Konsekuensi yang disengaja** (tertulis di spec §6): *"gerbang macet saat server mati. Ini konsekuensi yang disengaja demi keamanan uang."* ⇒ butuh LAN tersambung ke server lokal `192.168.2.50` untuk 99 terminal gerbang, plus **runbook fail-closed**, **supervisor** (restart server otomatis), dan **restore drill**.
+
+⭐ **Implikasi untuk plan ini:** pekerjaan palang **tidak mengubah** arsitektur tersebut. Yang kita kerjakan hanya **kaki I/O** agar `openBarrier()` benar-benar membuka palang — di dalam payung aturan A/B/C yang sudah terkunci.
+⚠️ **Tidak ada keputusan terbuka lagi di sini** — berbeda dengan spec 24 Nov yang masih menyebut model kartu-dulu.
 
 #### D6b — Sensor orang lewat (`INPUT ON/OFF`)
 
@@ -125,6 +137,7 @@ Implementasi kita = **server dulu** (server-authoritative, fail-closed) ⇒ kala
 | Pemallam | tak ada | ada (3 detik, dengan konfirmasi) |
 | Route bridge `/barrier/open` | `barrier = null` ⇒ selalu "tidak didukung" | memakai transport yang sama |
 | Perilaku fail-closed | ✅ sudah benar | ✅ tetap sama (timeout/port gagal ⇒ rollback) |
+| Arsitektur gerbang | server-authoritative + fail-closed (K-A1) | ✅ **tidak berubah** — plan ini hanya menambah kaki I/O |
 
 ---
 
