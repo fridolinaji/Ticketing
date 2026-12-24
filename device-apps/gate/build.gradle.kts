@@ -16,8 +16,9 @@ android {
         minSdk = 24
         targetSdk = 35
         // ⭐ FASE 4/4b/5 — palang gerbang (anti-ANR + auto-reconnect + setup).
-        versionCode = 5
-        versionName = "0.3.2"
+        // ⭐ Fix pairing huruf besar (Fase pairing-case) + Fase 4/4b/5 palang.
+        versionCode = 6
+        versionName = "0.3.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

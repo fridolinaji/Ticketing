@@ -15,8 +15,9 @@ android {
         applicationId = "id.mdd.ticketing.loket"
         minSdk = 24
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.1"
+                // ⭐ Fix pairing huruf besar (kode ditolak padahal baru).
+        versionCode = 5
+        versionName = "0.3.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
