@@ -5,10 +5,12 @@ namespace App\Http\Controllers\Api\Device;
 use App\Exceptions\DevicePairingException;
 use App\Http\Controllers\Controller;
 use App\Services\Audit\CryptoAuditLogger;
+use App\Models\Terminal;
 use App\Services\Device\DevicePairingService;
 use App\Support\Gate\DolanResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -73,21 +75,49 @@ class DeviceClaimController extends Controller
         } catch (DevicePairingException $e) {
             // ⭐ Error bisnis ⇒ HTTP status NYATA (401/404/409) + body JSON.
             //   `pairingCode` = 600 → 401, 404 → 404, 409 → 409.
-            $this->audit->log(
-                CryptoAuditLogger::ACTION_PAIRING_FAILED,
-                [
-                    'reason' => 'claim_failed',
-                    'sn' => $sn,
-                    'terminal_code' => $terminalCode,
-                    'source' => 'device',
-                ],
-                // ⭐ Kode pairing tidak selalu mengidentifikasi tenant ⇒ jangan
-                //  ebak merchant pertama yang kebetulan memakai kode sama.
-                null,
-                null,
-                'device',
-                $request->ip(),
-            );
+            //
+            // ⭐⭐⭐ 24 Des 2026 — kegagalAN pairing WAJIB meninggalkan jejak.
+            //   Sebelumnya `merchant_id` null ⇒ baris audit DILEWATI ⇒ seluruh
+            //   percobaan pairing gagal hilang tanpa jejak (bug lapangan ini
+            //   tidak kelihatan sampai dicek log IIS).
+            //
+            //   Aturan: jangan menebak tenant. Tenant hanya boleh dipakai kalau
+            //   `terminal_code` milik SATU merchant (tidak ambigu). Kalau ambigu
+            //   atau terminal tak dikenal ⇒ catat di log aplikasi.
+            $merchantIds = Terminal::query()
+                ->where('terminal_code', $terminalCode)
+                ->distinct()
+                ->pluck('merchant_id')
+                ->all();
+
+            $auditMerchantId = count($merchantIds) === 1 ? (int) $merchantIds[0] : null;
+
+            if ($auditMerchantId !== null) {
+                $this->audit->log(
+                    CryptoAuditLogger::ACTION_PAIRING_FAILED,
+                    [
+                        'reason' => 'claim_failed',
+                        'sn' => $sn,
+                        'terminal_code' => $terminalCode,
+                        'source' => 'device',
+                    ],
+                    $auditMerchantId,
+                    null,
+                    'device',
+                    $request->ip(),
+                );
+            }
+
+            // ⭐ Selalu catat ke log aplikasi — supaya kegagalan pairing yang
+            //   tenantnya tidak bisa dipastikan tetap bisa ditelusuri.
+            Log::warning('device.claim.gagal', [
+                'terminal_code' => $terminalCode,
+                'sn' => $sn,
+                'ip' => $request->ip(),
+                'pairing_code' => $e->pairingCode,
+                'http_status' => $e->httpStatus(),
+                'reason' => $e->getMessage(),
+            ]);
 
             return response()->json([
                 'response' => [

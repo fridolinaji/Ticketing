@@ -127,11 +127,18 @@ class DevicePairingService
             );
         }
 
-        // ⭐ 22 Des 2026: 6 digit → 8 karakter ALFANUMERIK.
-        // `Str::password($len, true, true, false, false)` ⇒ huruf + angka,
-        // TANPA simbol & TANPA spasi (default `Str::password` bisa menghasilkan
-        // `; - * / ,` + SPASI ⇒ rusak saat operator menyalin).
-        $code = Str::password(self::CODE_LENGTH, true, true, false, false);
+        // ⭐⭐⭐ 24 Des 2026 — FIX BUG LAPANGAN: kode **HURUF BESAR SAJA**,
+        // tanpa karakter ambigu (O/0, I/1).
+        //
+        // BUG: kode sebelumnya campur huruf (`Str::password`) sementara APK
+        // memaksa `value.uppercase()` sebelum mengirim ⇒ bcrypt *case-sensitive*
+        // ⇒ ~98% kode pairing ditolak 401 ⇒ operator melihat "kode sudah
+        // pernah dipakai" padahal kodenya baru.
+        //
+        // FIX: kode diterbitkan HURUF BESAR + angka tanpa karakter ambigu ⇒
+        // aman di-ketik operator, aman di-scan, dan sama persis dengan yang
+        // dikirim perangkat.
+        $code = $this->generateCode(self::CODE_LENGTH);
 
         $expiresAt = now()->addMinutes(self::TTL_MINUTES);
 
@@ -191,7 +198,7 @@ class DevicePairingService
             $matches = [];
 
             foreach ($candidates as $candidate) {
-                if (Hash::check($code, $candidate->code_hash)) {
+                if ($this->codeMatches($code, $candidate->code_hash)) {
                     $matches[] = $candidate;
                 }
             }
@@ -255,6 +262,60 @@ class DevicePairingService
     }
 
     /**
+     * ⭐ Alfabet kode pairing device.
+     *
+     * HURUF BESAR + angka, TANPA karakter ambigu:
+     * · `O` vs `0`, `I` vs `1` ⇒ sering tertukar saat diketik/dibaca.
+     * · 32 karakter ⇒ 32^8 ≈ 1,1 triliun kombinasi (cukup).
+     */
+    private const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+    /**
+     * ⭐ Generate kode pairing (huruf besar, tanpa karakter ambigu).
+     *
+     * Memakai `random_int` (CSPRNG) ⇒ tidak bisa ditebak.
+     */
+    private function generateCode(int $length): string
+    {
+        $alphabet = self::CODE_ALPHABET;
+        $max = strlen($alphabet) - 1;
+        $code = '';
+
+        for ($i = 0; $i < $length; $i++) {
+            $code .= $alphabet[random_int(0, $max)];
+        }
+
+        return $code;
+    }
+
+    /**
+     * ⭐⭐⭐ Cocokkan kode pairing dengan hash-nya — **toleran huruf besar/kecil**.
+     *
+     * Kenapa: APK Gate/Loket historically memaksa `uppercase()` ⇒ device
+     * mengirim huruf besar; sedangkan kode yang terbit sebelum 24 Des 2026 bisa
+     * campur huruf. bcrypt bersifat *case-sensitive* ⇒ tanpa toleransi ini
+     * kode yang BENAR ditolak dengan pesan "sudah pernah dipakai".
+     *
+     * ⚠️ Batas toleransi: hanya huruf besar↔kecil. Kode yang sudah terbit
+     * campur huruf **harus diterbitkan ulang** agar bisa dipakai (kasus
+     * campuran tidak bisa ditebak dari hash).
+     */
+    private function codeMatches(string $input, string $hash): bool
+    {
+        if (Hash::check($input, $hash)) {
+            return true;
+        }
+
+        foreach ([strtoupper($input), strtolower($input)] as $variant) {
+            if ($variant !== $input && Hash::check($variant, $hash)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * ⭐ CLAIM (P-A) — tukar (Kode Terminal + Kode Pairing) → kredensial device.
      *
      * BEDA dari `redeem()`: device TIDAK mengirim `kode_gate`. Server
@@ -305,7 +366,7 @@ class DevicePairingService
             $matches = [];
 
             foreach ($candidates as $candidate) {
-                if (Hash::check($code, $candidate->code_hash)) {
+                if ($this->codeMatches($code, $candidate->code_hash)) {
                     $matches[] = $candidate;
                 }
             }

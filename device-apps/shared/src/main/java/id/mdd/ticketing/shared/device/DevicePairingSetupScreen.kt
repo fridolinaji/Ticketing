@@ -21,10 +21,27 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+
+/**
+ * ⭐⭐⭐ Normalisasi input kode pairing — **huruf besar/kecil TIDAK diubah**.
+ *
+ * ⭐ REGRESI BUG LAPANGAN (24 Des 2026): versi lama memaksa `uppercase()`.
+ * Server membandingkan kode dengan bcrypt yang *case-sensitive* ⇒ kode yang
+ * DITAMPILKAN admin (bisa campur huruf) ditolak device dengan pesan
+ * "sudah pernah dipakai" padahal kodenya baru.
+ *
+ * Server kini menerbitkan kode **huruf besar saja** (tanpa O/0, I/1) dan
+ * pencocokan di server toleran huruf besar/kecil ⇒ aman di kedua sisi.
+ *
+ * Yang tetap dibuang: spasi & tanda baca (kode sering disalin dari chat).
+ */
+fun normalizePairingCodeInput(raw: String): String =
+    raw.filter { it.isLetterOrDigit() }.take(8)
 
 /**
  * Setup Gate versi Opsi A: tiga input operator, semua credential teknis
@@ -128,13 +145,19 @@ fun DeviceSetupScreen(
             value = pairingCode,
             onValueChange = { value ->
                 // ☐ Alfanumerik, tanpa simbol & tanpa spasi (aman diketik/salin).
-                pairingCode = value.uppercase().filter { it.isLetterOrDigit() }.take(8)
+                // ⭐ Huruf besar/kecil TIDAK diubah (lihat normalizePairingCodeInput).
+                pairingCode = normalizePairingCodeInput(value)
                 error = null
             },
             label = { Text("Kode Pairing *") },
             // ⭐ WAJIB Text (bukan Password): keyboard Password di Android sering
             // tanpa tombol huruf => operator tak bisa mengetik kode 8 karakter.
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+            // ⭐ `capitalization = None` ⇒ keyboard tidak memaksa huruf besar,
+            //   jadi huruf yang diketik operator tersimpan persis.
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Text,
+                capitalization = KeyboardCapitalization.None,
+            ),
             isError = pairingCode.isNotEmpty() && !pairingCodeValid,
             supportingText = {
                 Text(
