@@ -38,6 +38,7 @@ import id.mdd.ticketing.shared.gate.GateApi
 import id.mdd.ticketing.shared.gate.KeyCeremonyClient
 import id.mdd.ticketing.shared.network.ApiClientFactory
 import id.mdd.ticketing.cardreadervendor.MddNativeEngine
+import id.mdd.ticketing.cardreadervendor.UsbReaderProvider
 import id.mdd.ticketing.cardreadervendor.VenuePayloadProvider
 
 /**
@@ -56,6 +57,22 @@ class MainActivity : ComponentActivity() {
         // ⭐ P0-1 — nyalakan bridge lokal (HTTP 127.0.0.1:8xxx) supaya PWA
         //   bisa buka gerbang & cetak struk di perangkat ini.
         BridgeLauncher.start(applicationContext, BridgeLauncher.MODE_GATE)
+
+        // ⭐⭐⭐ CLAIM READER DECARD (USB Host) sendiri — WAJIB DI GATE.
+        //
+        // ⭐⭐ BUG FIELD 28 Des 2026: `UsbReaderProvider.install()` HANYA
+        //   dipanggil di app LOKET ⇒ Gate TIDAK PERNAH mendaftarkan konteks
+        //   USB reader ⇒ `dc_open` tidak pernah jalan ⇒ Gate selalu
+        //   "Kartu tidak ditemukan" walau reader sudah terpasang.
+        //
+        // ⚠️ Permission USB di Android = dialog sekali per device. Kalau
+        //   operator menolak, `requestPermission` dipanggil lagi tiap app
+        //   start supaya operator bisa menyetusnya di kemudian hari.
+        //
+        // ⚠️ Tablet harus mode USB HOST. Kalau dikabel ke PC (mode GADGET),
+        //   port USB-A mati power ⇒ reader tidak terlihat.
+        UsbReaderProvider.install(applicationContext)
+        UsbReaderProvider.requestPermission(applicationContext)
 
         // ⭐⭐ Muat harga gate dari cache lokal — dipakai untuk jalur
         // tap-kartu supaya **offline tetap bisa memotong saldo**.
@@ -199,7 +216,12 @@ private class GateViewModelFactory(
         // yang berebut perangkat yang sama.
         val engine = runCatching {
             val ctx = requireNotNull(context) { "context aplikasi tidak tersedia" }
-            MddNativeEngine(ctx.applicationContext)
+            // ⭐ WAJIB instance SHARED (28 Des 2026): dua engine native di
+            //   satu proses = dua stack native yang berebut reader & state
+            //   kartu ⇒ `20481 ERROR_MIFARE_AUTH` atau JNI abort.
+            //   Loket, bridge, dan probe sudah memakai `shared`; Gate
+            //   sebelumnya membuat instance sendiri ⇒ tidak konsisten.
+            MddNativeEngine.shared(ctx)
         }.onFailure {
             Log.e("GateFactory", "Gagal membuat engine native: ${it.message}")
         }.getOrNull()

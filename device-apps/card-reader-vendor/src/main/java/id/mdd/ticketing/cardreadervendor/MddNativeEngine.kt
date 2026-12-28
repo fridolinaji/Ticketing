@@ -659,6 +659,26 @@ class MddNativeEngine(
     private val cardMutex = java.util.concurrent.locks.ReentrantLock()
 
     /**
+     * ⭐⭐⭐ Policy deteksi kartu — mengulang anti-collision sampai deadline.
+     *
+     * 28 Des 2026: sebelumnya jalur native hanya **satu** percobaan ⇒ kartu
+     * yang diletakkan sedikit telat tidak pernah terdeteksi ⇒ "Kartu tidak
+     * ditemukan" padahal kartunya ada.
+     */
+    private val detectLoop = CardDetectLoop()
+
+    /**
+     * ⭐ Deadline paksa + single-flight untuk operasi reader yang memblokir.
+     *
+     * `dc_card_n_hex(int)` tidak punya parameter timeout ⇒ tanpa guard ini
+     * UI bisa menggantung ("error muncul lama").
+     */
+    private val detectGuard = CardDetectGuard()
+
+    /** Toleransi tambahan (ms) sebelum guard menyerah. */
+    private val detectGraceMs = 500L
+
+    /**
      * ⭐ Status terakhir yang DILOG. Dipakai supaya log `readCard` hanya
      * tercetak saat status berubah — bukan tiap polling (±400 ms).
      *
@@ -716,17 +736,57 @@ class MddNativeEngine(
         }
     }
 
-    override fun readCard(timeoutMs: Int): MddEngine.CardSnapshot? = withCardLock {
-        readCardLocked(timeoutMs)
+    override fun readCard(timeoutMs: Int): MddEngine.CardSnapshot? {
+        // ⭐⭐⭐ Deadline DIPAKSA di pemanggil (28 Des 2026).
+        //
+        // ⭐ LATAR: `dc_card_n_hex(int index)` (SDK DECARD, `BasicOper.java:116`)
+        //   TIDAK punya parameter timeout ⇒ pemanggil tidak bisa membatasi lama
+        //   tunggunya sendiri ⇒ UI bisa menggantung ("error muncul lama").
+        //   `CardDetectGuard` menegakkan batas waktu; `CardDetectLoop`
+        //   mengulang anti-collision sampai deadline.
+        //
+        // ⭐ Single-flight: tap kedua saat masih membaca ⇒ gagal CEPAT
+        //   (`readerBusy`), bukan menunggu lock selamanya.
+        val guardResult = detectGuard.runOnce(timeoutMs + detectGraceMs.toInt()) {
+            cardMutex.lock()
+            try {
+                detectLoop.run(timeoutMs) { nativeDetectAttempt() }
+            } finally {
+                cardMutex.unlock()
+            }
+        }
+        return when (guardResult) {
+            is GuardResult.Value -> when (val outcome = guardResult.value) {
+                is DetectOutcome.Found -> snapshotFor(outcome.uid)
+                is DetectOutcome.NotFound -> null
+                is DetectOutcome.ReaderUnavailable ->
+                    throw CardException.readerNotReady(outcome.reason)
+                is DetectOutcome.DriverError ->
+                    throw CardException.readFailed("Reader gagal: ${outcome.message}")
+            }
+            GuardResult.Timeout -> throw CardException.readTimeout()
+            GuardResult.Busy -> throw CardException.readerBusy()
+            is GuardResult.Failed -> throw CardException.readFailed(
+                "Reader gagal: ${guardResult.cause.javaClass.simpleName}",
+            )
+        }
     }
 
-    private fun readCardLocked(timeoutMs: Int): MddEngine.CardSnapshot? {
+    /**
+     * ⭐ SATU percobaan deteksi kartu (anti-collision).
+     *
+     * Dipanggil berulang oleh [CardDetectLoop] sampai kartu ketemu atau
+     * deadline tercapai. Isi logika ini sama dengan `readCardLocked` versi
+     * lama (resep proven: `dc_reset` → `dc_config_card(0)` → `dc_card_n_hex(1)`).
+     */
+    private fun nativeDetectAttempt(): DetectAttempt {
         // ⭐ activateLibrary() DULU: `lib` masih null pada panggilan pertama
         //   ⇒ kalau dicek lebih dulu, pustaka tak pernah termuat.
-        if (!activateLibrary()) return null
-        if (lib == null) return null
+        if (!activateLibrary()) return DetectAttempt.ReaderUnavailable("library native gagal dimuat")
+        if (lib == null) return DetectAttempt.ReaderUnavailable("library native belum siap")
+
         // ⭐⭐ Reader harus ter-open & izinnya valid sebelum baca kartu.
-        if (!ensureReaderOpen()) return null
+        if (!ensureReaderOpen()) return DetectAttempt.ReaderUnavailable("reader belum siap")
 
         // ⭐⭐⭐ Baca UID lewat DRIVER DECARD (`dc_card_n_hex`), bukan
         // `mddTicketingIsMyCardJNI`.
@@ -744,37 +804,17 @@ class MddNativeEngine(
         //    menyisakan kartu dalam state *selected*, anti-collision
         //    berikutnya SELALU balas `1003` (no card) ⇒ reader "mati" dan
         //    tidak pernah pulih walau app di-restart — karena state-nya
-        //    ada di KARTU, bukan di app (bukti operator 4 Des 2026:
-        //    "setelah klik registrasi, reader tidak mau baca kartu lagi").
-        //
-        // ✅ Resep proven: `dc_reset()` → `dc_config_card(0)` → `dc_card_n_hex(1)`
-        //    (sama dengan DecardBasicOperReaderBridge.findCard).
+        //    ada di KARTU, bukan di app (bukti operator 4 Des 2026).
         //
         // ⚠️ `dc_reset()` aman dipanggil ulang tiap polling — itu perintah
-        // "reset kartu", bukan "tutup reader".
+        //    "reset kartu", bukan "tutup reader".
         //
-        // ⭐⭐⭐ TANGGA RECOVERY BERJENJANG.
-        //
-        // Gejala lapangan (4 Des 2026): kartu tertinggal sehingga
-        // anti-collision balas `1003` terus-menerus ⇒ reader "mati" dan
-        // tidak membaca kartu lagi meski app di-restart.
-        //
-        // Tiga tingkat, dari yang paling murah:
-        //   L0 → `dc_reset()` + `dc_config_card(0)`  (resep vendor `clDetect`)
-        //   L1 → + `dc_halt()`                        (vendor `clDisconnect` —
-        //          melepas kartu dari state *selected*)
-        //   L2 → + `dc_reset_close()` lalu `dc_open()` ulang
-        //          (primitive `BasicOper.dc_reset_close()` — reset + tutup
-        //           sesi reader, Primitive ada di `BasicOper.java:405`)
-        //
-        // Tingkat naik hanya setelah beberapa polling `1003` berturut-turut
-        // ⇒ reader yang normal tidak pernah memakai langkah recovery yang
-        // lebih agresif.
-        val raw = anticollisionWithRecovery()
-        if (raw == null) {
-            Log.e(TAG, "readCard: dc_card_n_hex EXCEPTION")
-            return null
-        }
+        // ⭐⭐⭐ TANGGA RECOVERY BERJENJANG (lihat [anticollisionWithRecovery]).
+        val raw = runCatching { anticollisionWithRecovery() }.getOrElse { e ->
+            Log.e(TAG, "readCard: dc_card_n_hex EXCEPTION ${e.javaClass.simpleName}: ${e.message}")
+            return DetectAttempt.DriverError(e.message ?: "driver error")
+        } ?: return DetectAttempt.DriverError("anti-collision null")
+
         // ⚠️ Status saja dicetak — UID (identitas kartu) tidak pernah ke log.
         //
         // ⭐⭐⭐ LOG HANYA SAAT STATUS BERUBAH (bukan tiap polling).
@@ -799,7 +839,15 @@ class MddNativeEngine(
             }
         }
 
-        val uid = parseDecardUid(raw) ?: return null
+        // ⭐ Status `1003` (tidak ada kartu) ⇒ retry, bukan gagal langsung.
+        val uid = parseDecardUid(raw) ?: return DetectAttempt.NoCard
+        return DetectAttempt.Found(uid)
+    }
+
+    /**
+     * Bentuk snapshot dari UID yang sudah terbaca.
+     */
+    private fun snapshotFor(uid: ByteArray): MddEngine.CardSnapshot {
         // ⭐ Kartu berganti ⇒ saldo yang diketahui bukan lagi milik kartu ini.
         if (!lastUid.contentEquals(uid)) knownBalance = null
         lastUid = uid
@@ -808,13 +856,9 @@ class MddNativeEngine(
         lastBalance = 0
         lastCardType = 0
 
-        Log.i(
-            TAG,
-            "readCard OK — uidTerbaca=${uid != null} " +
-                "saldo=$lastBalance tipeKartu=$lastCardType",
-        )
+        Log.i(TAG, "readCard OK — uidTerbaca=true saldo=$lastBalance tipeKartu=$lastCardType")
         return MddEngine.CardSnapshot(
-            uid = uid ?: ByteArray(0),
+            uid = uid,
             balance = lastBalance,
             cardType = lastCardType,
         )
