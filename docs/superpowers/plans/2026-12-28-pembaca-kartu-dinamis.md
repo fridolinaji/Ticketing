@@ -103,9 +103,46 @@ smartcard reader dari nama produk (`Smart Card Reader`, `CCID`, `PCSC`, `MIFARE`
 
 ---
 
-## 6. Yang BELUM dikerjakan (sengaja)
+---
 
-- **Release 0.3.4** belum dibangun (menunggu verifikasi tap-kartu final di perangkat).
+## 7. VERIFIKASI SIKLUS PENUH DI PERANGKAT NYATA (T2mini, 28 Des 2026 15:37)
+
+**Alur**: top-up lewat **Loket** → tap di **Gate** → palang gagal → rollback.
+
+### Bukti log (Gate, reader DINAMIS)
+```
+ensureReaderOpen: dc_open(257b:a001) = 180      ← VID:PID dari device TERDETEKSI
+dc_config_card(0) = 0000|
+readCard: dc_card_n_hex status=0000
+readCard OK — uidTerbaca=true saldo=0 tipeKartu=0
+okhttp --> POST http://192.168.1.33:8010/dolan/v1/card/deduct
+okhttp <-- 200 OK /dolan/v1/card/deduct
+GateBarrier: Transport palang belum dipasang — palang TIDAK dibuka
+```
+UI Gate: **"Gagal (kode -1) — Palang gagal, saldo dikembalikan ke kartu."**
+
+### Bukti ledger (DB test lokal)
+| id | tipe | kode_gate | saldo sebelum → sesudah | sumber |
+|--:|:--|--:|:--|:--|
+| 37 | **topup** | 2 | 0 → 50.000 | Loket (terminal 13) |
+| 38 | **deduct** | 2 | 50.000 → 25.000 | Gate GATE01 (terminal 6) |
+| 39 | **refund** | 2 | 25.000 → 50.000 | rollback otomatis (palang gagal) |
+
+**Saldo akhir = 50.000** ⇒ tidak ada uang hilang, palang **fail-closed** ✔
+
+### Catatan setup uji ini (khusus DB lokal, BUKAN produksi)
+- Mapping `gate_sectors` terminal **13 (LOKET1)** diubah dari `product_sector 12`
+  (kode_gate 77) → **`product_sector 11` (kode_gate 2)** ⇒ Loket & Gate memakai
+  **gate yang sama**, supaya top-up benar-benar bisa dipakai Gate.
+  Mapping produksi **tidak** disentuh.
+- App **Loket** mengambil `kode_gate` dari server saat start (`dolan/v1/gate/sync`)
+  ⇒ setelah mapping diubah, app harus **restart** agar memakai gate baru.
+- Card **BB60DD9E** dipakai untuk uji ini (saldo gate 2 = 0 ⇒ 4099 Insufficient fund
+  yang **benar**, bukan bug reader).
+
+## 8. Yang BELUM dikerjakan (sengaja)
+
+- **Release 0.3.4** belum dibangun — Aji meminta **build ditahan** dulu (28 Des 2026).
 - Modul `:card-reader-nfc` belum pernah dipakai di produksi — jalur NFC **belum
   terverifikasi** di perangkat mana pun (T2mini tidak mendukungnya).
 - Jalur native write DECARD (`NativeTopUpOperations`, `MddNativeEngine.topUp/deduct`)

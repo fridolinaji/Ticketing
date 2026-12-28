@@ -166,3 +166,23 @@ Semua progress kini lewat `main.post`.
 ### Commit & test
 - `6394174` — S1 + S3 + fix thread UI.
 - Test: shared 273 · gate 85 · card-reader-vendor 157 · gate-diagnostic 8 ⇒ **523 test/varian, 0 fail**.
+
+
+---
+
+## 8. SIKLUS UANG LENGKAP (reader dinamis) — 28 Des 2026 15:37
+
+Top-up (Loket) → tap (Gate) → palang gagal → rollback, **semua di tablet nyata**:
+
+| Tahap | Bukti |
+|:--|:--|
+| Reader dibuka dinamis | `ensureReaderOpen: dc_open(257b:a001) = 180` (VID:PID dari device terdeteksi) |
+| Kartu dibaca | `dc_card_n_hex status=0000`, `uidTerbaca=true`, `saldo=0` (kartu tak pernah ditulis) |
+| Deduct | `POST /dolan/v1/card/deduct` → **200 OK** |
+| Palang | `Transport palang belum dipasang — palang TIDAK dibuka` (fail-closed) |
+| Rollback | UI: "Palang gagal, saldo dikembalikan ke kartu." |
+| Ledger | topup 0→50.000 · deduct 50.000→25.000 · refund 25.000→**50.000** (kode_gate 2) |
+
+⭐ Saldo akhir **50.000** ⇒ tidak ada uang hilang.
+⭐ Mapping `gate_sectors` terminal 13 (LOKET1) → kode_gate 2 **khusus DB test lokal**
+(lmapping produksi tidak disentuh) ⇒ Loket & Gate satu gerbang.
