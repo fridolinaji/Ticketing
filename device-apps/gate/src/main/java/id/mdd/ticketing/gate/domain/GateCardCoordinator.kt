@@ -1,6 +1,8 @@
 package id.mdd.ticketing.gate.domain
 
 import id.mdd.ticketing.shared.api.TicketingCode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * ⭐⭐⭐ ORKESTRATOR TAP KARTU — GATE (server-authoritative).
@@ -104,8 +106,24 @@ class GateCardCoordinator(
         }
 
         // ── LANGKAH 1: BACA UID SAJA (TIDAK menulis kartu) ───────────
+        //
+        // ⭐⭐⭐ 28 Des 2026 — PEMBACAAN KARTU WAJIB DI THREAD BACKGROUND.
+        //
+        // ⭐ BUKTI LAPANGAN (tablet T2mini, Gate DEBUG 0.3.3):
+        //   `dc_card_n_hex` (SDK DECARD) TIDAK punya parameter timeout ⇒
+        //   `detectLoop` mengulang anti-collision sampai deadline ⇒ antara
+        //   8 detik. Kalau itu jalan di thread pemanggil (= main thread di
+        //   app), layar gerbang BEKU 8 detik persis seperti laporan klien
+        //   ("error muncul lama"):
+        //   `I/InputDispatcher: Window '...MainActivity' spent 8052.8ms`
+        //
+        // ⇒ `withContext(Dispatchers.IO)` memindahkan seluruh operasi
+        //   blocking (native DECARD) ke thread worker ⇒ UI tetap responsif
+        //   dan operator bisa melihat status "membaca kartu...".
         val uid = try {
-            uidReader.detectUid(timeoutMs).uppercase()
+            withContext(Dispatchers.IO) {
+                uidReader.detectUid(timeoutMs).uppercase()
+            }
         } catch (e: Exception) {
             return TapOutcome(
                 state = CardGateState.Error(
