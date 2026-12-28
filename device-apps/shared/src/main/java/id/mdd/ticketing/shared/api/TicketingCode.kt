@@ -28,6 +28,12 @@ object TicketingCode {
     const val ERROR_VOID_BALANCE = 527
     const val ERROR_HOST_VALIDATION_FAILED = 1025
     const val ERROR_CARD_NOT_FOUND = 65488
+    // ⭐ 28 Des 2026 — 3 kode baru untuk kegagalan lapisan reader.
+    // Dipakai agar operator melihat PENYEBAB sebenarnya, bukan kode
+    // generik "kartu tidak valid" (5) yang menyesatkan.
+    const val ERROR_READER_NOT_READY = 65485
+    const val ERROR_READER_TIMEOUT = 65486
+    const val ERROR_READER_BUSY = 65487
     const val ERROR_UNKNOWN = 65535
     const val ERROR_INSUFFICIENT_FUND = 4099
     const val ERROR_INSUFFICIENT_FUND1 = 4107

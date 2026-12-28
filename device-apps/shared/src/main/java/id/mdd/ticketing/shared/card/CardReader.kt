@@ -143,6 +143,24 @@ class CardException(
         fun notFound(message: String = "Kartu tidak ditemukan") =
             CardException(CARD_NOT_FOUND, message)
 
+        /**
+         * ⭐ 28 Des 2026 — reader belum siap (tidak ter-enumerate / izin USB).
+         */
+        fun readerNotReady(message: String = "Reader belum siap — periksa koneksi reader lalu coba lagi.") =
+            CardException(TicketingCode.ERROR_READER_NOT_READY, message)
+
+        /**
+         * ⭐ 28 Des 2026 — pembacaan melewati batas waktu.
+         */
+        fun readTimeout(message: String = "Pembacaan kartu melebihi batas waktu — coba tap ulang.") =
+            CardException(TicketingCode.ERROR_READER_TIMEOUT, message)
+
+        /**
+         * ⭐ 28 Des 2026 — reader sedang dipakai operasi lain (single-flight).
+         */
+        fun readerBusy(message: String = "Reader sedang dipakai operasi lain — tunggu sebentar lalu tap ulang.") =
+            CardException(TicketingCode.ERROR_READER_BUSY, message)
+
         fun insufficientFund(message: String = "Saldo tidak cukup") =
             CardException(INSUFFICIENT_FUND, message)
     }
