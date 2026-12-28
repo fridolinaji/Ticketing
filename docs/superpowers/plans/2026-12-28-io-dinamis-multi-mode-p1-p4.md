@@ -39,13 +39,13 @@
 | 3.1 | `AutoBarrierTransport` dipakai ⇒ kandidat runtime + cooldown 30 detik + probe fail-safe (tutup relay) | `shared/.../AutoBarrierTransport.kt` (dipakai) | ✅ |
 | 3.2 | Probe memakai `expect_close` dari profil kalau ada | `shared/.../BarrierTransportFactory.kt` | ✅ |
 | 3.3 | Node reader dikecualikan dari kandidat palang | `gate/MainActivity.kt` | ✅ |
-| 3.4 | Banner operator "palang belum terkonfigurasi" + tombol buka manual + audit | ⏳ P3 lanjutan | ⏳ |
+| 3.4 | Banner operator "palang belum terkonfigurasi" (✅) + tombol buka manual + audit | 🟡 banner ✅ · buka manual + audit ⏳ |
 
 ## P4 — Bukti & rilis
 
 | # | Task | Status |
 |:-:|:--|:-:|
-| 4.1 | Jalankan simulator + Gate di tablet ⇒ **palang benar-benar terbuka** (jejak `*OUT1ON#`) | ⏳ |
+| 4.1 | Jalankan simulator + Gate di tablet ⇒ **palang benar-benar terbuka** (jejak `*OUT1ON#`) | ⏳ **TERBLOKIR: tablet T2mini offline** (Wi-Fi down 28 Des 20:20) |
 | 4.2 | Skenario gagal: palang diam ⇒ refund otomatis (fail-closed) | ⏳ |
 | 4.3 | Build **release 0.3.4** + bundel + checksum | ⏳ |
 | 4.4 | Dokumentasi + mirror vault | ⏳ |
@@ -70,3 +70,24 @@ $ python3 tools/barrier-sim/palang_sim.py --tcp-port 19911 --log sim.log
  "barrier":{"media":"tcp","host":"192.168.1.33","port":"19911","channel":1,
             "open_hold_ms":5000,"timeout_ms":1200}}
 ```
+
+
+---
+
+## Status P1–P3 (28 Des 2026, commit `60987ab`)
+
+**Sudah terbukti:**
+- Simulator palang: `*OUT1ON#` → `OUTPUT ON OK` (channel terlacak, jejak JSONL).
+- Rantai palang **end-to-end di JVM** terhadap server TCP sungguhan
+  (`BarrierChainEndToEndTest`, 3 test): buka → `OUTPUT ON OK`, tutup →
+  `OUTPUT OFF OK`, server diam → `null` ⇒ gagal (fail-closed).
+- Profil I/O server: whitelist + clamp + default aman; 7/7 test backend hijau.
+- Reader multi-mode: `ReaderOpenCandidates` (profil → USB auto-pick → USB
+  VID:PID → **COM/board** → hint vendor) + `ReaderProfileHolder`.
+- APK diagnostik mencoba mode `COM` (node `/dev/dc_*`) ⇒ bukti lapangan.
+
+**Test total:** 396 test/varian device (0 fail) + 7 backend.
+
+**TERBLOKIR (menunggu perangkat):** tablet T2mini offline (Wi-Fi down) ⇒ uji
+P4 di perangkat (bukti `*OUT1ON#` dari Gate ke simulator) belum bisa dijalankan.
+Server lokal (8000/8010) + simulator (19911) sudah hidup dan siap.
