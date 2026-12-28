@@ -186,3 +186,36 @@ Top-up (Loket) → tap (Gate) → palang gagal → rollback, **semua di tablet n
 ⭐ Saldo akhir **50.000** ⇒ tidak ada uang hilang.
 ⭐ Mapping `gate_sectors` terminal 13 (LOKET1) → kode_gate 2 **khusus DB test lokal**
 (lmapping produksi tidak disentuh) ⇒ Loket & Gate satu gerbang.
+
+
+---
+
+## Tambahan 28 Des 2026 (sore) — P1–P3: I/O dinamis + profil server
+
+**Commit:** `60987ab` (implementasi) · `5241736` (status plan).
+
+### Yang sudah terbukti (tanpa Gate asli)
+| Bukti | Hasil |
+|:--|:--|
+| Simulator palang (TCP relay4) | `*OUT1ON#` → `OUTPUT ON OK`, `*OUT1OFF#` → `OUTPUT OFF OK` |
+| Rantai palang end-to-end vs **server TCP sungguhan** (`BarrierChainEndToEndTest`) | buka → OK, tutup → OK, server diam → **gagal (fail-closed)** |
+| Profil I/O server (whitelist + clamp + default aman) | 7/7 backend test hijau |
+| Device test suite | shared 309 · vendor 171 · nfc 20 · bridge 106 · gate 88 · diagnostic 8 ⇒ **0 fail/error** |
+
+### Akar "Kode 5" di klien (konfirmasi dari RE vendor)
+Reader Gate asli = **SPI on-board** `/dev/dc_spi32765.0`, vendor membuka dengan
+`dc_open("COM", null, path, 115200)`. Tablet uji tidak punya reader USB ⇒ APK
+lama (hanya mode AUSB) **tidak akan pernah** membacanya. Kini mode `COM`
+masuk rantai kandidat: profil server → USB auto-pick → USB VID:PID → COM/board
+→ hint vendor. APK diagnostik juga mencoba mode `COM` ⇒ teknisi bisa membuktikan
+mode reader di perangkat asli.
+
+### Status palang di UI
+Footer operator menampilkan **"Palang: siap (ch N)"** atau
+**"Palang: belum terkonfigurasi"** ⇒ palang mati tidak diam-diam.
+
+### TERBLOKIR — P4 (uji perangkat)
+Tablet **T2mini offline** (Wi-Fi down, 28 Des ~20:20) ⇒ bukti "`*OUT1ON#` dari
+Gate menuju simulator" belum bisa dijalankan. Server lokal (8000/8010) dan
+simulator (19911) sudah hidup & siap; begitu tablet online, uji langsung
+dilanjutkan (tanpa perlu rebuild).
