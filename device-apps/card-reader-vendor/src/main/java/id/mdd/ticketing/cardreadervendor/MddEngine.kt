@@ -29,6 +29,16 @@ interface MddEngine {
     }
 
     /**
+     * ⭐⭐⭐ DYNAMIC READER (28 Des 2026) — apakah reader USB bisa dipakai?
+     *
+     * Default `true` supaya test double tidak perlu adaptasi.
+     */
+    fun isReaderAvailable(): Boolean = true
+
+    /** ⭐ Deskripsi singkat reader untuk diagnostik (tanpa data sensitif). */
+    fun readerDescription(): String = "DECARD_USB"
+
+    /**
      * ⭐⭐⭐ Jalankan operasi kartu sebagai SATU rangkaian atomik.
      *
      * ⛔ Tanpa ini, poller (scan ±400 ms) bisa menyela di tengah

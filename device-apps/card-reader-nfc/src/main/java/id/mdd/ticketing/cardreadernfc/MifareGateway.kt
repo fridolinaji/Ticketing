@@ -19,6 +19,18 @@ interface MifareGateway {
      * @param timeoutMs batas tunggu
      * @return tag yang ditemukan, atau `null` bila tidak ada
      */
+    /**
+     * ⭐⭐⭐ DYNAMIC READER (28 Des 2026) — apakah NFC bisa dipakai di
+     * perangkat ini?
+     *
+     * ⚠️ Tablet SUNMI T2mini: `NfcAdapter.isReaderOptionSupported()` =
+     * **false** (controller ROM dikonfigurasi untuk SIM/eSE) ⇒ NFC **tidak**
+     * bisa membaca MIFARE Classic di sana, walau adapter-nya ada.
+     *
+     * Default `true` supaya fake gateway di test tidak perlu adaptasi.
+     */
+    fun isAvailable(): Boolean = true
+
     @Throws(IOException::class)
     fun awaitTag(timeoutMs: Int): TagHandle?
 

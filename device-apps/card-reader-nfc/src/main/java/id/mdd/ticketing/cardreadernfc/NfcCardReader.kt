@@ -4,6 +4,7 @@ import id.mdd.ticketing.cardreadervendor.SectorKeyProvider
 import id.mdd.ticketing.shared.card.CardException
 import id.mdd.ticketing.shared.card.CardHandle
 import id.mdd.ticketing.shared.card.CardReader
+import id.mdd.ticketing.shared.card.ProbeableCardReader
 import id.mdd.ticketing.shared.card.CardTech
 import id.mdd.ticketing.shared.card.MifareLayout
 
@@ -33,7 +34,23 @@ import id.mdd.ticketing.shared.card.MifareLayout
  */
 class NfcCardReader(
     private val gateway: MifareGateway,
-) : CardReader {
+) : ProbeableCardReader {
+
+    /** ⭐ ID transport — dipakai rantai `CompositeCardReader` & diagnostik. */
+    override val id: String = "NFC_BUILTIN"
+
+    /**
+     * ⭐ NFC bisa dipakai di perangkat ini?
+     *
+     * ⭐ T2mini ⇒ **false** (`isReaderOptionSupported = false`) ⇒ rantai
+     * transport otomatis **melewati** jalur ini tanpa buang waktu.
+     */
+    override fun isAvailable(): Boolean = gateway.isAvailable()
+
+    /** ⭐ Deskripsi singkat untuk diagnostik. */
+    override fun describe(): String =
+        "NFC_BUILTIN (readerModeSupported=" + gateway.isAvailable() + ")"
+
 
     /** Sector yang sudah terautentikasi pada sesi ini. */
     private val authenticatedSectors = mutableSetOf<Int>()

@@ -43,6 +43,10 @@ import id.mdd.ticketing.shared.gate.GateApi
 import id.mdd.ticketing.shared.gate.KeyCeremonyClient
 import id.mdd.ticketing.shared.network.ApiClientFactory
 import id.mdd.ticketing.cardreadervendor.MddNativeEngine
+import id.mdd.ticketing.cardreadernfc.AndroidMifareGateway
+import id.mdd.ticketing.cardreadernfc.NfcCardReader
+import id.mdd.ticketing.cardreadernfc.NfcReaderFactory
+import id.mdd.ticketing.shared.card.ProbeableCardReader
 import id.mdd.ticketing.cardreadervendor.UsbReaderProvider
 import id.mdd.ticketing.cardreadervendor.VenuePayloadProvider
 
@@ -55,6 +59,19 @@ import id.mdd.ticketing.cardreadervendor.VenuePayloadProvider
  * State machine ada di `GateFlow` (murni, teruji tanpa perangkat).
  */
 class MainActivity : ComponentActivity() {
+
+    /**
+     * ⭐⭐⭐ PEMBACA KARTU DINAMIS (28 Des 2026, Aji).
+     *
+     * Kandidat transport ke-2: **NFC built-in**.
+     *
+     * ⚠️ Hanya disiapkan kalau perangkat benar-benar mendukung reader mode
+     * MIFARE Classic — tablet T2mini `isReaderOptionSupported = false` ⇒
+     * **tidak** ⇒ rantai transport otomatis melewati jalur ini (nol regresi
+     * untuk perangkat DECARD yang sudah terbukti).
+     */
+    @Volatile
+    private var nfcReader: ProbeableCardReader? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,6 +95,20 @@ class MainActivity : ComponentActivity() {
         //   port USB-A mati power ⇒ reader tidak terlihat.
         UsbReaderProvider.install(applicationContext)
         UsbReaderProvider.requestPermission(applicationContext)
+
+        // ⭐⭐⭐ Siapkan kandidat transport NFC (reader mode WAJIB main thread).
+        runCatching {
+            val adapter = android.nfc.NfcAdapter.getDefaultAdapter(applicationContext)
+            if (adapter != null) {
+                val factory = NfcReaderFactory(adapter, this)
+                if (factory.isReaderModeSupported()) {
+                    factory.enable()
+                    nfcReader = NfcCardReader(AndroidMifareGateway.fromFactory(factory))
+                }
+            }
+        }.onFailure {
+            Log.w("GateNfc", "siapkan NFC reader gagal: ${it.message}")
+        }
 
         // ⭐⭐ Muat harga gate dari cache lokal — dipakai untuk jalur
         // tap-kartu supaya **offline tetap bisa memotong saldo**.
@@ -153,7 +184,7 @@ class MainActivity : ComponentActivity() {
                         )
                     } else {
                         val factory = remember(settings) {
-                            GateViewModelFactory(config, settings, applicationContext)
+                            GateViewModelFactory(config, settings, applicationContext, nfcReader)
                         }
                         val vm: GateViewModel = viewModel(factory = factory)
 
@@ -207,6 +238,11 @@ private class GateViewModelFactory(
     private val config: DeviceConfig,
     private val settings: DeviceSettings,
     private val context: Context? = null,
+    /**
+     * ⭐⭐⭐ Kandidat transport ke-2 (NFC built-in) untuk rantai transport.
+     * Null ⇒ hanya DECARD_USB (perilaku lama, sudah proven).
+     */
+    private val nfcReader: ProbeableCardReader? = null,
 ) : ViewModelProvider.Factory {
 
     @Suppress("UNCHECKED_CAST")
@@ -287,6 +323,10 @@ private class GateViewModelFactory(
                 ctx,
                 engine = engine!!,
                 nativePayloadProvider = VenuePayloadProvider.lazyProvider(ctx, engine),
+                // ⭐⭐⭐ Rantai transport: kandidat ke-2 = NFC built-in (bila
+                // perangkat mendukung). Tidak ada ⇒ hanya DECARD_USB (perilaku
+                // lama yang sudah proven).
+                nfcReader = nfcReader,
             )
 
             GateCardCoordinator(

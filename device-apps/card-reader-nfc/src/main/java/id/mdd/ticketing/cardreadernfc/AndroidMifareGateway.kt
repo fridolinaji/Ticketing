@@ -21,7 +21,20 @@ import java.util.concurrent.TimeUnit
  */
 class AndroidMifareGateway(
     private val tagProvider: TagProvider,
+    /**
+     * ⭐⭐⭐ DYNAMIC READER (28 Des 2026) — apakah NFC bisa dipakai di
+     * perangkat ini? (default `true` supaya fake di test tetap jalan).
+     */
+    private val availability: () -> Boolean = { true },
 ) : MifareGateway {
+
+    /**
+     * ⭐ NFC bisa dibaca MIFARE Classic di perangkat ini?
+     *
+     * ⭐ T2mini: adapter **ada** tapi `isReaderOptionSupported = false`
+     * ⇒ **tidak** ⇒ rantai transport otomatis melewati jalur ini.
+     */
+    override fun isAvailable(): Boolean = runCatching { availability() }.getOrDefault(false)
 
     /** Sumber tag — biasanya reader mode yang diaktifkan [NfcReaderFactory]. */
     fun interface TagProvider {
@@ -101,7 +114,10 @@ class AndroidMifareGateway(
          * Tag provider yang menunggu tag lewat [NfcReaderFactory].
          */
         fun fromFactory(factory: NfcReaderFactory): AndroidMifareGateway =
-            AndroidMifareGateway { timeoutMs -> factory.awaitTag(timeoutMs) }
+            AndroidMifareGateway(
+                tagProvider = { timeoutMs -> factory.awaitTag(timeoutMs) },
+                availability = { factory.isReaderModeSupported() },
+            )
     }
 }
 
@@ -136,6 +152,17 @@ class NfcReaderFactory(
      *   dipakai; sebagai gantinya dipakai jalur **dispatch**
      *   (`NfcTagSource`), persis seperti vendor `isodepDriver`.
      */
+    /**
+     * ⭐ Reader mode MIFARE Classic didukung perangkat ini?
+     *
+     * ⭐ T2mini ⇒ **false** (controller ROM untuk SIM/eSE) ⇒ jalur NFC
+     * otomatis dilewati oleh rantai transport.
+     */
+    fun isReaderModeSupported(): Boolean {
+        val a = adapter ?: return false
+        return runCatching { a.isReaderOptionSupported }.getOrDefault(false)
+    }
+
     fun enable(): Boolean {
         val nfc = adapter ?: return false
         if (!nfc.isEnabled) return false

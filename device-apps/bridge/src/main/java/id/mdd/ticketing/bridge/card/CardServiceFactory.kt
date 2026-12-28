@@ -8,6 +8,8 @@ import id.mdd.ticketing.cardreadervendor.MddEngine
 import id.mdd.ticketing.cardreadervendor.MddNativeEngine
 import id.mdd.ticketing.cardreadervendor.NativeCardEngine
 import id.mdd.ticketing.shared.card.CardKeys
+import id.mdd.ticketing.shared.card.CompositeCardReader
+import id.mdd.ticketing.shared.card.ProbeableCardReader
 import id.mdd.ticketing.shared.card.MifareLayout
 
 /**
@@ -65,6 +67,14 @@ object CardServiceFactory {
         context: Context,
         engine: MddEngine = MddNativeEngine(context.applicationContext),
         nativePayloadProvider: (() -> String?)? = null,
+        /**
+         * ⭐⭐⭐ Kandidat transport kedua — NFC built-in (opsional).
+         *
+         * 28 Des 2026: perangkat Gate klien diklaim punya reader built-in yang
+         * belum tentu USB DECARD ⇒ rantai transport memakai beberapa kandidat.
+         * Nol ⇒ hanya DECARD_USB (perilaku lama, tetap proven).
+         */
+        nfcReader: ProbeableCardReader? = null,
     ): CardService {
         val keys = loadSectorKeys()
         val payloadSupplier = nativePayloadProvider ?: { null }
@@ -86,8 +96,25 @@ object CardServiceFactory {
             )
         }
 
+        // ⭐⭐⭐ PEMBACA KARTU DINAMIS (28 Des 2026, Aji): jangan hardcode
+        // jenis reader — susun **rantai transport** sesuai device yang dipakai.
+        //
+        // Urutan:
+        //  1. DECARD_USB (proven di tablet Loket) — **prioritas** ⇒ perangkat
+        //     yang sudah bekerja TIDAK berubah perilakunya (nol regresi).
+        //  2. NFC_BUILTIN (kalau perangkat mendukung reader mode MIFARE).
+        //
+        // Kandidat yang tidak tersedia otomatis dilewati.
+        val nfcReader: ProbeableCardReader? = null
+        val reader = CompositeCardReader(
+            buildList {
+                add(MddCardReader(engine))
+                nfcReader?.let { add(it) }
+            },
+        )
+
         return CardService(
-            reader = MddCardReader(engine),
+            reader = reader,
             keys = keys,
             // ⭐ `MddEngine` (interface) tidak punya `openVendorSession` /
             //   `topUpWithOutcome` ⇒ cast ke kontrak native-nya.

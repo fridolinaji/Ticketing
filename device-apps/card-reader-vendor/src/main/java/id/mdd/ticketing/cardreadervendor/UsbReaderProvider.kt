@@ -5,6 +5,7 @@ import android.content.Intent
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.util.Log
+import id.mdd.ticketing.shared.device.CardReaderHeuristics
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -82,6 +83,45 @@ object UsbReaderProvider {
             device.vendorId == UsbHostTransport.READER_VENDOR_ID &&
                 device.productId == UsbHostTransport.READER_PRODUCT_ID
         }
+    }
+
+    /**
+     * ⭐⭐⭐ KANDIDAT READER — **tidak hardcode** satu VID:PID.
+     *
+     * 28 Des 2026 (Aji): reader harus **dinamis** sesuai device yang dipakai.
+     * Perangkat Gate klien diklaim punya **reader built-in** ⇒ modelnya belum
+     * tentu `257B:A001` ⇒ asumsi lama membuat reader tak pernah ditemukan.
+     *
+     * ⇒_DEVICE YANG TERDETEKSI_ yang jadi target `dc_open` — bukan ID bawaan.
+     * Urutan picking:
+     *  1. Reader DECARD yang sudah proven (`257B:A001`).
+     *  2. Device USB yang *terlihat* sebagai smartcard (nama produk /
+     *     class smartcard / HID).
+     *  3. Device USB lain — tetap jadi kandidat (beberapa reader reporting
+     *     class generik `0x00`/`0xFF`).
+     *
+     * ⭐ Membaca kartu tetap jadi **pembeda** ⇒ kandidat yang bukan reader
+     * akan gagal saat `dc_card_n_hex` dan dilewati oleh rantai transport.
+     */
+    fun findCandidateReader(context: Context): UsbDevice? {
+        val manager = context.usbManagerOrNull() ?: return null
+        val devices = manager.deviceList.values
+        val known = devices.firstOrNull { device ->
+            device.vendorId == UsbHostTransport.READER_VENDOR_ID &&
+                device.productId == UsbHostTransport.READER_PRODUCT_ID
+        }
+        if (known != null) return known
+
+        return devices
+            .filter { device ->
+                CardReaderHeuristics.looksLikeSmartCardReader(
+                    vendorId = device.vendorId,
+                    productId = device.productId,
+                    productName = device.productName ?: "",
+                    manufacturerName = device.manufacturerName ?: "",
+                )
+            }
+            .minByOrNull { device -> device.interfaceCount }
     }
 
     /**

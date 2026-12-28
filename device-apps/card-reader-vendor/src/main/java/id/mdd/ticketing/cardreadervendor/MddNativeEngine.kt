@@ -608,7 +608,17 @@ class MddNativeEngine(
      * @return true kalau reader siap dibaca.
      */
     private fun ensureReaderOpen(): Boolean {
-        val device = UsbReaderProvider.findReader(context) ?: run {
+        // ⭐⭐⭐ DYNAMIC READER (28 Des 2026): pakai **kandidat reader yang
+        // terdeteksi**, bukan satu VID:PID hardcode.
+        //
+        // ⭐ ALASAN: perangkat Gate klien diklaim punya reader **built-in** ⇒
+        // modelnya belum tentu `257B:a001` ⇒ asumsi lama membuat
+        // "Kartu tidak ditemukan" selamanya di sana.
+        //
+        // ⇒ `dc_open` diarahkan ke VID:PID device yang benar-benar ada.
+        //   Kandidat yang ternyata bukan reader akan gagal saat
+        //   `dc_card_n_hex` dan dilewati rantai transport.
+        val device = UsbReaderProvider.findCandidateReader(context) ?: run {
             Log.w(TAG, "ensureReaderOpen: reader TIDAK ter-enumerate")
             return false
         }
@@ -628,13 +638,16 @@ class MddNativeEngine(
             return false
         }
 
+        // ⭐ VID:PID dari device TERDETEKSI (bukan hardcode).
+        val vidHex = "%04x".format(device.vendorId)
+        val pidHex = "%04x".format(device.productId)
         val result = runCatching {
-            BasicOper.dc_open("AUSB", context, "$READER_VID_HEX:$READER_PID_HEX:bulk:bulk", 0)
+            BasicOper.dc_open("AUSB", context, "$vidHex:$pidHex:bulk:bulk", 0)
         }.getOrElse {
             Log.e(TAG, "ensureReaderOpen: dc_open EXCEPTION ${it.javaClass.simpleName}: ${it.message}")
             -1
         }
-        Log.i(TAG, "ensureReaderOpen: dc_open = $result")
+        Log.i(TAG, "ensureReaderOpen: dc_open($vidHex:$pidHex) = $result")
         if (result > 0) {
             readerOpen = true
             // ⭐ Setipe kartu (0 = MIFARE Classic) — proven 26 Nov 2026.
@@ -724,6 +737,28 @@ class MddNativeEngine(
      *    deadlock (ReentrantLock) dan poller benar-benar terblokir selama
      *    rangkaian `findCard` → `authenticate` → `readBlock` berjalan.
      */
+    /**
+     * ⭐ Reader USB tersedia? (ter-enumerate **dan** izinnya diberikan)
+     *
+     * 28 Des 2026 — dipakai rantai transport (`CompositeCardReader`) untuk
+     * memutuskan apakah kandidat ini layak dicoba.
+     */
+    override fun isReaderAvailable(): Boolean =
+        UsbReaderProvider.isReaderReady(context)
+
+    /** ⭐ Deskripsi reader aktif untuk diagnostik (tanpa data sensitif). */
+    override fun readerDescription(): String {
+        val device = UsbReaderProvider.findCandidateReader(context)
+        return if (device == null) {
+            "DECARD_USB (tidak ada reader USB ter-enumerate)"
+        } else {
+            val vid = "%04x".format(device.vendorId)
+            val pid = "%04x".format(device.productId)
+            val izin = if (UsbReaderProvider.isReaderReady(context)) "izin=YA" else "izin=BELUM"
+            "DECARD_USB ($vid:$pid, $izin)"
+        }
+    }
+
     override fun <T> withExclusiveAccess(block: () -> T): T = withCardLock(block)
 
     /** Jalankan [block] dengan mutex kartu (aman, tanpa deadlock). */

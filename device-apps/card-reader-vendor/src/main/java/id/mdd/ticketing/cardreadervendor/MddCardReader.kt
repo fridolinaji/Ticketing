@@ -2,6 +2,7 @@ package id.mdd.ticketing.cardreadervendor
 
 import id.mdd.ticketing.shared.card.CardHandle
 import id.mdd.ticketing.shared.card.CardReader
+import id.mdd.ticketing.shared.card.ProbeableCardReader
 import id.mdd.ticketing.shared.card.CardTech
 
 /**
@@ -38,7 +39,21 @@ import id.mdd.ticketing.shared.card.CardTech
  */
 class MddCardReader(
     private val engine: MddEngine,
-) : CardReader {
+) : ProbeableCardReader {
+
+    /** ⭐ ID transport — dipakai rantai `CompositeCardReader` & diagnostik. */
+    override val id: String = "DECARD_USB"
+
+    /**
+     * ⭐ Reader USB ter-enumerate **dan** izinnya sudah diberikan?
+     *
+     * 28 Des 2026 — rantai transport memakai ini untuk deciding apakah
+     * kandidat ini layak dicoba (perangkat Gate bisa punya reader lain).
+     */
+    override fun isAvailable(): Boolean = engine.isReaderAvailable()
+
+    /** ⭐ Deskripsi reader untuk diagnostik (VID:PID + status izin). */
+    override fun describe(): String = engine.readerDescription()
 
     override fun findCard(timeoutMs: Int): CardHandle? {
         val card = engine.readCard(timeoutMs) ?: return null

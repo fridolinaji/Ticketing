@@ -142,6 +142,7 @@ dependencies {
     // tap-kartu (potong saldo di kartu) — `GateCardCoordinator` butuh
     // `CardService` yang konkret.
     implementation(project(":card-reader-vendor"))
+    implementation(project(":card-reader-nfc"))
 
     // ⭐ FASE 4 — `GateBarrierController` memakai Dispatchers.IO + timeout
     //  + auto-close (anti-ANR). Coroutines masuk lewat lifecycle, tapi

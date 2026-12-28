@@ -162,7 +162,12 @@ object NfcProbe {
             val gateway = if (readerModeEnabled) {
                 AndroidMifareGateway.fromFactory(factory)
             } else {
-                AndroidMifareGateway { timeoutMs -> NfcTagSource(context).await(timeoutMs) }
+                AndroidMifareGateway(
+                    tagProvider = { timeoutMs -> NfcTagSource(context).await(timeoutMs) },
+                    // ⭐ Jalur dispatch tidak bisa pakai reader mode ⇒ NFC tidak
+                    // dianggap "tersedia" untuk rantai transport.
+                    availability = { false },
+                )
             }
             val effectiveTimeout = if (waitForever) 300_000 else timeoutMs
             Log.i(
