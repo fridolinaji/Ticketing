@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -14,6 +15,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +57,13 @@ fun GateScreen(
      * MANA. 0 = belum diketahui / ambigu.
      */
     kodeGate: Int = 0,
+    /**
+     * ⭐⭐⭐ DIAGNOSTIK READER (28 Des 2026).
+     *
+     * Tombol kecil di footer ⇒ teknisi bisa membuka laporan kemampuan
+     * perangkat **tanpa** pairing ulang dan tanpa membuka menu tersembunyi.
+     */
+    onDiagnostics: () -> Unit = {},
 ) {
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFF10151C))) {
         // ⭐⭐⭐ Pita status kunci perangkat (di atas segalanya).
@@ -102,13 +111,24 @@ fun GateScreen(
                             Text("TAP KARTU", fontSize = 20.sp)
                         }
                     }
-                    Text(
-                        "TKL Ecopark · ${stateLabel(state)}",
-                        color = Color(0xFF78909C),
-                        fontSize = 14.sp,
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Center,
-                    )
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "TKL Ecopark · ${stateLabel(state)}",
+                            color = Color(0xFF78909C),
+                            fontSize = 14.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onDiagnostics) {
+                            Text(
+                                "Diagnostik Reader",
+                                color = Color(0xFF90CAF9),
+                                fontSize = 13.sp,
+                            )
+                        }
+                    }
                 }
             }
 

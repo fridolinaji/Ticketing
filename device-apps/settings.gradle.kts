@@ -34,6 +34,9 @@ include(":bridge")
 // ⭐ APK gate
 include(":gate")
 
+// ⭐ APK diagnostik Gate (alat lapangan, S3 28 Des 2026).
+include(":gate-diagnostic")
+
 // ⭐ APK loket
 include(":loket")
 

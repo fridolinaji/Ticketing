@@ -5,17 +5,22 @@ import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.mdd.ticketing.gate.data.GateRepository
 import id.mdd.ticketing.gate.ui.GateBarrierSetupSection
+import id.mdd.ticketing.gate.ui.GateReaderDiagnosticsDialog
+import id.mdd.ticketing.gate.ui.GateReaderDiagnosticsSection
 import id.mdd.ticketing.gate.ui.GateScreen
 import id.mdd.ticketing.gate.ui.GateViewModel
 import id.mdd.ticketing.gate.domain.CardServiceUidReader
@@ -131,12 +136,19 @@ class MainActivity : ComponentActivity() {
                             onSave = { new -> config.save(new) },
                             // ⭐ FASE 5 — seksi gerbang (khusus APK Gate).
                             barrierSection = { port, ch, hold, onChange ->
-                                GateBarrierSetupSection(
-                                    serialPort = port,
-                                    channel = ch,
-                                    openHoldMs = hold,
-                                    onChange = onChange,
-                                )
+                                Column {
+                                    GateBarrierSetupSection(
+                                        serialPort = port,
+                                        channel = ch,
+                                        openHoldMs = hold,
+                                        onChange = onChange,
+                                    )
+                                    // ⭐⭐⭐ DIAGNOSTIK READER (28 Des 2026) —
+                                    // perangkat Gate punya reader built-in ⇒
+                                    // harus bisa melaporkan kemampuannya
+                                    // sendiri (kita tidak memegang device asli).
+                                    GateReaderDiagnosticsSection()
+                                }
                             },
                         )
                     } else {
@@ -144,6 +156,9 @@ class MainActivity : ComponentActivity() {
                             GateViewModelFactory(config, settings, applicationContext)
                         }
                         val vm: GateViewModel = viewModel(factory = factory)
+
+                        // ⭐ Dialog diagnostik reader (28 Des 2026).
+                        var showDiagnostics by remember { mutableStateOf(false) }
 
                         val state by vm.state.collectAsState()
                         val keyState by vm.keyState.collectAsState()
@@ -170,7 +185,14 @@ class MainActivity : ComponentActivity() {
                             onReset = { vm.reset() },
                             // ⭐⭐⭐ Jalur tap kartu: baca → potong saldo → palang.
                             onCardTapped = { vm.onCardTapped() },
+                            // ⭐⭐⭐ Diagnostik reader — reachable juga setelah pairing.
+                            onDiagnostics = { showDiagnostics = true },
                         )
+
+                        // ⭐⭐⭐ Dialog diagnostik reader (28 Des 2026).
+                        if (showDiagnostics) {
+                            GateReaderDiagnosticsDialog(onDismiss = { showDiagnostics = false })
+                        }
                     }
                 }
             }
