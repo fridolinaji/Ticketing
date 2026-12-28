@@ -45,5 +45,7 @@
         <domain includeSubdomains="false">192.168.0.111</domain>
         <!-- ⭐ IP LAN PC dev — 23 Des 2026 (server lokal uji APK, subnet 192.168.1.x) -->
         <domain includeSubdomains="false">192.168.1.20</domain>
+        <!-- ⭐ IP LAN PC dev — 28 Des 2026 (WiFi subnet 192.168.1.x, IP PC berubah) -->
+        <domain includeSubdomains="false">192.168.1.33</domain>
     </domain-config>
 </network-security-config>

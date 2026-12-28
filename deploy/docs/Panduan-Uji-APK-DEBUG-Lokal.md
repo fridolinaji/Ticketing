@@ -26,10 +26,13 @@
 | Dipakai di | Base URL |
 |:--|:--|
 | **Emulator Android** | `http://10.0.2.2:8000/` |
-| **Tablet/HP di LAN yang sama** | `http://192.168.1.20:8000/` |
+| **Tablet/HP di LAN yang sama** | `http://192.168.1.33:8000/` (IP PC dev, 28 Des 2026 — cek ulang dengan `ip -4 addr show`) |
 | **Tablet via kabel USB** (`adb reverse tcp:8000 tcp:8000`) | `http://127.0.0.1:8000/` |
 
 Ketiganya sudah **di-whitelist** di `network_security_config` build **debug**
+⚠️ **Whitelist = IP PC saat build.** Kalau IP PC berubah, tambahkan IP baru ke
+`device-apps/{gate,loket}/src/debug/res/xml/network_security_config.xml` lalu build ulang
+APK debug — kalau tidak, Android menolak HTTP dengan "Cleartext HTTP traffic not permitted".
 (build **release** tetap HTTPS-only — itu aturan produksi).
 
 ---
@@ -73,7 +76,7 @@ adb install -r device-apps/loket/build/outputs/apk/debug/loket-debug.apk
 
 | Kolom | Isi |
 |:--|:--|
-| **Alamat Server** | `http://10.0.2.2:8000/` (emulator) atau `http://192.168.1.20:8000/` (LAN) |
+| **Alamat Server** | `http://10.0.2.2:8000/` (emulator) · `http://192.168.1.33:8000/` (LAN) · `http://127.0.0.1:8000/` (adb reverse) |
 | **Kode Terminal** | `GATE01` (untuk Gate) · `LOKET1` (untuk Loket) |
 | **Kode Pairing** | dari output `local-test-setup.php` |
 | **Nama Operator** | bebas, mis. `Aji` |
@@ -83,16 +86,53 @@ Tap **"Hubungkan ke Server"** → kalau server sehat, muncul token & shared key
 
 ---
 
+## 💰 Uji Alur Uang — Top-up (Loket) → Deduct (Gate)
+
+⭐ Ini yang **benar-benar diuji**: uang masuk lewat Loket, lalu dibelanjakan di Gate.
+Saldo **server-authoritative** dan disimpan **per `kode_gate`** ⇒ top-up harus diarahkan ke
+`kode_gate` **yang sama** dengan gerbang tempat kartu dibelanjakan.
+
+### Data uji (sudah disiapkan di DB lokal)
+
+| Item | Nilai |
+|:--|:--|
+| Kartu | `CB77F59F` (sudah terdaftar, tipe 4) |
+| Wahana / `kode_gate` | **2** (= `GATE01`) — pilih yang ini di layar top-up Loket |
+| Saldo awal bucket kode_gate 2 | **50000** (sudah di-top-up manual) |
+| Fee gate (potongan per tap) | **25000** |
+| Kuota gate | 2 tiket |
+
+### Langkah
+
+| # | Aplikasi | Aksi | Harap terlihat |
+|:-:|:--|:--|:--|
+| 1 | **Loket** | Layar top-up → pilih wahana **kode_gate 2**, kartu `CB77F59F`, nominal (mis. 50000) → konfirmasi | "Top-up berhasil", saldo naik |
+| 2 | **Gate** | Tap kartu `CB77F59F` | Saldo sebelum 50000 → setelah **25000**, "tap berhasil" |
+| 3 | **Gate** | Tap kartu yang sama lagi | Saldo 25000 → **0**, atau "saldo tidak cukup" |
+| 4 | **Loket** | Lihat saldo kartu | Saldo terpotong sesuai tap |
+
+### Kalau hasilnya "Insufficient fund" (4099)
+
+Saldo dibaca dari bucket `(kartu, kode_gate)`. Kalau top-up diarahkan ke `kode_gate` lain
+(mis. 77 = `LOKET1`), uangnya **tidak** terlihat di gate `kode_gate 2` ⇒ 4099.
+⇒ Pastikan di langkah 1 wahana yang dipilih = kode_gate **2**.
+
+### Kalau palang tidak terbuka
+
+`may_open_barrier` = true hanya kalau saldo cukup **dan** server mengizinkan.
+Palang **belum terpasang** (Fase 3 belum dikerjakan) ⇒ deduct tetap sukses, saldo tetap terpotong,
+tetapi pintu tidak terbuka. Itu normal sampai Fase 3 selesai.
+
 ## 🛠️ Kalau Ada Masalah
 
 | Gejala | Penyebab | Solusi |
 |:--|:--|:--|
 | "Tidak bisa menghubungi server" | Base URL salah / server mati | Cek `curl http://127.0.0.1:8000/api/health`, pastikan URL **diawali `http://`** + **diakhiri `/`** |
-| Cleartext HTTP ditolak | host tak ada di whitelist debug | Pakai `10.0.2.2` / `127.0.0.1` / `192.168.1.20` — jangan pakai IP lain |
+| Cleartext HTTP ditolak | host tak ada di whitelist debug | Pakai `10.0.2.2` / `127.0.0.1` / `192.168.1.33` — IP PC lain harus ditambah dulu di `network_security_config` (debug) lalu build ulang |
 | "Kode pairing salah atau kedaluwarsa" | kode dipakai atau lewat 24 jam | Jalankan ulang `local-test-setup.php` |
 | "Terminal tidak ditemukan" | kode terminal salah | Pakai `GATE01` / `LOKET1` persis |
 | "Perangkat tidak dikenali" (401) | device token lama | Hapus data app / install ulang (`adb uninstall` lalu `adb install`) |
-| Tablet tak bisa kontak `192.168.1.20` | firewall / beda WiFi | Pakai `adb reverse tcp:8000 tcp:8000` → Base URL `http://127.0.0.1:8000/` |
+| Tablet tak bisa kontak `192.168.1.33` | firewall / beda WiFi | Pakai `adb reverse tcp:8000 tcp:8000` → Base URL `http://127.0.0.1:8000/` |
 | APK label sama dengan release | salah pasang APK | Yang benar berlabel **"(DEBUG)"** di launcher |
 
 ---
