@@ -1,5 +1,7 @@
 package id.mdd.ticketing.shared.gate
 
+import id.mdd.ticketing.gate.hardware.IoProfileDto
+
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.JsonNames
 import kotlinx.serialization.Serializable
@@ -113,6 +115,13 @@ data class GateSyncData(
      * Device memakai ini untuk memilih fee saat potong saldo.
      */
     @SerialName("kode_gate") val kodeGate: Int = 0,
+    /**
+     * ⭐⭐⭐ PROFIL I/O per terminal (28 Des 2026) — konfigurasi reader & palang.
+     *
+     * ⚠️ Profil BUKAN izin buka palang — palang hanya boleh terbuka bila
+     * transaksi server mengizinkan (K-A1, fail-closed total).
+     */
+    @SerialName("io_profile") val ioProfile: IoProfileDto? = null,
 ) {
     /**
      * Fee untuk 1 `kode_gate`.

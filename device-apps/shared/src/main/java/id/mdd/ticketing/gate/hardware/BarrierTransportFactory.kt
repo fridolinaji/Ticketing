@@ -1,0 +1,193 @@
+package id.mdd.ticketing.gate.hardware
+
+import java.io.File
+
+/**
+ * ⭐⭐⭐ DISCOVERY PORT SERIAL — kandidat palang tanpa asumsi path.
+ *
+ * 28 Des 2026 (Aji): palang harus **sustain di segala kondisi** ⇒ jangan
+ * bergantung pada satu path hardcode (`/dev/ttyS2`).
+ *
+ * ⭐ Facts dari tablet uji T2mini (28 Des 2026):
+ * ```
+ * /dev/tty        (rw)
+ * /dev/ttyHSL0    (r)   ← read-only
+ * /dev/ttyHSL1    (rw)
+ * /dev/ttyHSL2    (rw)
+ * /dev/ttyHSL3    (rw)
+ * /dev/ttyS2      ✗ tidak ada di tablet ini
+ * ```
+ * ⇒ device yang **bisa** read+write = kandidat ⇒ urutan berdasarkan
+ * "ketika vendor" (`ttyS*` > `ttyHSL*` > `tty*` lain > `ttyUSB/ttyACM`).
+ */
+object SerialPortDiscovery {
+
+    /** ⭐ Port yang **tidak boleh** dipakai palang (dipakai reader board). */
+    private val READER_PATTERNS = listOf("/dev/dc_", "/dev/spidev", "/dev/dcspi")
+
+    /**
+     * ⭐ Kandidat port serial, urut dari yang paling mungkin.
+     *
+     * @param root folder device (default `/dev`) — bisa diarahkan ke temp dir saat test.
+     * @param exclude path yang sedang dipakai (mis. node reader).
+     */
+    fun candidates(
+        root: File = File("/dev"),
+        exclude: Set<String> = emptySet(),
+    ): List<String> {
+        val files = runCatching { root.listFiles() }.getOrNull() ?: return emptyList()
+        val paths = files
+            .filter { it.name.startsWith("tty") }
+            .filter { it.isFile || it.exists() }
+            .filter { path ->
+                val p = path.absolutePath
+                exclude.none { p == it } && READER_PATTERNS.none { p.startsWith(it) }
+            }
+            .map { it.absolutePath }
+
+        val writable = paths.filter { runCatching { File(it).canWrite() }.getOrDefault(false) }
+        val readable = paths.filter { runCatching { File(it).canRead() }.getOrDefault(false) }
+
+        return (writable + readable)
+            .distinct()
+            .sortedWith(
+                compareBy(
+                    { if (it.contains("ttyS")) 0 else 1 },   // UART onboard (umumnya palang)
+                    { if (it.contains("ttyUSB") || it.contains("ttyACM")) 3 else 2 },
+                    { it },
+                ),
+            )
+    }
+
+    /**
+     * ⭐ Kandidat **node reader board** (SPI/UART DECARD) untuk mode `COM`.
+     *
+     * Di Gate asli node reader ≈ `/dev/dc_spi32765.0` ⇒ pola `dc_` / `dcspi`.
+     * Node reader **tidak** boleh dipakai palang (dan sebaliknya).
+     */
+    fun boardReaderPaths(
+        root: File = File("/dev"),
+    ): List<String> {
+        val files = runCatching { root.listFiles() }.getOrNull() ?: return emptyList()
+        return files
+            .map { it.absolutePath }
+            .filter { p ->
+                READER_PATTERNS.any { p.startsWith(it) } ||
+                    (p.contains("dc") && p.contains("spi"))
+            }
+            .sorted()
+    }
+}
+
+/**
+ * ⭐⭐⭐ PABRIK KANDIDAT TRANSPORT PALANG — dari **profil** + **discovery**.
+ *
+ * ⭐ Kenapa banyak kandidat? Karena perangkat bisa berbeda (port berbeda,
+ * USB-serial vs UART onboard, palang di jaringan). `AutoBarrierTransport`
+ * sudah menangani: coba berurutan · cooldown per kandidat · fallback.
+ */
+object BarrierTransportFactory {
+
+    /**
+     * ⭐ Kandidat transport untuk sebuah profil palang.
+     *
+     * @param config profil dari server (null ⇒ default aman: `/dev/ttyS2`).
+     * @param discoveryRoot folder `/dev` untuk discovery (default `/dev`).
+     * @param exclude port yang dipakai reader.
+     */
+    fun candidates(
+        config: BarrierConfig?,
+        discoveryRoot: File = File("/dev"),
+        exclude: Set<String> = emptySet(),
+    ): List<BarrierTransport> {
+        val cfg = config ?: defaultSerialConfig()
+        return when (cfg.media) {
+            BarrierMedia.TCP -> buildList {
+                val endpoint = cfg.tcpEndpoint ?: return@buildList
+                val host = endpoint.substringBeforeLast(':')
+                val port = endpoint.substringAfterLast(':').toIntOrNull() ?: return@buildList
+                add(TcpBarrierTransport(host, port, cfg.timeoutMs))
+            }
+
+            BarrierMedia.SERIAL -> buildList {
+                val seen = linkedSetOf<String>()
+                val primary = cfg.serialPort
+                if (primary != null) seen += primary
+                // ⭐ Hint vendor (device Gate asli) — kalau belum ada di daftar.
+                seen += DEFAULT_VENDOR_PORTS
+                // ⭐ Hasil discovery — hanya yang bisa read+write.
+                seen += SerialPortDiscovery.candidates(discoveryRoot, exclude)
+                seen.forEach { path ->
+                    add(SerialBarrierTransport(path, cfg.baud, cfg.timeoutMs))
+                }
+            }
+        }
+    }
+
+    /**
+     * ⭐ Bentuk transport palang **aktif** dari profil (+ discovery).
+     *
+     * Mengembalikan `AutoBarrierTransport` ⇒:
+     *  · kandidat dihitung **saat runtime** (perangkat yang dicabut/dicolak-colak
+     *    langsung ketemu tanpa restart app),
+     *  · ada **cooldown** per kandidat yang gagal,
+     *  · **probe = perintah TUTUP relay** (fail-safe) memakai perintah & ekspektasi
+     *    dari profil kalau ada.
+     *
+     * @return null kalau tidak ada kandidat sama sekali ⇒ palang tidak aktif
+     *         (fail-closed ⇒ `503 barrier_unavailable`).
+     */
+    fun buildAuto(
+        config: BarrierConfig?,
+        probeChannel: Int = 1,
+        exclude: Set<String> = emptySet(),
+        discoveryRoot: File = File("/dev"),
+    ): BarrierTransport? {
+        val initial = candidates(config, discoveryRoot, exclude)
+        if (initial.isEmpty()) return null
+        return AutoBarrierTransport(
+            candidates = { candidates(config, discoveryRoot, exclude) },
+            probeChannel = probeChannel,
+            probe = { transport -> probeWith(transport, config, probeChannel) },
+        )
+    }
+
+    /**
+     * ⭐ Probe kandidat: kirim perintah **tutup** & cocokkan respons.
+     *
+     * Memakai `expect_close` dari profil kalau ada; kalau tidak ⇒ aturan
+     * standar `GateBarrierProtocol` (`OUTPUT OFF OK`).
+     */
+    fun probeWith(transport: BarrierTransport, config: BarrierConfig?, channel: Int): Boolean {
+        val command = config?.closeCommand ?: GateBarrierProtocol.closeCommand(channel)
+        val response = transport.send(command)
+        val expect = config?.expectClose
+        return if (!expect.isNullOrBlank()) {
+            response?.trim()?.uppercase()?.contains(expect.trim().uppercase()) == true
+        } else {
+            GateBarrierProtocol.isSuccess(response)
+        }
+    }
+
+    /** ⭐ Port default vendor (`GATE_INTERFACE_PORT` di tablet Gate asli). */
+    val DEFAULT_VENDOR_PORTS: List<String> = listOf("/dev/ttyS2")
+
+    /**
+     * ⭐ Profil default aman (dipakai kalau server tidak mengirim profil).
+     *
+     * Mengikuti setting vendor: `/dev/ttyS2` · 9600 · channel 1 · 5 detik.
+     */
+    fun defaultSerialConfig(): BarrierConfig = BarrierConfig(
+        media = BarrierMedia.SERIAL,
+        port = DEFAULT_VENDOR_PORTS.first(),
+        host = null,
+        baud = 9_600,
+        channel = 1,
+        openHoldMs = 5_000,
+        openCommand = null,
+        closeCommand = null,
+        expectOpen = null,
+        expectClose = null,
+        timeoutMs = 1_200,
+    )
+}

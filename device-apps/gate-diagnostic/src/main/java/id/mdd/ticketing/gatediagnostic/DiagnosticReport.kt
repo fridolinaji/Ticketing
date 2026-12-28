@@ -175,6 +175,13 @@ object DiagnosticReport {
         nfcLines: List<String>,
         serialLines: List<String>,
         extraNotes: List<String> = emptyList(),
+        /**
+         * ⭐⭐⭐ Hasil uji mode `COM` (reader board/SPI).
+         *
+         * Gate asli punya reader SPI on-board (`/dev/dc_spi32765.0`) ⇒
+         * diagnostik ini membuktikan mode mana yang benar-benar jalan.
+         */
+        boardLines: List<String> = emptyList(),
     ): String {
         val sb = StringBuilder()
         sb.appendLine("=== DIAGNOSTIK GATE — TICKETING WAHANA ===")
@@ -206,6 +213,9 @@ object DiagnosticReport {
         sb.appendLine()
         sb.appendLine("--- 5. PORT SERIAL (kandidat palang) ---")
         serialLines.forEach { sb.appendLine("  $it") }
+        boardLines.forEach { line ->
+            sb.appendLine(line)
+        }
         if (extraNotes.isNotEmpty()) {
             sb.appendLine()
             sb.appendLine("--- 6. CATATAN ---")

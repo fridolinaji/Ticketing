@@ -12,6 +12,7 @@ import id.mdd.ticketing.gate.domain.Operation
 import id.mdd.ticketing.shared.api.TicketingCode
 import id.mdd.ticketing.shared.device.DeviceSettings
 import id.mdd.ticketing.shared.gate.DeviceKeyReadiness
+import id.mdd.ticketing.gate.hardware.IoProfileDto
 import id.mdd.ticketing.shared.gate.GateSyncRequest
 import id.mdd.ticketing.shared.gate.KeyReadinessState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -70,6 +71,13 @@ class GateViewModel(
      * Dipakai device untuk memilih fee saat potong saldo.
      */
     private val activeGateSetter: (Int) -> Unit = {},
+    /**
+     * ⭐⭐⭐ PENYIMPAN PROFIL I/O (reader & palang) dari server.
+     *
+     * 28 Des 2026: konfigurasi I/O per perangkat datang dari `gate/sync`
+     * ⇒ perangkat berbeda tidak butuh rebuild APK.
+     */
+    private val ioProfileSetter: (IoProfileDto?) -> Unit = {},
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<GateState>(GateState.Idle)
@@ -150,6 +158,8 @@ class GateViewModel(
                     // ⭐ FASE 7 — gate milik terminal ini (0 = ambigu).
                     _kodeGate.value = result.data.kodeGate
                     activeGateSetter(result.data.kodeGate)
+                    // ⭐⭐⭐ PROFIL I/O (28 Des 2026) — reader & palang.
+                    ioProfileSetter(result.data.ioProfile)
                 }
                 is GateResult.Failure -> {
                     // Biarkan harga lama — harga 0 akan menolak semua tap.

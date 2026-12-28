@@ -5,6 +5,7 @@ import android.util.Log
 import com.decard.NDKMethod.BasicOper
 import com.medicom.dudikov.mybanklibrary.mddMoneyLib
 import com.medicom.dudikov.mybanklibrary.nativeLib
+import id.mdd.ticketing.gate.hardware.SerialPortDiscovery
 import id.mdd.ticketing.shared.card.CardException
 import id.mdd.ticketing.shared.card.ValueBlockCrc
 import id.mdd.ticketing.shared.gate.RuntimeKeyPolicy
@@ -266,6 +267,16 @@ class MddNativeEngine(
     /** ⭐ Reader sudah ter-open (hasil `dc_open` terakhir). */
     @Volatile
     private var readerOpen: Boolean = false
+
+    /**
+     * ⭐ Mode reader yang berhasil dibuka (`AUSB` / `COM`).
+     *
+     * 28 Des 2026: Gate asli pakai reader **SPI on-board** (mode `COM`),
+     * tablet uji pakai reader **USB** (mode `AUSB`) ⇒ mode aktif dicatat
+     * untuk diagnostik.
+     */
+    @Volatile
+    private var readerOpenMode: String? = null
 
     /** ⭐ Device path reader saat terakhir dibuka (deteksi re-enumerate). */
     @Volatile
@@ -631,31 +642,60 @@ class MddNativeEngine(
         }
         if (readerOpen) return true
 
-        if (!UsbReaderProvider.isReaderReady(context)) {
-            // ⭐ Izin basi (re-enumerate) ⇒ minta ulang; flag one-shot di
-            // provider karena itu di-*force*.
-            UsbReaderProvider.requestPermission(context, force = true)
-            return false
+        val attempts = ReaderOpenCandidates.build(
+            profile = ReaderProfileHolder.profile,
+            usbDevices = UsbReaderProvider.usbDevices(context).map {
+                ReaderOpenCandidates.UsbDeviceRef(it.first, it.second)
+            },
+            boardPaths = SerialPortDiscovery.boardReaderPaths(),
+        )
+
+        // ① Jalur USB — HANYA kalau device USB ada **dan** izinnya diberikan.
+        if (usbDevice != null) {
+            if (UsbReaderProvider.isReaderReady(context)) {
+                attempts.filter { it.mode == ReaderOpenCandidates.MODE_AUSB }
+                    .forEach { if (tryOpenReader(it)) return true }
+            } else {
+                // ⭐ Izin basi (re-enumerate) ⇒ minta ulang; flag one-shot di
+                //   provider karena itu di-*force*.
+                UsbReaderProvider.requestPermission(context, force = true)
+            }
         }
 
-        // ⭐ VID:PID dari device TERDETEKSI (bukan hardcode).
-        val vidHex = "%04x".format(device.vendorId)
-        val pidHex = "%04x".format(device.productId)
+        // ② ⭐ Jalur BOARD/SPI (mode COM) — TIDAK butuh izin USB.
+        //    Ini jalur Gate asli ⇒ harus tetap dicoba walau USB gagal.
+        attempts.filter { it.mode == ReaderOpenCandidates.MODE_COM }
+            .forEach { if (tryOpenReader(it)) return true }
+
+        Log.w(TAG, "ensureReaderOpen: SEMUA kandidat gagal (${attempts.size} kandidat)")
+        return false
+    }
+
+    /**
+     * ⭐ Coba satu kandidat pembuka reader.
+     */
+    private fun tryOpenReader(attempt: ReaderOpenCandidates.Attempt): Boolean {
         val result = runCatching {
-            BasicOper.dc_open("AUSB", context, "$vidHex:$pidHex:bulk:bulk", 0)
+            BasicOper.dc_open(
+                attempt.mode,
+                if (attempt.mode == ReaderOpenCandidates.MODE_COM) null else context,
+                attempt.argument,
+                attempt.baud,
+            )
         }.getOrElse {
-            Log.e(TAG, "ensureReaderOpen: dc_open EXCEPTION ${it.javaClass.simpleName}: ${it.message}")
+            Log.e(TAG, "dc_open[${attempt.label}] EXCEPTION ${it.javaClass.simpleName}: ${it.message}")
             -1
         }
-        Log.i(TAG, "ensureReaderOpen: dc_open($vidHex:$pidHex) = $result")
-        if (result > 0) {
-            readerOpen = true
-            // ⭐ Setipe kartu (0 = MIFARE Classic) — proven 26 Nov 2026.
-            runCatching { BasicOper.dc_config_card(0) }
-                .onSuccess { Log.i(TAG, "dc_config_card(0) = $it") }
-                .onFailure { Log.w(TAG, "dc_config_card gagal: ${it.message}") }
-        }
-        return readerOpen
+        Log.i(TAG, "dc_open[${attempt.label}] mode=${attempt.mode} arg=${attempt.argument} baud=${attempt.baud} = $result")
+        if (result <= 0) return false
+
+        readerOpen = true
+        readerOpenMode = attempt.mode
+        // ⭐ Setipe kartu (0 = MIFARE Classic) — proven 26 Nov 2026.
+        runCatching { BasicOper.dc_config_card(0) }
+            .onSuccess { Log.i(TAG, "dc_config_card(0) = $it") }
+            .onFailure { Log.w(TAG, "dc_config_card gagal: ${it.message}") }
+        return true
     }
 
     /**

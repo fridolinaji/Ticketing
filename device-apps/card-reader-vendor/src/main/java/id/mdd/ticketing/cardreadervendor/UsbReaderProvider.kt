@@ -86,6 +86,16 @@ object UsbReaderProvider {
     }
 
     /**
+     * ⭐ Daftar semua device USB yang ter-enumerate (vid, pid).
+     *
+     * Dipakai mesin kandidat pembuka reader (mode `AUSB`).
+     */
+    fun usbDevices(context: Context): List<Pair<Int, Int>> {
+        val manager = context.usbManagerOrNull() ?: return emptyList()
+        return manager.deviceList.values.map { it.vendorId to it.productId }
+    }
+
+    /**
      * ⭐⭐⭐ KANDIDAT READER — **tidak hardcode** satu VID:PID.
      *
      * 28 Des 2026 (Aji): reader harus **dinamis** sesuai device yang dipakai.

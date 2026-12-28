@@ -157,6 +157,9 @@ class AdminTerminalController extends Controller
             'bank_tid'         => ['nullable', 'string', 'max:50'],
             'online'           => ['nullable', 'boolean'],
             'active'           => ['nullable', 'boolean'],
+            // ⭐⭐⭐ Profil I/O (28 Des 2026) — JSON bebas (reader & palang).
+            //   Kosongkan = hapus profil (device pakai default/heuristik).
+            'io_profile'       => ['nullable', 'string', 'max:4000'],
         ]);
 
         $model->update([
@@ -168,6 +171,27 @@ class AdminTerminalController extends Controller
             'online'           => $request->boolean('online'),
             'active'           => $request->boolean('active'),
         ]);
+
+        // ⭐⭐⭐ Simpan profil I/O (kalau ada isiannya).
+        $rawProfile = trim((string) ($data['io_profile'] ?? ''));
+        if ($rawProfile !== '') {
+            $decoded = json_decode($rawProfile, true);
+            if (! is_array($decoded)) {
+                return back()
+                    ->withInput()
+                    ->withErrors(['io_profile' => 'Profil I/O harus berupa JSON yang valid.']);
+            }
+            \App\Models\TerminalIoProfile::saveForTerminal(
+                (int) $model->id,
+                (int) $model->merchant_id,
+                $decoded,
+                (int) $user->id,
+            );
+        } else {
+            \App\Models\TerminalIoProfile::query()
+                ->where('terminal_id', $model->id)
+                ->delete();
+        }
 
         return back()->with('status', 'Terminal berhasil diperbarui.');
     }

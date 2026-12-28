@@ -168,6 +168,67 @@ class DeviceProbe(private val context: Context) {
     // ---------------------------------------------------------------- NFC
 
     /** Fakta kapabilitas NFC built-in. */
+    /**
+     * ⭐⭐⭐ PROBE MODE `COM` — reader **board/SPI** (bukan USB).
+     *
+     * ⚠️ Gate asli (rekon 11 Nov 2026): reader-nya **SPI on-board** ⇒
+     * `dc_open("COM", null, "/dev/dc_spi32765.0", 115200)`.
+     * APK kita (sebelum ini) hanya mencoba mode `AUSB` ⇒ di sana reader
+     * **tidak pernah** terbaca ⇒ "Kartu tidak ditemukan" selamanya.
+     *
+     * ⇒ Diagnostik ini mencoba **semua** node kandidat board reader
+     *   (`/dev/dc_*`, `/dev/spidev*`) supaya teknisi bisa **membuktikan**
+     *   mode mana yang jalan di perangkat asli.
+     */
+    fun probeBoardReaders(): List<String> {
+        val lines = mutableListOf<String>()
+        lines += "--- 3b. UJI BUKA READER BOARD (BasicOper.dc_open COM) ---"
+
+        val candidates = boardReaderPaths()
+        if (candidates.isEmpty()) {
+            lines += "  (tidak ada node kandidat board reader: /dev/dc_*, /dev/spidev*)"
+            return lines
+        }
+
+        if (!loadDecardLibrary(lines)) return lines
+
+        candidates.forEach { path ->
+            val baud = 115_200
+            val open = runCatching {
+                BasicOper.dc_open("COM", null, path, baud)
+            }.getOrElse {
+                lines += "  $path: dc_open EXCEPTION ${it.javaClass.simpleName}: ${it.message}"
+                return@forEach
+            }
+            if (open <= 0) {
+                lines += "  $path: dc_open=$open (gagal)"
+                return@forEach
+            }
+            runCatching { BasicOper.dc_config_card(0) }
+            val raw = runCatching { BasicOper.dc_card_n_hex(1) }.getOrNull()
+            val status = raw?.take(4)
+            lines += "  $path: dc_open=$open, card=$status"
+            runCatching { BasicOper.dc_exit() }
+        }
+        return lines
+    }
+
+    /** ⭐ Kandidat node board reader (`/dev/dc_*`, `/dev/spidev*`). */
+    fun boardReaderPaths(): List<String> {
+        val dev = java.io.File("/dev")
+        val list = dev.listFiles()?.map { it.absolutePath } ?: return emptyList()
+        return list.filter { p ->
+            p.contains("/dc_") || p.contains("/dcspi") || p.startsWith("/dev/spidev")
+        }.sorted()
+    }
+
+    /** ⭐ Muat library DECARD (bila belum). */
+    private fun loadDecardLibrary(lines: MutableList<String>): Boolean {
+        val loaded = runCatching { BasicOper.loadLibrary() }.getOrDefault(false)
+        if (!loaded) lines += "  library DECARD gagal dimuat — mode COM tidak bisa diuji"
+        return loaded
+    }
+
     fun probeNfc(): List<String> {
         val lines = mutableListOf<String>()
         val adapter = runCatching { NfcAdapter.getDefaultAdapter(context) }.getOrNull()
@@ -265,9 +326,12 @@ class DeviceProbe(private val context: Context) {
                 val nfc = probeNfc()
                 postProgress("Memeriksa port serial...")
                 val serial = probeSerialPorts()
+                postProgress("Menguji reader board (mode COM)...")
+                val board = probeBoardReaders()
                 val notes = mutableListOf<String>()
-                notes += "Jalur baca Gate saat ini: DECARD USB (driver vendor, VID:PID dari device terdeteksi)."
+                notes += "Jalur baca Gate: DECARD USB (VID:PID dari device terdeteksi) + mode COM (board/SPI) bila ada node /dev/dc_*."
                 notes += "Kalau reader Gate built-in tidak bisa dibuka, informasikan hasil ini ke tim developer."
+                notes += "Hasil mode COM = dasar untuk profil reader per perangkat (tanpa rebuild APK)."
                 val text = DiagnosticReport.render(
                     deviceInfo = info,
                     devices = devices,
@@ -275,6 +339,7 @@ class DeviceProbe(private val context: Context) {
                     nfcLines = nfc,
                     serialLines = serial,
                     extraNotes = notes,
+                    boardLines = board,
                 )
                 report = text
                 main.post { onDone(text) }

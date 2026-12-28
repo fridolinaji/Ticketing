@@ -31,6 +31,11 @@ object GateBarrierInstaller {
         val channel: Int,
         /** Durasi palang terbuka sebelum ditutup otomatis (ms). */
         val openHoldMs: Long,
+        /**
+         * ⭐⭐⭐ PROFIL PALANG dari server (28 Des 2026) — media/port/baud/
+         * perintah/ekspektasi. `null` ⇒ pakai default vendor (`/dev/ttyS2`).
+         */
+        val profile: id.mdd.ticketing.gate.hardware.BarrierConfig? = null,
     )
 
     /** Status palang saat ini (untuk UI & log). */

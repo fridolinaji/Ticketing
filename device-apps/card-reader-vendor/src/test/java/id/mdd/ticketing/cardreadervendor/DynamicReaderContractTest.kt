@@ -39,12 +39,17 @@ class DynamicReaderContractTest {
     private fun providerSource(): String =
         source("src/main/java/id/mdd/ticketing/cardreadervendor/UsbReaderProvider.kt")
 
+    /** ⭐ Buang komentar ⇒ guardrail memeriksa **kode**, bukan dokumentasi. */
+    private fun stripComments(src: String): String =
+        src.replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), " ")
+            .replace(Regex("//.*"), " ")
+
     @Test
     fun `tidak ada lagi open reader dengan vid pid hardcode`() {
-        val src = engineSource()
+        val code = stripComments(engineSource())
         assertFalse(
             "masih ada dc_open dengan VID:PID hardcode 257b:a001",
-            src.contains("\"257b:a001") || src.contains("\"257B:A001"),
+            code.contains("\"257b:a001") || code.contains("\"257B:A001"),
         )
     }
 

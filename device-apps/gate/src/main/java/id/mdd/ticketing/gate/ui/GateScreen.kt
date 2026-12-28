@@ -64,6 +64,13 @@ fun GateScreen(
      * perangkat **tanpa** pairing ulang dan tanpa membuka menu tersembunyi.
      */
     onDiagnostics: () -> Unit = {},
+    /**
+     * ⭐⭐⭐ STATUS PALANG untuk operator (28 Des 2026).
+     *
+     * Palang yang belum terkonfigurasi harus **terlihat** — kalau tidak,
+     * operator mengira sistemnya rusak. `null` = tidak diketahui.
+     */
+    barrierStatusText: String? = null,
 ) {
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFF10151C))) {
         // ⭐⭐⭐ Pita status kunci perangkat (di atas segalanya).
@@ -115,12 +122,26 @@ fun GateScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            "TKL Ecopark · ${stateLabel(state)}",
-                            color = Color(0xFF78909C),
-                            fontSize = 14.sp,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "TKL Ecopark · ${stateLabel(state)}",
+                                color = Color(0xFF78909C),
+                                fontSize = 14.sp,
+                            )
+                            // ⭐⭐⭐ Status palang — operator harus tahu kalau
+                            // palang belum terkonfigurasi (fail-closed).
+                            barrierStatusText?.let { status ->
+                                Text(
+                                    status,
+                                    color = if (status.startsWith("Palang: siap")) {
+                                        Color(0xFF78909C)
+                                    } else {
+                                        Color(0xFFFFB74D)
+                                    },
+                                    fontSize = 12.sp,
+                                )
+                            }
+                        }
                         TextButton(onClick = onDiagnostics) {
                             Text(
                                 "Diagnostik Reader",

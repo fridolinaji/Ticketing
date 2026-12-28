@@ -134,6 +134,14 @@ class GateController extends Controller
             'gate_fees'            => $gateFees,
             // ⭐ FASE 7 — gate milik terminal ini (0 = ambigu/tak ada).
             'kode_gate'            => $ownKodeGate,
+            // ⭐⭐⭐ PROFIL I/O (28 Des 2026) — konfigurasi reader & palang
+            //   per perangkat. Device TIDAK rebuilding untuk model reader /
+            //   palang yang berbeda; cukup ubah profil di admin.
+            //   ⚠️ Profil BUKAN izin buka palang (tetap fail-closed K-A1).
+            'io_profile'           => \App\Models\TerminalIoProfile::forTerminal(
+                (int) $terminal->id,
+                (int) $terminal->merchant_id,
+            ),
         ];
 
         return DolanResponse::business(DolanResponse::RC_OK, 'OK', $payload);

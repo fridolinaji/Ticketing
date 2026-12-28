@@ -26,6 +26,10 @@ import id.mdd.ticketing.gate.ui.GateViewModel
 import id.mdd.ticketing.gate.domain.CardServiceUidReader
 import id.mdd.ticketing.gate.domain.GateBarrierController
 import id.mdd.ticketing.gate.domain.GateBarrierInstaller
+import id.mdd.ticketing.gate.hardware.SerialPortDiscovery
+import id.mdd.ticketing.gate.hardware.IoProfileDto
+import id.mdd.ticketing.gate.hardware.IoProfile
+import id.mdd.ticketing.gate.hardware.BarrierTransportFactory
 import id.mdd.ticketing.gate.domain.GateCardCoordinator
 import id.mdd.ticketing.gate.domain.GateFeeCache
 import id.mdd.ticketing.gate.domain.PrepaidGateCardApi
@@ -43,6 +47,7 @@ import id.mdd.ticketing.shared.gate.GateApi
 import id.mdd.ticketing.shared.gate.KeyCeremonyClient
 import id.mdd.ticketing.shared.network.ApiClientFactory
 import id.mdd.ticketing.cardreadervendor.MddNativeEngine
+import id.mdd.ticketing.cardreadervendor.ReaderProfileHolder
 import id.mdd.ticketing.cardreadernfc.AndroidMifareGateway
 import id.mdd.ticketing.cardreadernfc.NfcCardReader
 import id.mdd.ticketing.cardreadernfc.NfcReaderFactory
@@ -110,6 +115,23 @@ class MainActivity : ComponentActivity() {
             Log.w("GateNfc", "siapkan NFC reader gagal: ${it.message}")
         }
 
+        // ⭐⭐⭐ P1 — PASANG TRANSPORT PALANG (multi-media, dari profil server).
+        //
+        // ★ Sebelumnya `transportFactory` = null ⇒ palang selalu "belum
+        //   terpasang" ⇒ fail-closed ⇒ palang tidak pernah bisa membuka.
+        // ★ Sekarang: kandidat dihitung **saat runtime** (serial/TCP + auto
+        //   discovery port) ⇒ perangkat yang dicolak-colak langsung ketemu
+        //   tanpa restart app; kandidat gagal punya cooldown 30 detik.
+        // ★ Probe = perintah **TUTUP** relay (fail-safe).
+        GateBarrierInstaller.transportFactory = { settings ->
+            BarrierTransportFactory.buildAuto(
+                config = settings.profile,
+                probeChannel = settings.channel,
+                // ⭐ Node reader board (SPI) TIDAK boleh dipakai palang.
+                exclude = SerialPortDiscovery.boardReaderPaths().toSet(),
+            )
+        }
+
         // ⭐⭐ Muat harga gate dari cache lokal — dipakai untuk jalur
         // tap-kartu supaya **offline tetap bisa memotong saldo**.
         GateFeeCache.load(applicationContext)
@@ -129,16 +151,39 @@ class MainActivity : ComponentActivity() {
                     //
                     // ⚠️ Sampai Fase 3 (implementasi I/O) terpasang, transport
                     // = null ⇒ palang TIDAK aktif ⇒ fail-closed (aturan A/B/C).
+                    // ⭐⭐⭐ PROFIL I/O per perangkat (dari server `gate/sync`).
+                    var ioProfileState by remember { mutableStateOf<IoProfile?>(null) }
+
+                    // ⭐⭐⭐ Status palang untuk operator (28 Des 2026).
+                    //    Di-refresh berkala ⇒ palang yang mati/tidak terkonfigurasi
+                    //    langsung terlihat, bukan diam-diam.
+                    var barrierStatusText by remember { mutableStateOf<String?>(null) }
+                    LaunchedEffect(Unit) {
+                        while (true) {
+                            val st = GateBarrierInstaller.status()
+                            barrierStatusText = if (st.transportInstalled) {
+                                "Palang: siap (ch ${st.channel})"
+                            } else {
+                                "Palang: belum terkonfigurasi — ${st.lastError ?: "periksa Setup"}"
+                            }
+                            delay(5_000)
+                        }
+                    }
+
                     LaunchedEffect(
                         settings.gateSerialPort,
                         settings.gateChannel,
                         settings.gateOpenHoldMs,
+                        ioProfileState,
                     ) {
                         GateBarrierInstaller.apply(
                             GateBarrierInstaller.Settings(
                                 serialPort = settings.gateSerialPort,
                                 channel = settings.gateChannel,
                                 openHoldMs = settings.gateOpenHoldMs,
+                                // ⭐ Profil palang dari server (media/port/baud/
+                                //   perintah/ekspektasi). Null ⇒ default vendor.
+                                profile = ioProfileState?.barrier,
                             )
                         )
                     }
@@ -184,7 +229,11 @@ class MainActivity : ComponentActivity() {
                         )
                     } else {
                         val factory = remember(settings) {
-                            GateViewModelFactory(config, settings, applicationContext, nfcReader)
+                            GateViewModelFactory(config, settings, applicationContext, nfcReader, { dto ->
+                                val profile = dto?.let { IoProfile.from(it) }
+                                ReaderProfileHolder.set(profile?.reader)
+                                ioProfileState = profile
+                            })
                         }
                         val vm: GateViewModel = viewModel(factory = factory)
 
@@ -218,6 +267,8 @@ class MainActivity : ComponentActivity() {
                             onCardTapped = { vm.onCardTapped() },
                             // ⭐⭐⭐ Diagnostik reader — reachable juga setelah pairing.
                             onDiagnostics = { showDiagnostics = true },
+                            // ⭐⭐⭐ Status palang untuk operator (28 Des 2026).
+                            barrierStatusText = barrierStatusText,
                         )
 
                         // ⭐⭐⭐ Dialog diagnostik reader (28 Des 2026).
@@ -366,6 +417,14 @@ private class GateViewModelFactory(
             },
             // ⭐⭐⭐ FASE 7 — catat gate yang dilayani device ini ⇒ fee saat
             //   potong memakai harga bucket yang benar.
+            // ⭐⭐⭐ PROFIL I/O (reader & palang) dari server.
+            //    Setter-nya datang dari pemanggil (scope Compose) ⇒ state
+            //    profil & mode reader ikut diperbarui.
+            ioProfileSetter = { dto ->
+                val profile = dto?.let { IoProfile.from(it) }
+                ReaderProfileHolder.set(profile?.reader)
+                onIoProfile(dto)
+            },
             activeGateSetter = { kodeGate ->
                 GateFeeCache.setActiveGate(kodeGate)
             },
