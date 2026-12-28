@@ -110,3 +110,59 @@ adb -s 192.168.1.39:5555 shell input tap 170 408   # tombol "TAP KARTU"
 
 **Status test saat ini:** 🟢 **503 test/varian** (`card-reader-vendor` 157 · `shared` 261 · `gate` 85) — 0 fail/error/skipped.
 | `82ed9d3`+ | `GateCardCoordinator`: baca kartu dipindah ke `Dispatchers.IO` (UI beku 8 detik → hilang) + test `GateCardCoordinatorCardReadThreadTest` |
+
+
+---
+
+## 7. DIAGNOSTIK READER (S1 in-app + S3 APK mandiri) — 28 Des 2026
+
+### Kenapa
+Perangkat Gate diklaim punya **reader built-in**; APK Gate hanya bisa baca lewat
+reader DECARD USB `257B:A001` (**cocok eksak** di 4 tempat, termasuk path
+`dc_open` yang di-hardcode). Kita **tidak memegang** perangkat Gate asli ⇒
+perangkatnya harus **melapor kemampuannya sendiri**.
+
+### S1 — Diagnostik di dalam APK Gate (ikut build release)
+| Komponen | Isi |
+|:--|:--|
+| `shared/device/ReaderCapabilities` | model murni (tanpa Android): USB, kapabilitas NFC, port serial, pemilihan transport runtime (`DECARD_USB` → `NFC_BUILTIN`), **pesan error jujur** |
+| `shared/device/CardReaderHeuristics` | kandidat reader smartcard dari nama produk (`Smart Card Reader`, `CCID`, `PCSC`, `MIFARE`) ⇒ reader built-in model lain tidak terlewat |
+| `card-reader-vendor/AndroidDeviceCapabilitiesProbe` | probe Android (USB + NFC + `/dev/tty*`), tanpa UID/saldo/token |
+| UI Gate | tombol **"Diagnostik Reader"** di footer layar operator + section di layar Setup (device belum pairing) ⇒ **Salin** (clipboard) / **Simpan Berkas** |
+
+### S3 — APK diagnostik mandiri (`id.mdd.ticketing.gate.diagnostic`)
+- Tidak butuh server / pairing / login ⇒ bisa diinstall teknisi klien langsung di perangkat Gate asli.
+- Mencoba `dc_open` pada **setiap** USB device dengan VID:PID **yang terdeteksi** (bukan hardcode) ⇒ membuktikan apakah reader built-in bisa dibuka driver DECARD.
+- Laporan: info perangkat · daftar USB · hasil buka reader · NFC · kandidat port serial · **kesimpulan jujur**.
+
+### Bukti di tablet T2mini (28 Des 2026)
+In-app Gate:
+```
+transport aktif: DECARD_USB
+reader DECARD USB: ada (izin=true)
+NFC: adapter=true enabled=true readerModeSupported=false
+perangkat USB (3): 058f:5608 (WebCam) · 0b95:772b (AX88772B) · 257b:a001 (Smart Card Reader, izin=YA)
+```
+APK mandiri:
+```
+--- 3. UJI BUKA READER (BasicOper.dc_open) ---
+  257b:a001: dc_open=180, card=1003|无卡或无法寻到卡片   ← reader TERBUKA, kartu belum menempel
+  058f:5608: dc_open=180, card=0001|操作失败
+  0b95:772b: dc_open=180, card=FFFF|未知错误
+--- 5. PORT SERIAL (kandidat palang) ---
+  /dev/tty (rw) · /dev/ttyHSL0 (r) · /dev/ttyHSL1 (rw) · /dev/ttyHSL2 (rw) · /dev/ttyHSL3 (rw)
+```
+
+### ⭐⭐ TEMUAN PENTING — default port palang salah
+`/dev/ttyS2` (default `DeviceSettings.gateSerialPort` di repo) **TIDAK ADA** di tablet ini.
+Kandidat yang bisa read+write: **`/dev/ttyHSL1`, `/dev/ttyHSL2`, `/dev/ttyHSL3`** (`HSL0` read-only).
+⇒ Fase 3 (transport palang) **wajib** memakai port dari device nyata, bukan default hardcode.
+
+### Bug yang ditemukan & diperbaiki
+`onProgress` dipanggil dari thread background tapi menyentuh `View` ⇒
+`CalledFromWrongThreadException` ⇒ diagnostik gagal total di perangkat lapangan.
+Semua progress kini lewat `main.post`.
+
+### Commit & test
+- `6394174` — S1 + S3 + fix thread UI.
+- Test: shared 273 · gate 85 · card-reader-vendor 157 · gate-diagnostic 8 ⇒ **523 test/varian, 0 fail**.
