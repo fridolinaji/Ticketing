@@ -1,5 +1,9 @@
 package id.mdd.ticketing.gate.ui
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -16,6 +21,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,7 +78,24 @@ fun GateScreen(
      * operator mengira sistemnya rusak. `null` = tidak diketahui.
      */
     barrierStatusText: String? = null,
+    /**
+     * ⭐⭐⭐ Tes palang dari LAYAR OPERATOR (28 Des 2026).
+     *
+     * ⚠️ Dulu tombol "Tes Palang" hanya ada di layar Setup — padahal layar
+     * Setup **tidak bisa dibuka** setelah perangkat ter-pairing ⇒ teknisi
+     * tidak punya cara memverifikasi palang di lapangan. Sekarang tersedia
+     * di layar operator, DENGAN konfirmasi (area gerbang kosong).
+     *
+     * Mengembalikan pesan hasil untuk ditampilkan.
+     */
+    onTestBarrier: (suspend () -> String)? = null,
 ) {
+    // ⭐⭐⭐ State dialog tes palang.
+    var konfirmasiTes by remember { mutableStateOf(false) }
+    var tesJalan by remember { mutableStateOf(false) }
+    var hasilTes by remember { mutableStateOf<String?>(null) }
+    val scopeTes = rememberCoroutineScope()
+
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFF10151C))) {
         // ⭐⭐⭐ Pita status kunci perangkat (di atas segalanya).
         KeyStatusBanner(keyState)
@@ -149,6 +173,19 @@ fun GateScreen(
                                 fontSize = 13.sp,
                             )
                         }
+                        // ⭐⭐⭐ Tes palang (butuh konfirmasi).
+                        if (onTestBarrier != null) {
+                            TextButton(
+                                onClick = { konfirmasiTes = true },
+                                enabled = !tesJalan,
+                            ) {
+                                Text(
+                                    if (tesJalan) "Menguji..." else "Tes Palang",
+                                    color = Color(0xFF90CAF9),
+                                    fontSize = 13.sp,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -222,6 +259,48 @@ fun GateScreen(
                 primaryAction = "Coba Lagi" to onReset,
             )
         }
+    }
+
+    // ⭐⭐⭐ Dialog tes palang (operator + teknisi).
+    if (konfirmasiTes) {
+        AlertDialog(
+            onDismissRequest = { konfirmasiTes = false },
+            title = { Text("Tes Palang") },
+            text = {
+                Text(
+                    "Palang akan terbuka 3 detik lalu ditutup. " +
+                        "Pastikan area gerbang kosong.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        konfirmasiTes = false
+                        tesJalan = true
+                        scopeTes.launch {
+                            val pesan = onTestBarrier?.invoke() ?: "Tes tidak tersedia"
+                            hasilTes = pesan
+                            tesJalan = false
+                        }
+                    },
+                ) { Text("Buka") }
+            },
+            dismissButton = {
+                TextButton(onClick = { konfirmasiTes = false }) { Text("Batal") }
+            },
+        )
+    }
+
+    // ⭐⭐⭐ Hasil tes palang.
+    hasilTes?.let { pesan ->
+        AlertDialog(
+            onDismissRequest = { hasilTes = null },
+            title = { Text("Tes Palang") },
+            text = { Text(pesan) },
+            confirmButton = {
+                TextButton(onClick = { hasilTes = null }) { Text("Tutup") }
+            },
+        )
     }
 }
 

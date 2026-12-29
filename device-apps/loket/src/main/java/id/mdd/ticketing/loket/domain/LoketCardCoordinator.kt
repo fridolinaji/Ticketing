@@ -61,6 +61,33 @@ class LoketCardCoordinator(
     fun registerCard(
         timeoutMs: Int = 5000,
         cardNumber: String? = null,
+        /**
+         * ⭐⭐⭐ UID kartu yang **sudah pernah dibaca dari reader**.
+         *
+         * ⭐ **BUG LOKET 21 Des 2026 — "Kartu tidak ditemukan" (65488).**
+         * Sebelumnya registrasi **selalu** membaca ulang kartu dari reader
+         * (`detectCard` → `findCard`). Padahal:
+         *  1. UID kartu **sudah** dibaca saat kasir tap (lihat
+         *     `CardReaderPoller` → `onCard(uid, uid)`), dan
+         *  2. begitu tap selesai, operator **melepas** kartu (poller pun
+         *     menunggu kartu dicabut) ⇒ saat tombol "Daftarkan kartu ini"
+         *     ditekan, **kartu sudah tidak ada di reader** ⇒ `findCard()`
+         *     null ⇒ `CardException.notFound()` (65488).
+         *
+         * Bukti lapangan 21 Des 2026: kartu terbaca, tapi tekan
+         * "Daftarkan" → "GAGAL — Kartu tidak ditemukan — Kode 65488",
+         * dan request `card/register` **tidak pernah** terkirim.
+         *
+         * ⭐ Fill-closed tetap terjaga: UID yang dipakai tetap UID yang
+         * **benar-benar dibaca dari kartu fisik** — hanya dibaca **satu
+         * kali** (saat tap), bukan dua kali.
+         *
+         * ⭐ Kalau UID belum pernah diketahui (mis. nomor kartu **diketik**
+         * manual, bukan ditap) ⇒ tetap harus baca kartu sekarang, supaya
+         * tidak pernah mendaftarkan UID yang tidak berasal dari kartu
+         * fisik.
+         */
+        knownUidHex: String? = null,
     ): RegistrationOutcome? {
         // ⭐⭐⭐ FAIL-CLOSED — tanpa parity device↔server yang terbukti,
         // kartu tidak boleh dipakai untuk mendaftarkan UID baru.
@@ -68,6 +95,19 @@ class LoketCardCoordinator(
             throw CardException(
                 TicketingCode.DEVICE_KEY_NOT_READY,
                 "Kunci perangkat belum terverifikasi — registrasi kartu ditolak.",
+            )
+        }
+
+        // ⭐⭐⭐ UID SUDAH dibaca saat tap ⇒ **jangan** baca kartu lagi.
+        //
+        // Baca ulang = 2 sumber kebenaran untuk 1 kartu, dantha kartu
+        // sudah dilepas operator ⇒ gagal 65488. Cukup pakai UID tap.
+        val known = knownUidHex?.trim().orEmpty()
+        if (known.isNotEmpty()) {
+            return RegistrationOutcome(
+                cardUidHex = known,
+                cardNumber = cardNumber.orEmpty(),
+                balance = 0,
             )
         }
 

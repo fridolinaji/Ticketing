@@ -95,9 +95,25 @@ class NativeTopUpOperations(private val port: NativeTopUpPort) {
             port.topUp(sessionId, amount, blocks, strings, status)
         }
 
-    /** Potong saldo (tanpa cek mismatch — saldo bertambah untuk deduct). */
-    fun deduct(sessionId: Int, amount: Int): MddNativeEngine.TopUpOutcome =
-        execute(before = null, amount = amount, verifyBalance = false) { blocks, strings, status ->
+    /**
+     * ⭐⭐⭐ Potong saldo + verifikasi mismatch.
+     *
+     * ⭐ Aturan DEDUCT **berlawanan** dengan top-up:
+     * ```
+     * saldo_sebelum - amount == saldo_sesudah
+     * ```
+     *
+     * ⭐ Kenapa wajib verifikasi sendiri: **vendor TIDAK memverifikasi**.
+     * `MifareTicketingV2.deductBalanceCardTask` cuma menulis
+     * `lastCard.setBalance(iArr2[0])` — angka whatever yang dikembalikan JNI.
+     * Kalau JNI-nya diam-diam tidak memotong (mis. write value block gagal
+     * diam-diam), saldo kartu TIDAK berkurang tapi gerbang tetap membuka
+     * palang ⇒ pelanggan masuk gratis.
+     *
+     * @param before saldo kartu sebelum potong (`null` ⇒ cek mismatch dilewati).
+     */
+    fun deduct(sessionId: Int, amount: Int, before: Int? = null): MddNativeEngine.TopUpOutcome =
+        execute(before, amount, verifyBalance = true, verify = ::verifyDeduct) { blocks, strings, status ->
             port.deduct(sessionId, amount, blocks, strings, status)
         }
 
@@ -105,6 +121,7 @@ class NativeTopUpOperations(private val port: NativeTopUpPort) {
         before: Int?,
         amount: Int,
         verifyBalance: Boolean,
+        verify: (Int, Int, Int) -> Boolean = ::verifyTopUpBalance,
         call: (IntArray, Array<String?>, IntArray) -> Boolean,
     ): MddNativeEngine.TopUpOutcome {
         val blocks = IntArray(1)
@@ -132,8 +149,10 @@ class NativeTopUpOperations(private val port: NativeTopUpPort) {
             )
         }
 
+        // ⭐ Cek mismatch saldo — aturan ditentukan pemanggil
+        //   (top-up: `+amount`; deduct: `-amount`).
         if (verifyBalance && before != null && balance != null &&
-            !verifyBalance(before, balance, amount)
+            !verify(before, balance, amount)
         ) {
             return MddNativeEngine.TopUpOutcome(
                 ok = false,
@@ -153,9 +172,18 @@ class NativeTopUpOperations(private val port: NativeTopUpPort) {
         )
     }
 
-    /** ⭐ Aturan vendor: saldo lama + amount harus sama dengan saldo baru. */
-    private fun verifyBalance(before: Int, after: Int, amount: Int): Boolean =
-        before + amount == after
+    /** ⭐ Aturan vendor TOP-UP: saldo lama + amount harus sama dengan saldo baru. */
+    private fun verifyTopUpBalance(before: Int, after: Int, amount: Int): Boolean =
+        before.toLong() + amount.toLong() == after.toLong()
+
+    /**
+     * ⭐⭐⭐ Aturan DEDUCT: saldo lama **dikurangi** amount harus sama dengan
+     * saldo baru.
+     *
+     * ⭐ Pakai `Long` supaya tidak overflow saat saldo besar.
+     */
+    private fun verifyDeduct(before: Int, after: Int, amount: Int): Boolean =
+        before.toLong() - amount.toLong() == after.toLong()
 
     private fun hexError(code: Int): String = "0x%04x".format(code)
 
@@ -199,6 +227,29 @@ interface NativeCardEngine {
      * @param before saldo kartu sebelum top up (`null` ⇒ cek mismatch dilewati).
      */
     fun topUpWithOutcome(
+        sessionId: Int,
+        amount: Int,
+        before: Int?,
+    ): MddNativeEngine.TopUpOutcome
+
+    /**
+     * ⭐⭐⭐ Potong saldo + hasil kaya (saldo baru, report, kode error).
+     *
+     * ⭐ **Aturan vendor** (`MifareTicketingV2.deductBalanceCardTask`):
+     * ```
+     * findCard(...) → getCardType(...) → cardType harus 3 atau 4
+     *   → mddTicketingDeductJNI(sessionId, amount, blocks, strings, status)
+     * ```
+     * `blocks[0]` = saldo **SESUDAH** potong (vendor menulis
+     * `lastCard.setBalance(iArr2[0])`).
+     *
+     * ⭐ **Vendor TIDAK memverifikasi saldo** — dia hanya melaporkan angka
+     * yang dikembalikan JNI. Jadi **kita** yang wajib fail-closed:
+     * `saldo_sebelum - amount == saldo_sesudah`.
+     *
+     * @param before saldo kartu sebelum potong (`null` ⇒ cek mismatch dilewati).
+     */
+    fun deductWithOutcome(
         sessionId: Int,
         amount: Int,
         before: Int?,
@@ -619,26 +670,24 @@ class MddNativeEngine(
      * @return true kalau reader siap dibaca.
      */
     private fun ensureReaderOpen(): Boolean {
-        // ⭐⭐⭐ DYNAMIC READER (28 Des 2026): pakai **kandidat reader yang
-        // terdeteksi**, bukan satu VID:PID hardcode.
+        // ⭐⭐⭐ PEMBUKA READER MULTI-MODE (28 Des 2026, Aji).
         //
-        // ⭐ ALASAN: perangkat Gate klien diklaim punya reader **built-in** ⇒
-        // modelnya belum tentu `257B:a001` ⇒ asumsi lama membuat
-        // "Kartu tidak ditemukan" selamanya di sana.
+        // ⚠️⚠️ TEMUAN (rekon Gate asli 11 Nov 2026 + SDK DECARD vendor):
+        //   reader Gate asli = **SPI on-board** ⇒ `dc_open("COM", null,
+        //   "/dev/dc_spi32765.0", 115200)`. Tablet uji (T2mini) = USB ⇒
+        //   `dc_open("AUSB", ctx, "257b:a001:bulk:bulk", 0)`.
+        //   Tablet asli **tidak punya reader USB** ⇒ memakai AUSB saja
+        //   ⇒ "Kartu tidak ditemukan" selamanya ⇒ akar "Kode 5" di klien.
         //
-        // ⇒ `dc_open` diarahkan ke VID:PID device yang benar-benar ada.
-        //   Kandidat yang ternyata bukan reader akan gagal saat
-        //   `dc_card_n_hex` dan dilewati rantai transport.
-        val device = UsbReaderProvider.findCandidateReader(context) ?: run {
-            Log.w(TAG, "ensureReaderOpen: reader TIDAK ter-enumerate")
-            return false
-        }
+        // ⇒ Kandidat dibuka berurutan: profil server → USB auto-pick → USB per
+        //   device → COM/board → hint vendor. Yang berhasil = reader hidup.
 
-        // ⭐ Re-enumerate ⇒ path/handle lama tak berlaku lagi.
-        if (device.deviceName != readerOpenDeviceName) {
-            if (readerOpen) Log.i(TAG, "reader re-enumerate: $readerOpenDeviceName → ${device.deviceName}")
+        // ⭐ Re-enumerate USB ⇒ handle lama tak berlaku lagi.
+        val usbDevice = UsbReaderProvider.findCandidateReader(context)
+        if (usbDevice != null && usbDevice.deviceName != readerOpenDeviceName) {
+            if (readerOpen) Log.i(TAG, "reader re-enumerate: $readerOpenDeviceName → ${usbDevice.deviceName}")
             readerOpen = false
-            readerOpenDeviceName = device.deviceName
+            readerOpenDeviceName = usbDevice.deviceName
         }
         if (readerOpen) return true
 
@@ -905,7 +954,7 @@ class MddNativeEngine(
             Log.i(TAG, "readCard: dc_card_n_hex status=$status")
             lastLoggedStatus = status
         } else {
-            // ⭐ Heartbeat periodik (±30 detik) —operator tahu reader hidup
+            // ⭐ Heartbeat periodik (±30 detik) — operator tahu reader hidup
             // tanpa membuat buffer log meledak.
             val now = System.currentTimeMillis()
             if (now - lastHeartbeatLogAt > 30_000L) {
@@ -1304,8 +1353,26 @@ class MddNativeEngine(
         ok
     } ?: false
 
-    /** Potong saldo + hasil kaya (saldo baru, report, kode error). */
-    fun deductWithOutcome(sessionId: Int, amount: Int): TopUpOutcome {
+    /**
+     * ⭐⭐⭐ Potong saldo + hasil kaya (saldo baru, report, kode error).
+     *
+     * ⭐ Wrapper lama (tanpa saldo-sebelum) — dipakai `MddEngine.deduct()`.
+     * Cek mismatch dilewati karena saldo-before tidak diketahui.
+     */
+    fun deductWithOutcome(sessionId: Int, amount: Int): TopUpOutcome =
+        deductWithOutcome(sessionId, amount, before = null)
+
+    /**
+     * ⭐⭐⭐ Potong saldo + hasil kaya, **dengan saldo sebelum diketahui**.
+     *
+     * ⭐ Dipakai jalur gate (`CardService.deductNative`) ⇒ saldo-before
+     * diteruskan supaya mismatch **terdeteksi** (fail-closed).
+     *
+     * ⭐ Aturan vendor (`MifareTicketingV2.deductBalanceCardTask`):
+     * `findCard → getCardType (3/4) → mddTicketingDeductJNI`, dan
+     * `blocks[0]` = saldo **sesudah** potong.
+     */
+    override fun deductWithOutcome(sessionId: Int, amount: Int, before: Int?): TopUpOutcome {
         val port = nativeTopUpPort()
             ?: return TopUpOutcome(
                 ok = false,
@@ -1315,7 +1382,7 @@ class MddNativeEngine(
                 error = "library ticketing belum aktif",
             )
         val outcome = withCardLock {
-            NativeTopUpOperations(port).deduct(sessionId, amount)
+            NativeTopUpOperations(port).deduct(sessionId, amount, before)
         }
         if (outcome.ok) {
             outcome.balance?.let { knownBalance = it }

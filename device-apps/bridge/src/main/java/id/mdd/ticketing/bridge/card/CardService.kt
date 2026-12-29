@@ -333,6 +333,22 @@ class CardService(
     /**
      * Potong saldo (mis. pembayaran tiket).
      *
+     * ⭐⭐⭐ **Dua jalur** (parity dengan [topUp]):
+     *  - **native** (`libmdd-lib.so` → `mddTicketingDeductJNI`) — dipakai
+     *    kalau engine native terpasang **dan** payload venue tersedia.
+     *  - **DECARD** (lama) — dipakai kalau native tidak tersedia ⇒ fallback
+     *    aman, jalur lama tidak pernah dimatikan.
+     *
+     * ⭐ **Kenapa native wajib jadi jalur utama:**
+     * penulisan value block lewat `dc_write_hex` **terbukti GAGAL `FFFF` di
+     * SEMUA kartu** — termasuk kartu venue yang top-up native-nya **berhasil**
+     * (`mddTicketingBalanceTopupJNI` → `0x9000`). Jadi jalur DECARD untuk
+     * deduct **tidak pernah benar-benar memotong saldo**.
+     *
+     * ⭐ **Fail-closed**: vendor TIDAK memverifikasi saldo potong, jadi kita
+     * yang cek `saldo_sebelum - amount == saldo_sesudah`. Kalau tidak sama ⇒
+     * `CardException` (palang TIDAK boleh terbuka).
+     *
      * @param amount Nominal (integer minor unit — TIDAK boleh float).
      * @param timeoutMs Timeout pencarian kartu.
      * @param block Blok target (default = value block utama).
@@ -345,12 +361,122 @@ class CardService(
         block: Int? = null,
         expectedUidHex: String? = null,
     ): CardRead {
+        val native = nativeEngine
+        val payload = native?.let { nativePayloadProvider() }
+
+        // ⭐ Tanpa engine native ATAU tanpa payload venue ⇒ **jalur lama**
+        //   (DECARD) tetap dipakai ⇒ fallback aman.
+        if (native == null || payload.isNullOrBlank()) {
+            return deductDecard(amount, timeoutMs, block, expectedUidHex)
+        }
+
+        return deductNative(native, payload, amount, timeoutMs, block, expectedUidHex)
+    }
+
+    /**
+     * ⭐⭐⭐ Jalur **NATIVE** — potong lewat `mddTicketingDeductJNI`.
+     *
+     * ⭐ Meniru [topUpNative] persis: baca → cek UID → native → cek mismatch
+     *   → lepas kartu.
+     */
+    private fun deductNative(
+        native: NativeCardEngine,
+        payload: String,
+        amount: Int,
+        timeoutMs: Int,
+        block: Int?,
+        expectedUidHex: String?,
+    ): CardRead {
+        require(amount > 0) { "Nominal potong harus > 0" }
+
+        val targetBlock = block ?: MifareLayout.MAIN_VALUE_BLOCK
+
+        // ⭐ (a) Baca saldo SEBELUM potong ⇒ `before` diketahui (cek mismatch)
+        //     + UID terkunci sebelum ada penulisan.
+        val before = session.readBalance(timeoutMs, targetBlock)
+        val uidHex = before.handle.uidHex()
+        assertUidMatches(uidHex, expectedUidHex)
+
+        // ⭐ (b) Native deduct WAJIB di dalam sesi vendor yang sudah dibuka.
+        //   `openVendorSession` dipanggil **TEPAT SEKALI** per operasi.
+        val outcome: TopUpOutcome = try {
+            native.withExclusiveAccess {
+                val opened = native.openVendorSession(payload)
+                if (!opened.ok) {
+                    throw CardException(
+                        CardException.MIFARE_WRITE,
+                        "Sesi kartu vendor gagal dibuka: ${opened.error ?: "tidak diketahui"}",
+                    )
+                }
+                native.deductWithOutcome(nativeSessionId(), amount, before.balance)
+            }
+        } finally {
+            // ⭐ Lepas kartu supaya tidak tertinggal *selected*
+            //   (gejala lapangan: anti-collision `1003`).
+            runCatching { native.releaseCard() }
+        }
+
+        // ⭐ (c) Native gagal ⇒ lempar, jangan karang saldo.
+        if (!outcome.ok) {
+            throw CardException(
+                CardException.MIFARE_WRITE,
+                "Deduct native gagal: ${outcome.error ?: "tidak diketahui"}",
+            )
+        }
+
+        val newBalance = outcome.balance
+            ?: throw CardException(
+                CardException.MIFARE_WRITE,
+                "Deduct native tidak mengembalikan saldo",
+            )
+
+        // ⭐ (d) Cek mismatch saldo — aturan DEDUCT:
+        //   `saldo_sebelum - amount == saldo_sesudah`.
+        //   Vendor tidak memverifikasi ⇒ **kita** yang fail-closed.
+        if (newBalance.toLong() != before.balance.toLong() - amount.toLong()) {
+            throw CardException(
+                CardException.MIFARE_WRITE,
+                "Mismatch saldo setelah deduct native (sebelum ${before.balance}, " +
+                    "sesudah $newBalance, potong $amount)",
+            )
+        }
+
+        // ⭐ Cek UID ulang — best effort (kartu bisa diganti di tengah).
+        verifyUidAfterNative(expectedUidHex, targetBlock)
+
+        // ⭐ (e) Counter tidak tersedia dari native ⇒ ambil dari value block
+        //   yang sudah dibaca di (a) — jangan karang angka.
+        return CardRead(
+            uidHex = uidHex,
+            balance = newBalance,
+            counter = before.counter,
+        )
+    }
+
+    /**
+     * ⭐⭐⭐ Jalur **DECARD** (lama) — tulis value block sendiri.
+     */
+    private fun deductDecard(
+        amount: Int,
+        timeoutMs: Int,
+        block: Int?,
+        expectedUidHex: String?,
+    ): CardRead {
+        // ⭐ Cek UID **SEBELUM** memotong (parity dengan `topUpDecard`,
+        //   bug F8.2e). Kalau kartu yang tertukar ter-tap, saldo akan
+        //   berkurang di kartu yang salah DAN hilang dari kartu yang benar.
+        if (expectedUidHex != null) {
+            val before = session.readBalance(timeoutMs, block ?: MifareLayout.MAIN_VALUE_BLOCK)
+            assertUidMatches(before.handle.uidHex(), expectedUidHex)
+        }
+
         val balance = if (block != null) {
             session.deduct(amount, timeoutMs = timeoutMs, block = block)
         } else {
             session.deduct(amount, timeoutMs = timeoutMs)
         }
 
+        // Pemeriksaan ulang — tetap dijaga (kartu bisa diganti di tengah).
         assertUidMatches(balance.handle.uidHex(), expectedUidHex)
 
         return CardRead(

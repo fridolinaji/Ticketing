@@ -48,6 +48,39 @@ class LoketCardCoordinatorServerTest {
         )
     }
 
+    // ═══════════════════════════════════════════════════════════════════
+    // ⭐ REGRESI BUG 21 Des 2026 — 65488 "Kartu tidak ditemukan"
+    // ═══════════════════════════════════════════════════════════════════
+
+    @Test
+    fun `registrasi dengan uid dari tap tidak membaca kartu lagi`() {
+        val reader = FakeCardReader(initialBalance = 100_000)
+
+        val outcome = coordinator(reader).registerCard(
+            cardNumber = "6281000000030009",
+            knownUidHex = "4B0502B9112233",
+        )
+
+        assertNotNull("registrasi harus berhasil", outcome)
+        assertEquals("UID harus memakai uid dari tap", "4B0502B9112233", outcome!!.cardUidHex)
+        assertEquals(
+            "⛔ reader TIDAK boleh disentuh lagi (kartu sudah dilepas operator)",
+            0,
+            reader.detectCalls,
+        )
+    }
+
+    @Test
+    fun `registrasi tanpa uid dari tap tetap membaca kartu fisik`() {
+        val reader = FakeCardReader(initialBalance = 100_000)
+
+        val outcome = coordinator(reader).registerCard(cardNumber = "6281000000030010")
+
+        assertNotNull("registrasi harus berhasil", outcome)
+        assertEquals("UID harus dari pembacaan kartu", "4B0502B9112233", outcome!!.cardUidHex)
+        assertEquals("reader harus dibaca", 1, reader.detectCalls)
+    }
+
     @Test
     fun `registrasi tidak menulis ke kartu`() {
         val reader = FakeCardReader(initialBalance = 100_000)

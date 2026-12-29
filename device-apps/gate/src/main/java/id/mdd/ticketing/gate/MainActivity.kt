@@ -5,6 +5,9 @@ import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -269,6 +272,14 @@ class MainActivity : ComponentActivity() {
                             onDiagnostics = { showDiagnostics = true },
                             // ⭐⭐⭐ Status palang untuk operator (28 Des 2026).
                             barrierStatusText = barrierStatusText,
+                            // ⭐⭐⭐ Tes palang dari layar operator (28 Des 2026).
+                            //    I/O blocking ⇒ harus di thread I/O, bukan main.
+                            onTestBarrier = {
+                                withContext(Dispatchers.IO) {
+                                    val r = GateBarrierInstaller.test()
+                                    if (r.ok) "Tes berhasil — ${r.message}" else "Tes GAGAL — ${r.message}"
+                                }
+                            },
                         )
 
                         // ⭐⭐⭐ Dialog diagnostik reader (28 Des 2026).
@@ -294,6 +305,13 @@ private class GateViewModelFactory(
      * Null ⇒ hanya DECARD_USB (perilaku lama, sudah proven).
      */
     private val nfcReader: ProbeableCardReader? = null,
+    /**
+     * ⭐⭐⭐ PROFIL I/O dari server (reader & palang) — 28 Des 2026.
+     *
+     * Diteruskan ke ViewModel ⇒ profil tersimpan di app ⇒ transport palang
+     * & mode reader dipasang ulang sesuai perangkat.
+     */
+    private val onIoProfile: (IoProfileDto?) -> Unit = {},
 ) : ViewModelProvider.Factory {
 
     @Suppress("UNCHECKED_CAST")

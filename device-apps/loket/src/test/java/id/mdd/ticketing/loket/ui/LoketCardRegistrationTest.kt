@@ -194,6 +194,18 @@ class LoketCardRegistrationTest {
         deviceReady = { deviceReady },
     )
 
+    /** Koordinator dengan reader yang dikontrol test. */
+    private fun coordinatorWith(
+        reader: FakeReader,
+        deviceReady: Boolean = true,
+    ) = LoketCardCoordinator(
+        cardService = CardService(
+            reader = reader,
+            keys = CardKeys(),
+        ),
+        deviceReady = { deviceReady },
+    )
+
     private fun viewModel(
         api: PrepaidApi,
         coordinator: LoketCardCoordinator?,
@@ -272,6 +284,62 @@ class LoketCardRegistrationTest {
 
         assertEquals("⛔ server tidak boleh dipanggil", 0, api.registerCalls)
         assertFalse("flag registering harus dimatikan", vm.registeringCard.value)
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // ⭐⭐⭐ REGRESI BUG 21 Des 2026 — "Kartu tidak ditemukan" (65488)
+    //
+    // Skenario lapangan: kasir TAP kartu ⇒ UID terbaca ⇒ operator
+    // MELEPAS kartu ⇒ lalu menekan "Daftarkan kartu ini".
+    //
+    // Versi lama: registrasi membaca kartu LAGI dari reader ⇒ kartu
+    // sudah tidak ada ⇒ 65488 ⇒ `card/register` tidak pernah terkirim.
+    // Versi baru: pakai UID hasil tap ⇒ registrasi tetap jalan.
+    // ═══════════════════════════════════════════════════════════════════
+
+    @Test
+    fun `kartu ditap lalu dilepas - registrasi tetap jalan tanpa baca kartu lagi`() = runTest(dispatcher) {
+        val api = FakeRegisterApi()
+        // ⭐ Reader sudah KOSONG — kartu dilepas operator setelah tap.
+        val reader = FakeReader(cardAbsent = true)
+        val vm = viewModel(api, coordinatorWith(reader), dispatcher)
+
+        // Kasir tap kartu ⇒ UID terbaca dari reader.
+        vm.onCardRead("4B0502B9112233", uid = "4B0502B9112233")
+        advanceUntilIdle()
+
+        vm.registerCard()
+        advanceUntilIdle()
+
+        assertEquals(
+            "server harus dipanggil: UID sudah diketahui dari tap",
+            1,
+            api.registerCalls,
+        )
+        assertEquals("UID hasil tap yang dikirim", "4B0502B9112233", api.lastRegisteredUid)
+        assertFalse("flag registering harus dimatikan", vm.registeringCard.value)
+    }
+
+    @Test
+    fun `nomor diketik manual tanpa tap - registrasi tetap wajib baca kartu fisik`() = runTest(dispatcher) {
+        val api = FakeRegisterApi()
+        // Reader kosong ⇒ tidak ada UID dari kartu fisik.
+        val reader = FakeReader(cardAbsent = true)
+        val vm = viewModel(api, coordinatorWith(reader), dispatcher)
+
+        // Kasir mengetik nomor (bukan tap) ⇒ tidak ada UID dari reader.
+        vm.onCardTyped("4B0502B9112233")
+        advanceUntilIdle()
+
+        vm.registerCard()
+        advanceUntilIdle()
+
+        assertEquals(
+            "⛔ tanpa UID dari reader, server TIDAK boleh dipanggil",
+            0,
+            api.registerCalls,
+        )
+        assertTrue("harus error", vm.state.value is LoketState.Error)
     }
 
     @Test

@@ -301,6 +301,20 @@
             </intent-filter>
         </receiver>
 
+        <!-- ⭐⭐⭐ Probe DUMP KARTU MASTER — READ-ONLY (15 Des 2026, Fase 3).
+             Membaca kartu venue/master (mis. CB77F59F) dan mengekstrak blok 4/5/6
+             untuk membandingkan sidik jari dengan venue triple lokal.
+             TIDAK ada write apa pun. Kartu stock sacrificial dan target venue
+             aktif 54082C39 otomatis ditolak oleh guard di dalam probe.
+             `adb shell am broadcast -a id.mdd.ticketing.cardreadervendor.MASTER_CARD_DUMP_PROBE` -->
+        <receiver
+            android:name="id.mdd.ticketing.cardreadervendor.MasterCardDumpProbe$ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="id.mdd.ticketing.cardreadervendor.MASTER_CARD_DUMP_PROBE" />
+            </intent-filter>
+        </receiver>
+
 
         <!-- ⭐⭐⭐ Probe AUTH KUNCI TURUNAN (10 Des 2026).
              Menguji apakah kartu persona personalisasi di level trailer:

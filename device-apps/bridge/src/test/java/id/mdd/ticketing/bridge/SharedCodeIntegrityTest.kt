@@ -57,7 +57,14 @@ class SharedCodeIntegrityTest {
             //   selalu `1003` ⇒ reader macet (gejala lapangan 4 Des 2026).
             //   Default = no-op ⇒ test double tidak berubah.
             "shared/src/main/java/id/mdd/ticketing/shared/card/CardReader.kt" to
-                "355284025fd7fb93f3575d22538bbc5d90fb60a4bd4ae113a9bb0fe68c2e07d9",
+                // ⭐⭐⭐ Diperbarui 28 Des 2026 — fix pembacaan kartu Gate.
+                //   Ditambah **satu blok factory** saja:
+                //   `CardException.readerNotReady()` / `readTimeout()` /
+                //   `readerBusy()` ⇒ 3 penyebab kegagalan reader punya
+                //   kode & pesan sendiri (65485 / 65486 / 65487) —
+                //   sebelumnya semua dipaksa jadi "kartu tidak ditemukan".
+                //   TIDAK ada logika baca/tulis kartu yang berubah.
+                "4d5910aea08945f323e67643c3d83c94e10705075ded3ec7cd81bbbd0d698cac",
             // ⭐ Diperbarui 25 Nov 2026 — T-4: `block` diteruskan ke
             //   `signedWithCounter()` + parameter `block` di readBalance/topUp/deduct.
             //
@@ -183,8 +190,34 @@ class SharedCodeIntegrityTest {
             //   Fail-closed TIDAK berubah: aktivasi gagal ⇒ registrasi
             //   tidak lanjut ke server.
             //   Cover oleh `NativeCardActivatorTest` + `LoketNativeActivationTest`.
+            // ⭐⭐⭐ Diperbarui 16 Des 2026 — Fase 2 "fungsi deduct gate".
+            //   `CardService.deduct()` sekarang **dual-path**, parity dengan
+            //   `topUp()`:
+            //   - **native** (`mddTicketingDeductJNI`) ⇒ jalur utama;
+            //   - **DECARD** (lama) ⇒ fallback kalau engine/payload absen.
+            //
+            //   ⭐ Kenapa wajib: penulisan value block lewat `dc_write_hex`
+            //     **terbukti GAGAL `FFFF` di SEMUA kartu** — termasuk kartu
+            //     venue yang top-up native-nya **berhasil** (`0x9000`).
+            //     Jadi jalur DECARD untuk deduct **tidak pernah benar-benar
+            //     memotong saldo** ⇒ gerbang membuka palang tanpa potong.
+            //
+            //   ⭐ Fail-closed: vendor TIDAK memverifikasi saldo potong
+            //     (`MifareTicketingV2.deductBalanceCardTask` cuma menulis
+            //     `lastCard.setBalance(iArr2[0])`). Jadi kita cek sendiri:
+            //     `saldo_sebelum - amount == saldo_sesudah` ⇒ kalau tidak
+            //     sama, `CardException` (palang TIDAK boleh terbuka).
+            //
+            //   ⭐ Perbaikan parity (bug F8.2e): `deductDecard` kini cek UID
+            //     **SEBELUM** memotong — sebelumnya cek AFTER, jadi kartu
+            //     tertukar sempat kehilangan saldo.
+            //
+            //   ⭐ TIDAK ada perubahan pada: `read()`, `topUp()`,
+            //     `topUpDecard()`, `topUpNative()`, `activator`, `detectCard()`,
+            //     dan seluruh logika value block/MAC/counter.
+            //     Cover oleh `CardServiceNativeDeductTest` (11 test).
             "bridge/src/main/java/id/mdd/ticketing/bridge/card/CardService.kt" to
-                "e53215d97405b1aa19877e7aee9a7298b78ff9f2084c0d9585d8766f4afc3749",
+                "97e6d3b9d27bc65190a9d3802d396977aaeaf41bcca151a49ee51a1ef219e6f5",
             // ⭐ Ditambahkan 25 Nov 2026 — F8.1. `CardGateFlow` memuat aturan
             //   "palang hanya boleh dibuka setelah deduct sukses" ⇒ wajib
             //   tamper-proof.

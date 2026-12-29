@@ -73,6 +73,8 @@ class CardServiceNativeTopUpTest {
             private set
         var topUpCalls: Int = 0
             private set
+        var deductCalls: Int = 0
+            private set
         var releaseCalls: Int = 0
             private set
 
@@ -105,6 +107,24 @@ class CardServiceNativeTopUpTest {
             return outcome ?: MddNativeEngine.TopUpOutcome(
                 ok = true,
                 balance = (before ?: 0) + amount,
+                report = "RPT",
+                errorCode = 0,
+                error = null,
+            )
+        }
+
+        override fun deductWithOutcome(
+            sessionId: Int,
+            amount: Int,
+            before: Int?,
+        ): MddNativeEngine.TopUpOutcome {
+            deductCalls++
+            lastSessionId = sessionId
+            lastAmount = amount
+            lastBefore = before
+            return outcome ?: MddNativeEngine.TopUpOutcome(
+                ok = true,
+                balance = (before ?: 0) - amount,
                 report = "RPT",
                 errorCode = 0,
                 error = null,
