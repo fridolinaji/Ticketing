@@ -2,6 +2,8 @@ package id.mdd.ticketing.gate.data
 
 import id.mdd.ticketing.shared.gate.GateApi
 import id.mdd.ticketing.shared.api.ApiErrorMapper
+import id.mdd.ticketing.shared.gate.GateBarrierEventData
+import id.mdd.ticketing.shared.gate.GateBarrierEventRequest
 import id.mdd.ticketing.shared.gate.GateCode
 import id.mdd.ticketing.shared.gate.GateSyncData
 import id.mdd.ticketing.shared.gate.GateSyncRequest
@@ -45,6 +47,27 @@ class GateRepository(private val api: GateApi) {
      */
     suspend fun sync(request: GateSyncRequest): GateResult<GateSyncData> =
         call { api.sync(request) }
+
+    /**
+     * ⭐⭐⭐ Catat peristiwa palang di server (P3.4 — 28 Des 2026).
+     *
+     * Dipakai untuk **buka manual** (operator) & **tes palang** (teknisi) —
+     * dua-duanya membuka palang tanpa potong saldo, jadi harus ada jejak
+     * di server (siapa, gerbang mana, jam berapa, berhasil atau tidak).
+     *
+     * ⭐ Endpoint ini **tidak pernah** menjadi izin buka palang — palang
+     *   tetap hanya boleh terbuka karena `dolan/v1/card/deduct`.
+     */
+    suspend fun barrierEvent(
+        terminal: String,
+        event: String,
+        ok: Boolean,
+    ): GateResult<GateBarrierEventData> =
+        call {
+            api.barrierEvent(
+                GateBarrierEventRequest(terminal = terminal, event = event, ok = ok),
+            )
+        }
 
     private suspend fun <T> call(
         block: suspend () -> id.mdd.ticketing.shared.api.ApiEnvelope<T>,

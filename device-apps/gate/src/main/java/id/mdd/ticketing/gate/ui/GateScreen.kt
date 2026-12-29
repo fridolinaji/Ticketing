@@ -89,12 +89,28 @@ fun GateScreen(
      * Mengembalikan pesan hasil untuk ditampilkan.
      */
     onTestBarrier: (suspend () -> String)? = null,
+    /**
+     * ⭐⭐⭐ **BUKA PALANG MANUAL** (P3.4 — 28 Des 2026).
+     *
+     * Palang terbuka **tanpa** potong saldo — dipakai operator saat
+     * pelanggan minta bantuan / kartu bermasalah. Wajib konfirmasi eksplisit
+     * (area gerbang kosong) ⇒ tidak ters tak sengaja.
+     *
+     * Mengembalikan pesan hasil untuk ditampilkan.
+     */
+    onManualOpenBarrier: (suspend () -> String)? = null,
 ) {
     // ⭐⭐⭐ State dialog tes palang.
     var konfirmasiTes by remember { mutableStateOf(false) }
     var tesJalan by remember { mutableStateOf(false) }
     var hasilTes by remember { mutableStateOf<String?>(null) }
     val scopeTes = rememberCoroutineScope()
+
+    // ⭐⭐⭐ State dialog buka manual (P3.4).
+    var konfirmasiManual by remember { mutableStateOf(false) }
+    var manualJalan by remember { mutableStateOf(false) }
+    var hasilManual by remember { mutableStateOf<String?>(null) }
+    val scopeManual = rememberCoroutineScope()
 
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFF10151C))) {
         // ⭐⭐⭐ Pita status kunci perangkat (di atas segalanya).
@@ -182,6 +198,20 @@ fun GateScreen(
                                 Text(
                                     if (tesJalan) "Menguji..." else "Tes Palang",
                                     color = Color(0xFF90CAF9),
+                                    fontSize = 13.sp,
+                                )
+                            }
+                        }
+                        // ⭐⭐⭐ BUKA MANUAL (P3.4) — palang tanpa potong saldo.
+                        // Operator diberi tahu: ini jalur pintas ⇒ ada jejak audit.
+                        if (onManualOpenBarrier != null) {
+                            TextButton(
+                                onClick = { konfirmasiManual = true },
+                                enabled = !manualJalan,
+                            ) {
+                                Text(
+                                    if (manualJalan) "Membuka..." else "Buka Manual",
+                                    color = Color(0xFFFFB74D),
                                     fontSize = 13.sp,
                                 )
                             }
@@ -299,6 +329,50 @@ fun GateScreen(
             text = { Text(pesan) },
             confirmButton = {
                 TextButton(onClick = { hasilTes = null }) { Text("Tutup") }
+            },
+        )
+    }
+
+    // ⭐⭐⭐ Dialog buka manual (P3.4) — palang tanpa potong saldo.
+    if (konfirmasiManual) {
+        AlertDialog(
+            onDismissRequest = { konfirmasiManual = false },
+            title = { Text("Buka Palang Manual") },
+            text = {
+                Text(
+                    "Palang akan dibuka TANPA memotong saldo.\n\n" +
+                        "Gunakan hanya bila pelanggan minta bantuan atau " +
+                        "kartu bermasalah.\n\n" +
+                        "Pastikan area gerbang kosong. Tindakan ini tercatat di server.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        konfirmasiManual = false
+                        manualJalan = true
+                        scopeManual.launch {
+                            val pesan = onManualOpenBarrier?.invoke() ?: "Buka manual tidak tersedia"
+                            hasilManual = pesan
+                            manualJalan = false
+                        }
+                    },
+                ) { Text("Buka") }
+            },
+            dismissButton = {
+                TextButton(onClick = { konfirmasiManual = false }) { Text("Batal") }
+            },
+        )
+    }
+
+    // ⭐⭐⭐ Hasil buka manual (P3.4).
+    hasilManual?.let { pesan ->
+        AlertDialog(
+            onDismissRequest = { hasilManual = null },
+            title = { Text("Buka Manual") },
+            text = { Text(pesan) },
+            confirmButton = {
+                TextButton(onClick = { hasilManual = null }) { Text("Tutup") }
             },
         )
     }

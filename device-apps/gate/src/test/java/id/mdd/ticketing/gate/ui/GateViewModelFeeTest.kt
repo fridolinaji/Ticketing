@@ -86,6 +86,13 @@ class GateViewModelFeeTest {
 
         override suspend fun transaction(body: GateTransactionRequest): ApiEnvelope<Map<String, String>> =
             ApiEnvelope(data = null, response = ApiResponse(code = 0, message = "OK"))
+
+        // ⭐ Endpoint audit palang (P3.4) — tidak dipakai test ini, tapi
+        //   wajib diimplementasikan supaya interface lengkap.
+        override suspend fun barrierEvent(
+            body: id.mdd.ticketing.shared.gate.GateBarrierEventRequest,
+        ): ApiEnvelope<id.mdd.ticketing.shared.gate.GateBarrierEventData> =
+            ApiEnvelope(data = null, response = ApiResponse(code = 0, message = "OK"))
     }
 
     private fun viewModel(

@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import id.mdd.ticketing.gate.data.GateRepository
 import id.mdd.ticketing.gate.data.GateResult
 import id.mdd.ticketing.gate.domain.CardGateState
+import id.mdd.ticketing.gate.domain.GateBarrierController
+import id.mdd.ticketing.gate.domain.GateBarrierInstaller
 import id.mdd.ticketing.gate.domain.GateCardCoordinator
 import id.mdd.ticketing.gate.domain.GateFlow
 import id.mdd.ticketing.gate.domain.GateState
@@ -346,5 +348,73 @@ class GateViewModel(
     companion object {
         /** Timeout operasi kartu di gate (ms). */
         const val CARD_TIMEOUT_MS = 8000
+
+        /** ⭐⭐⭐ Event palang — **buka manual** oleh operator (P3.4). */
+        const val BARRIER_EVENT_MANUAL_OPEN = "gate.barrier.manual_open"
+
+        /** ⭐⭐⭐ Event palang — **tes palang** oleh teknisi (P3.4). */
+        const val BARRIER_EVENT_TEST = "gate.barrier.test"
+    }
+
+    /**
+     * ⭐⭐⭐ **BUKA PALANG MANUAL** — tanpa potong saldo (P3.4).
+     *
+     * Untuk kasus: pelanggan minta bantuan, kartu bermasalah, tiket hilang.
+     * Palang **tetap** butuh operator menekan tombol ini secara sadar
+     * (konfirmasi di UI) ⇒ bukan ters unintentionally.
+     *
+     * ⭐ Jejak dikirim ke server (`dolan/v1/gate/barrier-event`) supaya
+     *   tercatat siapa & gerbang mana. Endpoint ini **tidak** memberi izin
+     *   — palang normal tetap hanya terbuka setelah `card/deduct` sukses.
+     *
+     * ⭐ Kalau server tak terjangkau ⇒ palang **tetap boleh dibuka**
+     *   (darurat operasional), tapi operator diberi tahu jejaknya belum
+     *   terkirim — jujur, bukan diam-diam.
+     *
+     * @return pesan untuk operator.
+     */
+    suspend fun openBarrierManually(): String {
+        val ok = GateBarrierController.open()
+        val pesanPalang = if (ok) {
+            "Palang dibuka manual."
+        } else {
+            "Palang GAGAL dibuka manual: ${GateBarrierController.lastError ?: "alasan tidak diketahui"}"
+        }
+
+        val jejak = repository.barrierEvent(
+            terminal = terminal,
+            event = BARRIER_EVENT_MANUAL_OPEN,
+            ok = ok,
+        )
+
+        val pesanJejak = when (jejak) {
+            is GateResult.Success -> " Jejak tercatat di server."
+            is GateResult.Failure -> " ⚠️ Jejak BELUM terkirim ke server (${jejak.message})."
+        }
+
+        return pesanPalang + pesanJejak
+    }
+
+    /**
+     * ⭐⭐⭐ **TES PALANG** — buka-tutup tanpa transaksi (P3.4).
+     *
+     * Jejak juga dikirim ke server ⇒ teknisi punya bukti di sisi server,
+     * bukan hanya di logcat perangkat.
+     */
+    suspend fun testBarrier(): String {
+        val hasil = GateBarrierInstaller.test()
+        val ok = hasil.ok
+
+        repository.barrierEvent(
+            terminal = terminal,
+            event = BARRIER_EVENT_TEST,
+            ok = ok,
+        )
+
+        return if (ok) {
+            "Tes berhasil — ${hasil.message}"
+        } else {
+            "Tes GAGAL — ${hasil.message}"
+        }
     }
 }

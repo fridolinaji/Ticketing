@@ -33,7 +33,7 @@ strong{font-weight:650}
 <body><div class="wrap"><div class="card">
 <h1>Panduan Instalasi APK Ticketing Wahana</h1>
 <h2>Untuk Kasir &amp; Petugas Gerbang — TANPA perlu tahu IT</h2>
-<p><strong>Versi aplikasi:</strong> 0.3.3 (gerbang) / 0.3.2 (kasir) · <strong>Waktu:</strong> sekitar 15 menit · <strong>Alamat server:</strong> <code>https://192.168.2.8/</code></p>
+<p><strong>Versi aplikasi:</strong> 0.3.4 (gerbang) / 0.3.4 (kasir) · <strong>Waktu:</strong> sekitar 15 menit · <strong>Alamat server:</strong> <code>https://192.168.2.8/</code></p>
 <hr>
 <blockquote>### 🎯 Ringkasan 3 langkah<br>1. <strong>Pasang</strong> aplikasi (.apk) dari folder <code>APK/</code> ke tablet.<br>2. <strong>Isi 3 kotak</strong> di layar setup: Alamat Server (sudah terisi), Kode Terminal, Kode Pairing.<br>3. <strong>Ketik nama</strong> kamu sendiri (khusus aplikasi Kasir/Loket).<br>Selesai. Semua yang lain (token, kunci, kode gerbang) terisi otomatis dari server.</blockquote>
 <hr>
@@ -81,6 +81,36 @@ strong{font-weight:650}
 <p>Cek semua centang ✅ sebelum meninggalkan tablet:</p>
 <ul><li>[ ] Tablet terhubung ke Wi-Fi</li><li>[ ] Aplikasi terpasang &amp; <strong>terbuka tanpa error</strong></li><li>[ ] Layar setup <strong>hilang sendiri</strong> setelah diisi</li><li>[ ] (Kasir/Loket) Nama operator sudah diketik &amp; disimpan</li><li>[ ] Aplikasi menampilkan data / antrean dari server (bukan kosong)</li></ul>
 <hr>
+
+<h2>🚪 Gerbang — Kalau Pelanggan Butuh Bantuan (Buka Manual)</h2>
+<p>Di aplikasi <strong>Gerbang</strong>, bagian bawah layar operator ada 3 tombol kecil:
+<strong>Diagnostik Reader</strong>, <strong>Tes Palang</strong>, dan
+<strong>Buka Manual</strong> (oranye).</p>
+<h3>Cara pakai "Buka Manual"</h3>
+<ol>
+  <li>Pastikan <strong>area gerbang kosong</strong> (tidak ada orang di antara pintu).</li>
+  <li>Tekan <strong>Buka Manual</strong> → muncul konfirmasi → tekan <strong>Buka</strong>.</li>
+  <li>Palang terbuka. Selesai.</li>
+</ol>
+<p><strong>⚠️ Penting:</strong> "Buka Manual" <strong>tidak memotong saldo</strong>.
+Dipakai hanya saat memang tidak ada transaksi (mis. kartu pelanggan tertinggal,
+atau pelanggan tidak punya kartu).</p>
+<p><strong>ℹ️</strong> Setiap kali tombol ini dipakai, kejadiannya <strong>tercatat di
+server</strong>: nama gerbang, jam berapa, dan berhasil atau tidak. Jadi jangan dipakai
+untuk transaksi normal.</p>
+<p><strong>🔒</strong> Kalau palang di tablet ini belum terpasang, status di bawah layar
+menulis <em>"Palang: belum terkonfigurasi"</em> dan tombol "Buka Manual" tidak bereaksi.
+Itu <strong>aman</strong> — gerbang tetap menolak tap, jadi tidak ada orang masuk tanpa
+bayar. Minta teknisi memasang palang.</p>
+<h2>🚪 Status Palang di Layar Gerbang</h2>
+<table>
+<thead><tr><th>Tulisan di layar</th><th>Artinya</th></tr></thead>
+<tbody>
+<tr><td><code>Palang: siap (channel N)</code></td><td>Palang terpasang &amp; siap dipakai</td></tr>
+<tr><td><code>Palang: belum terkonfigurasi</code></td><td>Palang belum terpasang di tablet ini ⇒ gerbang menolak tap (aman)</td></tr>
+</tbody>
+</table>
+
 <h2>🆘 Ada Masalah? (tabel)</h2>
 <h3>Yang muncul di layar aplikasi</h3>
 <table><thead><tr><th>Yang tertulis di layar</th><th>Artinya sebenarnya</th><th>Yang harus Anda lakukan</th></tr></thead><tbody>

@@ -86,6 +86,9 @@ class CryptoAuditLogger
      * Catat satu peristiwa kriptografi.
      *
      * @param  array<string, mixed>  $meta
+     * @param  string|null  $entityType  tipe entitas pada `audit_logs`.
+     *   Default = `crypto` (jejak operasi kripto). Peristiwa non-kripto
+     *   (mis. palang gate) ⇒ `gate` supaya bisa disaring di laporan.
      */
     public function log(
         string $action,
@@ -94,6 +97,7 @@ class CryptoAuditLogger
         ?int $actorId = null,
         string $actorType = 'system',
         ?string $ip = null,
+        ?string $entityType = null,
     ): bool {
         try {
             // 1. Tenant wajib ada (kolom NOT NULL) → kalau tidak, lewati.
@@ -113,7 +117,7 @@ class CryptoAuditLogger
                 'actor_id'     => $actorId,
                 'actor_type'   => $actorType,
                 'action'       => $action,
-                'entity_type'  => 'crypto',
+                'entity_type'  => $entityType ?? 'crypto',
                 'entity_id'    => null,
                 'before_data'  => null,
                 'after_data'   => json_encode($clean),

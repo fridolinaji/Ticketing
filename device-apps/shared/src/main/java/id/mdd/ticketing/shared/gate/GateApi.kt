@@ -35,4 +35,14 @@ interface GateApi {
     /** Catat transaksi kartu di gerbang. */
     @POST("gate/transaction")
     suspend fun transaction(@Body body: GateTransactionRequest): ApiEnvelope<Map<String, String>>
+
+    /**
+     * ⭐⭐⭐ Catat peristiwa palang (P3.4 — 28 Des 2026).
+     *
+     * Endpoint ini **HANYA mencatat** (buka manual / tes palang) — TIDAK
+     * memberi izin buka palang. Izin tetap dari `dolan/v1/card/deduct`
+     * (`may_open_barrier`).
+     */
+    @POST("dolan/v1/gate/barrier-event")
+    suspend fun barrierEvent(@Body body: GateBarrierEventRequest): ApiEnvelope<GateBarrierEventData>
 }

@@ -274,10 +274,17 @@ class MainActivity : ComponentActivity() {
                             barrierStatusText = barrierStatusText,
                             // ⭐⭐⭐ Tes palang dari layar operator (28 Des 2026).
                             //    I/O blocking ⇒ harus di thread I/O, bukan main.
+                            //    Jejak juga dikirim ke server (P3.4).
                             onTestBarrier = {
                                 withContext(Dispatchers.IO) {
-                                    val r = GateBarrierInstaller.test()
-                                    if (r.ok) "Tes berhasil — ${r.message}" else "Tes GAGAL — ${r.message}"
+                                    vm.testBarrier()
+                                }
+                            },
+                            // ⭐⭐⭐ BUKA PALANG MANUAL (P3.4) — tanpa potong
+                            //    saldo, dengan konfirmasi di UI + jejak server.
+                            onManualOpenBarrier = {
+                                withContext(Dispatchers.IO) {
+                                    vm.openBarrierManually()
                                 }
                             },
                         )

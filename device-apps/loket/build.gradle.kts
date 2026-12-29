@@ -16,8 +16,8 @@ android {
         minSdk = 24
         targetSdk = 35
                 // ⭐ Fix pairing huruf besar (kode ditolak padahal baru).
-        versionCode = 5
-        versionName = "0.3.2"
+        versionCode = 6
+        versionName = "0.3.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

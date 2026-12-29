@@ -39,16 +39,16 @@
 | 3.1 | `AutoBarrierTransport` dipakai ⇒ kandidat runtime + cooldown 30 detik + probe fail-safe (tutup relay) | `shared/.../AutoBarrierTransport.kt` (dipakai) | ✅ |
 | 3.2 | Probe memakai `expect_close` dari profil kalau ada | `shared/.../BarrierTransportFactory.kt` | ✅ |
 | 3.3 | Node reader dikecualikan dari kandidat palang | `gate/MainActivity.kt` | ✅ |
-| 3.4 | Banner operator "palang belum terkonfigurasi" (✅) + tombol buka manual + audit | 🟡 banner ✅ · buka manual + audit ⏳ |
+| 3.4 | Banner operator "palang belum terkonfigurasi" (✅) + tombol buka manual + audit | ✅ **selesai 29 Des 2026** — banner + `GateBarrierController`/`GateBarrierInstaller` + endpoint `dolan/v1/gate/barrier-event` (audit `gate.barrier.manual_open` / `gate.barrier.test`, `entity_type=gate`) + tombol **"Buka Manual"** (dialog konfirmasi) + `GateViewModel.openBarrierManually()` / `testBarrier()` |
 
 ## P4 — Bukti & rilis
 
 | # | Task | Status |
 |:-:|:--|:-:|
-| 4.1 | Jalankan simulator + Gate di tablet ⇒ **palang benar-benar terbuka** (jejak `*OUT1ON#`) | ⏳ **TERBLOKIR: tablet T2mini offline** (Wi-Fi down 28 Des 20:20) |
-| 4.2 | Skenario gagal: palang diam ⇒ refund otomatis (fail-closed) | ⏳ |
-| 4.3 | Build **release 0.3.4** + bundel + checksum | ⏳ |
-| 4.4 | Dokumentasi + mirror vault | ⏳ |
+| 4.1 | Jalankan simulator + Gate di tablet ⇒ **palang benar-benar terbuka** (jejak `*OUT1ON#`) | ⏸️ **DITUNDA** (29 Des 2026) — tablet T2mini dicabut USB-nya ⇒ ADB/USB-IP jadi rumit; Aji memutuskan **lewati uji perangkat**. Bukti `*OUT1ON#` dari Gate ke simulator **sudah** terbukti di level JVM (`BarrierChainEndToEndTest`) |
+| 4.2 | Skenario gagal: palang diam ⇒ refund otomatis (fail-closed) | ⏸️ **DITUNDA** — sama; **tapi** fail-closed sudah terbukti 2x di perangkat nyata (28 Des: deduct 25.000 → palang gagal → refund → saldo kembali 50.000) + 1x di JVM |
+| 4.3 | Build **release 0.3.4** + bundel + checksum | 🔄 **DIEKSEKUSI 29 Des 2026** — gate `versionCode 7`, loket `versionCode 6`, keduanya `versionName 0.3.4` |
+| 4.4 | Dokumentasi + mirror vault | 🔄 **DIEKSEKUSI 29 Des 2026** — `README-paket-0.3.4.txt` + panduan operator (MD+HTML) versi 0.3.4 + bagian "Buka Manual" |
 
 ---
 

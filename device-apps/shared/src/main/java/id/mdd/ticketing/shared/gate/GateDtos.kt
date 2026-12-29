@@ -41,6 +41,29 @@ data class GateSyncRequest(
     @SerialName("terminal") val terminal: String,
 )
 
+// ── JEJAK AUDIT PALANG (P3.4 — 28 Des 2026) ──────────────────────────────
+
+/**
+ * ⭐⭐⭐ Permintaan catat peristiwa palang.
+ *
+ * ⭐ `terminal` **diabaikan server** — terminal asli dari kredensial
+ *   device (anti cross-tenant).
+ */
+@Serializable
+data class GateBarrierEventRequest(
+    @SerialName("terminal") val terminal: String,
+    /** `gate.barrier.manual_open` (operator) atau `gate.barrier.test` (teknisi). */
+    @SerialName("event") val event: String,
+    /** true = palang benar-benar terbuka. */
+    @SerialName("ok") val ok: Boolean = false,
+)
+
+@Serializable
+data class GateBarrierEventData(
+    @SerialName("recorded") val recorded: Boolean = false,
+    @SerialName("event") val event: String = "",
+)
+
 @Serializable
 data class KeyCeremonyRequest(
     @SerialName("debug_token") val debugToken: String,

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\Device\DeviceClaimController;
 use App\Http\Controllers\Api\Device\DevicePairingController;
+use App\Http\Controllers\Api\Gate\GateBarrierController;
 use App\Http\Controllers\Api\Gate\GateCardController;
 use App\Http\Controllers\Api\Gate\GateController;
 use App\Http\Controllers\Api\Gate\TicketController;
@@ -61,4 +62,12 @@ Route::middleware(['device.auth', 'throttle:device'])->group(function () {
     Route::post('/dolan/v1/card/inquiry',   [GateCardController::class, 'inquiry']);
     Route::post('/dolan/v1/card/deduct',    [GateCardController::class, 'deduct']);
     Route::post('/dolan/v1/card/rollback',  [GateCardController::class, 'rollback']);
+
+    // ⭐⭐⭐ JEJAK AUDIT PALANG (P3.4 — 28 Des 2026).
+    //
+    // Endpoint ini **HANYA mencatat** (buka manual / tes palang).
+    // TIDAK memberi izin buka palang — itu tetap dari `card/deduct`
+    // (`may_open_barrier`). Middleware `device.auth` ⇒ tenant & terminal
+    // dari kredensial device (anti cross-tenant).
+    Route::post('/dolan/v1/gate/barrier-event', [GateBarrierController::class, 'event']);
 });

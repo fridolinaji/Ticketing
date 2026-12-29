@@ -2,7 +2,7 @@
 
 ## Untuk Kasir & Petugas Gerbang — TANPA perlu tahu IT
 
-**Versi aplikasi:** 0.3.3 (gerbang) / 0.3.2 (kasir) · **Waktu:** sekitar 15 menit · **Alamat server:** `https://192.168.2.8/`
+**Versi aplikasi:** 0.3.4 (gerbang) / 0.3.4 (kasir) · **Waktu:** sekitar 15 menit · **Alamat server:** `https://192.168.2.8/`
 
 ---
 
@@ -103,6 +103,44 @@ Cek semua centang ✅ sebelum meninggalkan tablet:
 - [ ] Aplikasi menampilkan data / antrean dari server (bukan kosong)
 
 ---
+
+## 🚪 Gerbang — Kalau Pelanggan Butuh Bantuan (Buka Manual)
+
+Di aplikasi **Gerbang**, bagian bawah layar operator ada 3 tombol kecil:
+
+| Tombol | Kapan dipakai |
+|:--|:--|
+| **Diagnostik Reader** | Tablet tak bisa baca kartu — minta teknisi |
+| **Tes Palang** | Teknisi mau memastikan kabel palang & channel benar |
+| **Buka Manual** (oranye) | Pelanggan minta bantuan / kartu bermasalah |
+
+### Cara pakai "Buka Manual"
+
+1. Pastikan **area gerbang kosong** (tidak ada orang di antara pintu).
+2. Tekan **Buka Manual** → muncul konfirmasi → tekan **Buka**.
+3. Palang terbuka. Selesai.
+
+> ⚠️ **Penting:** "Buka Manual" **tidak memotong saldo**. Dipakai hanya saat
+> memang tidak ada transaksi (mis. kartu pelanggan tertinggal, atau
+> pelanggan tidak punya kartu).
+>
+> ℹ️ Setiap kali tombol ini dipakai, kejadiannya **tercatat di server**:
+> nama gerbang, jam berapa, dan berhasil atau tidak. Jadi jangan dipakai
+> untuk transaksi normal.
+
+> 🔒 Kalau palang di tablet ini belum terpasang, status di bawah layar
+> menulis **"Palang: belum terkonfigurasi"** dan tombol "Buka Manual"
+> tidak bereaksi. Itu **aman** — gerbang tetap menolak tap, jadi tidak
+> ada orang masuk tanpa bayar. Minta teknisi memasang palang.
+
+---
+
+## 🚪 Status Palang di Layar Gerbang
+
+| Tulisan di layar | Artinya |
+|:--|:--|
+| `Palang: siap (channel N)` | Palang terpasang & siap dipakai |
+| `Palang: belum terkonfigurasi` | Palang belum terpasang di tablet ini ⇒ gerbang menolak tap (aman) |
 
 ## 🆘 Ada Masalah? (tabel)
 
