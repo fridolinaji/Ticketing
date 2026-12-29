@@ -77,6 +77,12 @@ class DeviceKeyCeremonyTest {
         override suspend fun sync(body: GateSyncRequest) = throw UnsupportedOperationException()
         override suspend fun transaction(body: GateTransactionRequest) =
             throw UnsupportedOperationException()
+        // ⭐ Endpoint audit palang (P3.4) — tidak dipakai test ini,
+        //   tapi wajib diimplementasikan supaya interface lengkap.
+        override suspend fun barrierEvent(
+            body: id.mdd.ticketing.shared.gate.GateBarrierEventRequest,
+        ): ApiEnvelope<id.mdd.ticketing.shared.gate.GateBarrierEventData> =
+            throw UnsupportedOperationException()
     }
 
     private fun ceremony(api: GateApi) = DeviceKeyCeremony(KeyCeremonyClient(api))
@@ -259,6 +265,12 @@ class DeviceKeyCeremonyTest {
             override suspend fun exit(body: TicketRequest) = throw UnsupportedOperationException()
             override suspend fun sync(body: GateSyncRequest) = throw UnsupportedOperationException()
             override suspend fun transaction(body: GateTransactionRequest) =
+                throw UnsupportedOperationException()
+            // ⭐ Endpoint audit palang (P3.4) — tidak dipakai test ini,
+            //   tapi wajib diimplementasikan supaya interface lengkap.
+            override suspend fun barrierEvent(
+                body: id.mdd.ticketing.shared.gate.GateBarrierEventRequest,
+            ): ApiEnvelope<id.mdd.ticketing.shared.gate.GateBarrierEventData> =
                 throw UnsupportedOperationException()
         }
 

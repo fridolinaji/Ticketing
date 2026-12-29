@@ -1,5 +1,6 @@
 package id.mdd.ticketing.shared.gate
 
+import id.mdd.ticketing.shared.api.ApiEnvelope
 import id.mdd.ticketing.shared.crypto.TripleDes
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -22,6 +23,10 @@ class KeyCeremonyClientTest {
             override suspend fun sync(body: GateSyncRequest) = throw UnsupportedOperationException()
             override suspend fun keyCeremony(body: KeyCeremonyRequest) = throw UnsupportedOperationException()
             override suspend fun transaction(body: GateTransactionRequest) = throw UnsupportedOperationException()
+            override suspend fun barrierEvent(
+                body: id.mdd.ticketing.shared.gate.GateBarrierEventRequest,
+            ): ApiEnvelope<id.mdd.ticketing.shared.gate.GateBarrierEventData> =
+                throw UnsupportedOperationException()
         }
     )
 

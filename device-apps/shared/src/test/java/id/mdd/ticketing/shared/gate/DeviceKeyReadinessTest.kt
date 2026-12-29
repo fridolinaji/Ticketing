@@ -61,6 +61,12 @@ class DeviceKeyReadinessTest {
         override suspend fun sync(body: GateSyncRequest) = throw UnsupportedOperationException()
         override suspend fun transaction(body: GateTransactionRequest) =
             throw UnsupportedOperationException()
+        // ⭐ Endpoint audit palang (P3.4) — tidak dipakai test ini,
+        //   tapi wajib diimplementasikan supaya interface lengkap.
+        override suspend fun barrierEvent(
+            body: id.mdd.ticketing.shared.gate.GateBarrierEventRequest,
+        ): ApiEnvelope<id.mdd.ticketing.shared.gate.GateBarrierEventData> =
+            throw UnsupportedOperationException()
     }
 
     private fun okData(debugResponse: String) = KeyCeremonyData(

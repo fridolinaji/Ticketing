@@ -241,6 +241,13 @@ class LoketUsernameTest {
 
         override suspend fun transaction(body: GateTransactionRequest): ApiEnvelope<Map<String, String>> =
             throw UnsupportedOperationException()
+
+        // ⭐ Endpoint audit palang (P3.4) — tidak dipakai modul loket,
+        //   tapi wajib diimplementasikan supaya interface lengkap.
+        override suspend fun barrierEvent(
+            body: id.mdd.ticketing.shared.gate.GateBarrierEventRequest,
+        ): ApiEnvelope<id.mdd.ticketing.shared.gate.GateBarrierEventData> =
+            throw UnsupportedOperationException()
     }
 
     private class FakeKeyReadiness : KeyReadinessGate {
