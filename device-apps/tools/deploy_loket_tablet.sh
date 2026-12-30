@@ -36,20 +36,35 @@ if [ ! -f "$APK" ]; then
 fi
 ls -la "$APK"
 
-log "3. Install APK (reinstall, data app dipertahankan)"
-"$ADB" -s "$SERIAL" install -r "$APK" 2>&1 | tr -d '\r'
+log "3. Cek ABI APK (vendor native hanya ada build armeabi-v7a)"
+if [ -f "$(dirname "$0")/check-apk-abi.py" ]; then
+  if ! python3 "$(dirname "$0")/check-apk-abi.py" "$APK"; then
+    echo ""
+    echo "  ⛔ APK tidak aman untuk tablet arm64 (primaryCpuAbi akan salah ⇒"
+    echo "     library native vendor TIDAK termuat ⇒ pesan 'Parity gagal' menyesatkan)."
+    echo "     Lanjut dengan --abi armeabi-v7a di bawah, atau rebuild dengan abiFilters."
+  fi
+fi
 
-log "4. Force-stop + launch ulang (engine native mengunci reader saat aktif)"
+log "4. Install APK (reinstall, data app dipertahankan)"
+# ⭐⭐ `--abi armeabi-v7a` WAJIB: tablet klien bisa arm64-v8a, sedangkan lib
+#   native vendor hanya ada build armeabi-v7a. Tanpa flag ini Android bisa
+#   memilih primaryCpuAbi=arm64-v8a dan TIDAK mengekstrak lib armeabi-v7a
+#   ⇒ `System.loadLibrary("native-lib")` gagal ⇒ parity check diam-diam false.
+#   (Bukti 30 Des 2026: D2 Mini arm64-v8a.)
+"$ADB" -s "$SERIAL" install -r --abi armeabi-v7a "$APK" 2>&1 | tr -d '\r'
+
+log "5. Force-stop + launch ulang (engine native mengunci reader saat aktif)"
 "$ADB" -s "$SERIAL" shell "am force-stop $PKG" >/dev/null 2>&1
 sleep 2
 "$ADB" -s "$SERIAL" shell "monkey -p $PKG -c android.intent.category.LAUNCHER 1" >/dev/null 2>&1
 sleep 12
 
-log "5. Verifikasi versi terpasang"
+log "6. Verifikasi versi terpasang"
 "$ADB" -s "$SERIAL" shell "dumpsys package $PKG" 2>&1 | tr -d '\r' \
   | grep -E "versionCode|lastUpdateTime" | head -3
 
-log "6. Cek log error fatal setelah launch"
+log "7. Cek log error fatal setelah launch"
 "$ADB" -s "$SERIAL" logcat -d 2>&1 | tr -d '\r' \
   | grep -iE "FATAL EXCEPTION|AndroidRuntime.*$PKG" | tail -5 || true
 echo "  (kosong = tidak ada crash)"

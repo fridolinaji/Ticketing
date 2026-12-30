@@ -23,28 +23,42 @@ SO_CANDIDATES = [
     "/home/hype_amd/.hermes/profiles/ticketing/cache/scratch/apk/so/lib/armeabi-v7a/libnative-lib.so",
     "/home/hype_amd/.hermes/profiles/ticketing/cache/scratch/apk/x/lib/armeabi-v7a/libnative-lib.so",
 ]
-# ⭐ DIVERIFIKASI dari disassembly getKeyJNI (27 Nov 2026, dikoreksi 30 Des 2026).
+# ⭐ DIVERIFIKASI dari disassembly getKeyJNI (27 Nov 2026) **DAN DIBUKTIKAN
+#   DI DEVICE NYATA (30 Des 2026, D2 Mini arm64-v8a, APK v0.3.4)**.
 #
 #   0x3d8e0: ldr  r0,[pc,#0x24]      -> literal pool @ 0x3d908 = 0x0003f74e
-#   0x3d8e6: add  r0,pc              -> Thumb-2 "ADD Rd, PC" dengan Rm=PC:
-#                                      PC = insn+4 lalu DI-ALIGN ke batas word
-#                                      (PC & ~3)  ⇒ base = 0x3d8ea & ~3 = 0x3d8e8
+#   0x3d8e6: add  r0,pc              -> Thumb-2 "ADD Rd, PC": PC = insn + 4
+#                                      **TANPA** pembulatan word
+#                                      => base = 0x3d8ea
 #   0x3d8e8: vld1.8 {d16,d17},[r0]! -> 16 byte ; vldr d18,[r0] -> +8 byte = 24 byte
 #
-#   ⇒ alamat data = 0x3d8e8 + 0x3f74e = 0x7d036  ⭐
+#   ⇒ alamat data = 0x3d8ea + 0x3f74e = 0x7d038  ⭐
 #
-# ⚠️⚠️ VERSI SEBELUMNYA (salah) memakai 0x3d8ea TANPA align → 0x7d038, dan
-#    mengambil 24 byte ASCII "1q2w3e4r5t6y7u8i9o0pazsx". Offset itu terlihat
-#    "valid" (pure ASCII) sehingga salah offset LOLOS validasi — padahal native
-#    membaca 2 byte lebih awal: 0x7d036 = e3 a3 + 22 byte ASCII (kunci biner).
-#    Akibatnya material server ≠ kunci native ⇒ key ceremony "sukses" tapi
-#    parity device↔server SELALU GAGAL di SEMUA device & SEMUA terminal.
+# ⚠️⚠️ JANGAN align PC pada langkah `add r0,pc` di sini. Melemmaalkan PC ke
+#    batas word (`(insn+4) & ~3` = 0x3d8e8) menghasilkan alamat 0x7d036 —
+#    2 byte terlalu awal — dan key yang terambil kelihatan "sampah non-ASCII"
+#    padahal valid. Bukti_device (30 Des 2026, CardProbe di D2 Mini):
+#       getKeyJNI() length = 24
+#       PARITY-3DES: fingerprint = bf8cda   ← bytes @ 0x7d038
+#    sedangkan bytes @ 0x7d036 = eb22c6 (LAIN, dan dipakai material server
+#    selama hampir 1 jam ⇒ parity gagal di semua device).
 #
-# ⭐ Alamat SEKARANG tidak di-hardcode mentah: `derive_key_addr()` menghitungnya
-#    dari literal pool di dalam .so, lalu `cmd_extract` gagal kalau tidak cocok.
-KEY_ADDR = 0x7D036
+# ⭐ Guard: `cmd_extract` menolak material yang sidik jarinya ≠
+#   EXPECTED_KEY_FP (diukur langsung dari device, bukan dari asumsi).
+KEY_ADDR = 0x7D038
 KEY_LEN  = 24
 CIPHER   = "des-ede3-cbc"
+
+# ⭐ Sidik jari kunci 3DES yang BENAR-BENAR dikembalikan `getKeyJNI()` di
+#   device produksi — diukur 30 Des 2026 via CardProbe:
+#     adb shell am broadcast -n 'id.mdd.ticketing.loket/\
+#       id.mdd.ticketing.cardreadervendor.CardProbe$ProbeReceiver' \
+#       -a id.mdd.ticketing.cardreadervendor.PROBE
+#     → "PARITY-3DES: fingerprint = bf8cda"
+#   Ini adalah ACUAN. Offset atau key material yang tidak menghasilkan sidik
+#   jari ini berarti material server ≠ kunci native ⇒ key ceremony "sukses"
+#   tapi parity device↔server PASTI gagal.
+EXPECTED_KEY_FP = "bf8cda"
 
 # Konstanta disassembly getKeyJNI (libnative-lib.so, armeabi-v7a) — dipakai untuk
 # MENGHITUNG ulang alamat, bukan sekadar menandai lokasi.
@@ -53,17 +67,17 @@ GETKEY_LITERAL = 0x3D908   # alamat literal pool (nilai = offset relatif)
 
 
 def derive_key_addr(so_path):
-    """Hitung alamat key 3DES dari binary .so (guard anti off-by-2).
+    """Hitung alamat key 3DES dari binary .so (guard anti salah-address).
 
-    Thumb-2 "ADD Rd, PC" dengan Rm=PC memakai PC = insn+4 yang sudah di-align
-    ke batas word. Kalau align dilewati, alamat meleset 2 byte dan key yang
-    terambil terlihat "ASCII valid" sehingga salah offset lolos semua validasi.
+    ⚠️ Perhatikan: untuk langkah `add rX, pc` PC **TIDAK** di-align ke batas
+    word (lihat catatan di atas & bukti device). Alignment hanya berlaku pada
+    langkah pemuatan literal `ldr rX, [pc, #imm]`.
     """
     lit = elf_read(so_path, GETKEY_LITERAL, 4)
     if len(lit) != 4:
         raise RuntimeError("literal pool getKeyJNI tidak terbaca")
     offset = struct.unpack("<I", lit)[0]
-    base = (GETKEY_ADR_INSN + 4) & ~3
+    base = GETKEY_ADR_INSN + 4          # tanpa align — sesuai device
     return base + offset
 
 
@@ -151,16 +165,27 @@ def cmd_extract(a):
     if not so:
         print("ERROR: libnative-lib.so tidak ditemukan", file=sys.stderr)
         return 2
-    # ⭐ Guard anti off-by-2: alamat key dihitung ulang dari binary .so.
+    # ⭐ Guard anti salah-address: alamat key dihitung ulang dari binary .so.
     derived = derive_key_addr(so)
     if derived != KEY_ADDR:
         print("ERROR: KEY_ADDR tidak cocok dengan hitungan disassembly",
               file=sys.stderr)
         print(f"  KEY_ADDR   = 0x{KEY_ADDR:x}", file=sys.stderr)
         print(f"  derived    = 0x{derived:x}  (literal 0x{struct.unpack('<I', elf_read(so, GETKEY_LITERAL, 4))[0]:x}"
-              f" + base 0x{((GETKEY_ADR_INSN + 4) & ~3):x})", file=sys.stderr)
+              f" + base 0x{(GETKEY_ADR_INSN + 4):x})", file=sys.stderr)
         return 3
     key = elf_read(so, KEY_ADDR, KEY_LEN)
+    # ⭐⭐ GUARD TERKUT: sidik jari kunci native harus PERSIS sama dengan yang
+    #   diukur dari device produksi (CardProbe: "PARITY-3DES: fingerprint").
+    #   Material yang sidik jarinya beda = material ≠ kunci native ⇒ key
+    #   ceremony akan "sukses" tapi parity device↔server PASTI gagal.
+    fp = hashlib.sha256(key).hexdigest()[:6]
+    if fp != EXPECTED_KEY_FP:
+        print("ERROR: sidik jari kunci native tidak cocok dengan device",
+              file=sys.stderr)
+        print(f"  extracted = {fp}  (di 0x{KEY_ADDR:x})", file=sys.stderr)
+        print(f"  device    = {EXPECTED_KEY_FP}  (acuan CardProbe)", file=sys.stderr)
+        return 4
     if len(key) != KEY_LEN:
         print(f"ERROR: kunci terbaca {len(key)} byte (virus {KEY_LEN})", file=sys.stderr)
         return 2

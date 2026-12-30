@@ -220,7 +220,7 @@ class DeviceKeyCeremony(
         // ⚠️ CATATAN KOREKSI (2 Des 2026): **keyring backend TIDAK korup.**
         // Hipotesis "keyring korup off-by-2" yang pernah tertulis di sini
         // sudah **dibantah** oleh disassembly: letak material canonical
-        // adalah `.rodata @ 0x7d036` (bukan `0x7d038`), dan 24 byte di
+        // adalah `.rodata @ 0x7d038` (bukan `0x7d038`), dan 24 byte di
         // sana **sha256-identik** dengan `material->key()` server.
         // ⇒ Yang non-ASCII itu memang **memang bagian dari kunci canonical**,
         //   bukan byte sisipan korup.

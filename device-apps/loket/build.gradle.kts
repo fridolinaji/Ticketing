@@ -21,6 +21,29 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // ⭐⭐⭐ ABI — WAJIB hanya armeabi-v7a.
+    //
+    // Library native VENDOR (`libnative-lib.so`, `libdc_mobile_mate.so`, ...)
+    // HANYA ada build armeabi-v7a — tidak ada build arm64-v8a.
+    //
+    // ⚠️⚠️ Kalau APK ini ikut memuat folder `lib/arm64-v8a/` (mis. dari
+    // AndroidX seperti `libdatastore_shared_counter.so`), Android akan
+    // menetapkan `primaryCpuAbi=arm64-v8a` dan **TIDAK** mengekstrak lib
+    // armeabi-v7a ⇒ `System.loadLibrary("native-lib")` GAGAL di tablet arm64.
+    //
+    // Gejalanya sangat menyesatkan: parity check return false tanpa log ⇒
+    // UI menampilkan "Parity gagal: kunci native tidak cocok dengan material
+    // server" — padahal penyebabnya library native tidak termuat sama sekali.
+    // (Bukti 30 Des 2026: D2 Mini arm64-v8a, APK v0.3.4.)
+    //
+    // Fix: APK harus PAKET armeabi-v7a SAJA. Tablet arm64 tetap jalan karena
+    // OS mendukung proses 32-bit (ro.product.cpu.abilist memuat armeabi-v7a).
+    //
+    // Verifikasi setelah build: `python3 device-apps/tools/check-apk-abi.py <apk>`
+    ndk {
+        abiFilters += listOf("armeabi-v7a")
+    }
+
     // ⭐⭐⭐ `android.util.Log` tidak di-mock di unit test JVM ⇒ crash
     //   "Method w in android.util.Log not mocked". Modul `shared` sudah
     //   pakai `isReturnDefaultValues = true`; LOKET harus sama supaya

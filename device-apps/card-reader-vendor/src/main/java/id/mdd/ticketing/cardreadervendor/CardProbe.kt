@@ -106,7 +106,7 @@ object CardProbe {
             // ⭐⭐⭐ PROBE PARITY KUNCI 3DES (A3, 2 Des 2026).
             //
             // `getKeyJNI()` (`libnative-lib.so` @ `0x3d8bc`) **tidak punya
-            // cabang** — ia selalu memuat 24 byte dari `.rodata` @ `0x7d036`.
+            // cabang** — ia selalu memuat 24 byte dari `.rodata` @ `0x7d038`.
             // Dan 24 byte itu sha256-identik dengan `material->key()` yang
             // dipegang server (canonical material).
             //

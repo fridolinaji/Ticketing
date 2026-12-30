@@ -21,11 +21,11 @@ package id.mdd.ticketing.shared.gate
  * ia selalu memuat 24 byte dari `.rodata`:
  * ```
  * 3d8e0  ldr   r0, [pc, #0x24]      ; literal pool
- * 3d8e6  add   r0, pc              ; r0 = 0x7d036
+ * 3d8e6  add   r0, pc              ; r0 = 0x7d038
  * 3d8e8  vld1.8 {d16, d17}, [r0]!  ; 16 byte pertama
  * 3d8ec  vldr   d18, [r0]           ; 8 byte berikutnya  -> 24 byte
  * ```
- * Dan 24 byte di `0x7d036` itu **sha256-identik** dengan
+ * Dan 24 byte di `0x7d038` itu **sha256-identik** dengan
  * `material->key()` di server (`eb22c67a50d4b87b...`).
  *
  * ⇒ **PARITY 3DES SUDAH ADA SECARA BAWAAN.** `getKeyJNI()` selalu
@@ -58,7 +58,7 @@ package id.mdd.ticketing.shared.gate
  *
  * ⭐ Bukti korup di repo: keyring backend (`gate_material.json`) saat ini
  * punya fingerprint `eb22c67a50d4`, dan 24 byte identik dengan itu
- * **tertanam** di `.rodata` `libnative-lib.so` @ `0x7d036` — jadi
+ * **tertanam** di `.rodata` `libnative-lib.so` @ `0x7d038` — jadi
  * keyring **benar**;Yang bermasalah adalah `setRandom` yang tak bisa
  * mengangkutnya, bukan keyring-nya.
  *

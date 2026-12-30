@@ -58,7 +58,7 @@ class DeviceKeyInstaller(
      * ⭐ **Kenapa ini penting (2 Des 2026):**
      * Disassembly `getKeyJNI` (`libnative-lib.so` @ `0x3d8bc`) menunjukkan
      * fungsi itu **tanpa cabang** — selalu memuat 24 byte dari `.rodata` @
-     * `0x7d036`, dan 24 byte itu **sha256-identik** dengan
+     * `0x7d038`, dan 24 byte itu **sha256-identik** dengan
      * `material->key()` server. ⇒ **Parity 3DES sudah ada secara bawaan.**
      *
      * ⚠️ Karena itu, untuk kunci canonical yang **binary** (tidak bisa

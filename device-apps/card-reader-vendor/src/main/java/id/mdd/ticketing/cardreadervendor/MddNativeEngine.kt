@@ -568,9 +568,18 @@ class MddNativeEngine(
         }
 
         val n = native ?: run {
-            if (!activateLibrary()) return false
+            if (!activateLibrary()) {
+                // ⭐ Sama seperti verifyRuntimeKeyParity: kegagalan memuat library
+                //   native harus JUJUR, bukan disamarkan jadi "kunci beda".
+                throw IllegalStateException(
+                    "Library native vendor gagal dimuat — kunci tidak bisa dipasang. " +
+                        "Kemungkinan .so untuk ABI perangkat ini tidak ada di APK."
+                )
+            }
             native
-        } ?: return false
+        } ?: throw IllegalStateException(
+            "Library native vendor gagal dimuat — kunci tidak bisa dipasang."
+        )
 
         return runCatching {
             // ⭐ Kontrak vendor: `setRandom(seed)` menyimpan seed APA ADANYA.
@@ -618,21 +627,42 @@ class MddNativeEngine(
      * @return true kalau kunci native identik dengan `runtimeKey`.
      */
     override fun verifyRuntimeKeyParity(runtimeKey: ByteArray): Boolean {
+        // ⭐⭐⭐ JUJUR: "library native TIDAK termuat" itu **BERBEDA** dari
+        //   "kunci native tidak cocok". Kalau keduanya disamakan, operator
+        //   akan mengira masalahnya di server/pairing, padahal penyebabnya
+        //   .so untuk ABI perangkat tidak ada di APK (mis. perangkat
+        //   arm64-v8a sedangkan APK hanya memuat armeabi-v7a).
+        //   Bukti 30 Des 2026 (D2 Mini): native gagal dimuat ⇒ pesan
+        //   "kunci native tidak cocok" menyesatkan selama berjam-jam.
         val n = native ?: run {
-            if (!activateLibrary()) return false
+            if (!activateLibrary()) {
+                throw IllegalStateException(
+                    "Library native vendor gagal dimuat — parity tidak dapat diverifikasi. " +
+                        "Kemungkinan .so untuk ABI perangkat ini tidak ada di APK " +
+                        "(mis. perangkat arm64-v8a, APK hanya memuat armeabi-v7a)."
+                )
+            }
             native
-        } ?: return false
+        } ?: throw IllegalStateException(
+            "Library native vendor gagal dimuat — parity tidak dapat diverifikasi."
+        )
+
+        // ⭐ Dibaca DI LUAR runCatching ⇒ exception-nya sampai ke pemanggil
+        //   (DeviceKeyInstaller) dan pesan jujurnya tidak hilang.
+        val readBack = runCatching { n.getKeyJNI() }.getOrNull()
+            ?: throw IllegalStateException(
+                "getKeyJNI() tidak mengembalikan key native — parity tidak dapat diverifikasi."
+            )
 
         return runCatching {
-            val readBack = runCatching { n.getKeyJNI() }.getOrNull()
-            val matched = readBack != null && readBack.contentEquals(runtimeKey)
+            val matched = readBack.contentEquals(runtimeKey)
             if (matched) {
                 Log.i(TAG, "verifyRuntimeKeyParity OK — panjang=${runtimeKey.size} parity=MATCH")
             } else {
                 Log.e(
                     TAG,
                     "verifyRuntimeKeyParity GAGAL — kunci native tidak cocok dengan " +
-                        "material server (panjang terbaca=${readBack?.size ?: -1})",
+                        "material server (panjang terbaca=${readBack.size})",
                 )
             }
             matched
