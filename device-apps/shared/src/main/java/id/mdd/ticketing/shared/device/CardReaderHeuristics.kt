@@ -27,6 +27,38 @@ object CardReaderHeuristics {
         vendorId == DECARD_VENDOR_ID && productId == DECARD_PRODUCT_ID
 
     /**
+     * ⭐⭐⭐ VID **NXP Semiconductors** (`0x0471`) — chip NFC on-board.
+     *
+     * 30 Des 2026 — dari log driver `libdc_mobile_mate.so` di Gate asli
+     * (Decard P18Q):
+     * ```
+     * UsbPortCManage Open --> VidPid : 0471:A112:control:control:32:32
+     * UsbPortCManage Open --> VidPid : 0471:A12A:control:control:32:32
+     * UsbPortCManage Open --> VidPid : 0471:A133:control:control:32:32
+     * UsbPortCManage Open --> VidPid : 0471:7002:interrupt:control:64:64
+     * ```
+     * → PN512 (A112) / PN5180 (A12A) / PN7160 (A133) / PN7002 (7002).
+     *
+     * ⭐ **WAJIB** — tanpa ini reader on-board TIDAK TERDETEKSI:
+     *  · USB class-nya `control` (`0x00`), **BUKAN** smart-card (`0x0B`)
+     *    ⇒ cabang `deviceClass == USB_CLASS_SMART_CARD` tidak pernah kena.
+     *  · `productName` Typically "PN512"/"NXP..." ⇒ tidak mengandung
+     *    "smart card"/"mifare"/"pcsc" ⇒ cabang teks juga tidak kena.
+     *  · `isKnownDecardReader` hanya 257B:A001.
+     * ⇒ `findCandidateReader()` mengembalikan null ⇒ `requestPermission()`
+     *    tak pernah dipanggil ⇒ `openTransport()` null ⇒ **kartu tak
+     *    pernah terbaca** di Gate P18Q.
+     */
+    const val NXP_VENDOR_ID = 0x0471
+
+    /** PID chip NFC on-board yang dipakai driver DECARD. */
+    val NXP_ONBOARD_PRODUCT_IDS: Set<Int> = setOf(0xA112, 0xA12A, 0xA133, 0x7002)
+
+    /** ⭐ Chip NFC on-board NXP yang dikenali. */
+    fun isKnownNxpOnboardReader(vendorId: Int, productId: Int): Boolean =
+        vendorId == NXP_VENDOR_ID && productId in NXP_ONBOARD_PRODUCT_IDS
+
+    /**
      * ⭐ USB class **Smart Card** (`0x0B`) — class resmi untuk PC/SC reader.
      *
      * Reader built-in Gate tidak punya nama produk yang bisa dibaca
@@ -54,6 +86,8 @@ object CardReaderHeuristics {
         deviceClass: Int = -1,
     ): Boolean {
         if (isKnownDecardReader(vendorId, productId)) return true
+        // ⭐⭐⭐ Chip NFC on-board NXP (Gate P18Q) — lihat `isKnownNxpOnboardReader`.
+        if (isKnownNxpOnboardReader(vendorId, productId)) return true
         // ⭐ Class Smart Card — nama produk boleh kosong (banyak reader internal).
         if (deviceClass == USB_CLASS_SMART_CARD) return true
         val text = "$productName $manufacturerName".lowercase()

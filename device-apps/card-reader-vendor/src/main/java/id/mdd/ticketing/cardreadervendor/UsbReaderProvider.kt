@@ -129,6 +129,10 @@ object UsbReaderProvider {
                     productId = device.productId,
                     productName = device.productName ?: "",
                     manufacturerName = device.manufacturerName ?: "",
+                    // ⭐⭐⭐ 30 Des 2026 — teruskan USB class device ⇒ reader
+                    // class smart-card (0x0B) dengan productName kosong pun
+                    // terdeteksi.
+                    deviceClass = device.deviceClass,
                 )
             }
             .minByOrNull { device -> device.interfaceCount }
@@ -250,8 +254,15 @@ object UsbReaderProvider {
     fun onReaderAttached(context: Context, device: UsbDevice) {
         val manager = context.usbManagerOrNull() ?: return
 
-        val isOurReader = device.vendorId == UsbHostTransport.READER_VENDOR_ID &&
-            device.productId == UsbHostTransport.READER_PRODUCT_ID
+        // ⭐⭐⭐ 30 Des 2026 — heuristik (bukan hardcode DECARD) ⇒ NXP on-board
+        // (VID 0x0471) di Gate P18Q ikut dapat permission.
+        val isOurReader = CardReaderHeuristics.looksLikeSmartCardReader(
+            vendorId = device.vendorId,
+            productId = device.productId,
+            productName = device.productName ?: "",
+            manufacturerName = device.manufacturerName ?: "",
+            deviceClass = device.deviceClass,
+        )
 
         // ⭐⭐ F8.2d — Keputusan pakai policy pure (bisa diuji tanpa Android).
         val decision = UsbPermissionPolicy.decide(

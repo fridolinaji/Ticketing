@@ -6,6 +6,7 @@ import android.content.Intent
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.util.Log
+import id.mdd.ticketing.shared.device.CardReaderHeuristics
 
 /**
  * ⭐⭐ F8.2b — Receiver **USB_DEVICE_ATTACHED** untuk reader DECARD.
@@ -58,8 +59,16 @@ class UsbAttachReceiver : BroadcastReceiver() {
             return
         }
 
-        val isOurReader = device.vendorId == UsbHostTransport.READER_VENDOR_ID &&
-            device.productId == UsbHostTransport.READER_PRODUCT_ID
+        // ⭐⭐⭐ 30 Des 2026 — pakai heuristik (bukan hardcode DECARD) supaya
+        // chip NFC on-board NXP (VID 0x0471) di Gate P18Q ikut dikenali ⇒
+        // permission diminta saat attach.
+        val isOurReader = CardReaderHeuristics.looksLikeSmartCardReader(
+            vendorId = device.vendorId,
+            productId = device.productId,
+            productName = device.productName ?: "",
+            manufacturerName = device.manufacturerName ?: "",
+            deviceClass = device.deviceClass,
+        )
 
         Log.i(
             TAG,

@@ -116,4 +116,56 @@ class CardReaderHeuristicsTest {
             ),
         )
     }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // ⭐⭐⭐ CHIP NFC ON-BOARD NXP (Gate asli Decard P18Q) — 30 Des 2026
+    //
+    // Dari log driver `libdc_mobile_mate.so` di Gate asli:
+    //   0471:A112:control:control:32:32   (PN512)
+    //   0471:A12A:control:control:32:32  (PN5180)
+    //   0471:A133:control:control:32:32  (PN7160)
+    //   0471:7002:interrupt:control:64:64 (PN7002)
+    //
+    // TANPA ini reader on-board TIDAK PERNAH terdeteksi:
+    //  · USB class-nya `control` (0x00), bukan smart-card (0x0B)
+    //  · productName "PN512"/"NXP..." → tidak mengandung smart card/mifare/pcsc
+    //  · isKnownDecardReader hanya 257B:A001
+    // ⇒ requestPermission tak pernah dipanggil ⇒ openTransport null
+    //   ⇒ KARTU TIDAK PERNAH TERBACA.
+    // ═══════════════════════════════════════════════════════════════════
+
+    @Test
+    fun `chip nfc on-board nxp dikenali walau nama produk kosong dan class control`() {
+        listOf(0xA112, 0xA12A, 0xA133, 0x7002).forEach { pid ->
+            assertTrue(
+                "NXP 0471:${"%04x".format(pid)} harus dikenali",
+                CardReaderHeuristics.isKnownNxpOnboardReader(0x0471, pid),
+            )
+            assertTrue(
+                "NXP 0471:${"%04x".format(pid)} harus jadi kandidat reader",
+                CardReaderHeuristics.looksLikeSmartCardReader(
+                    vendorId = 0x0471,
+                    productId = pid,
+                    productName = "",
+                    manufacturerName = "",
+                    deviceClass = 0x00,
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `npx vendor lain bukan reader on-board tidak dianggap reader`() {
+        assertFalse(CardReaderHeuristics.isKnownNxpOnboardReader(0x0471, 0x1234))
+        assertFalse(CardReaderHeuristics.isKnownNxpOnboardReader(0x04E8, 0xA112))
+        assertFalse(
+            CardReaderHeuristics.looksLikeSmartCardReader(
+                vendorId = 0x0471,
+                productId = 0x1234,
+                productName = "",
+                manufacturerName = "",
+                deviceClass = 0x00,
+            ),
+        )
+    }
 }

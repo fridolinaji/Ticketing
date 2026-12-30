@@ -12,6 +12,7 @@ import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.os.Build
+import id.mdd.ticketing.shared.device.CardReaderHeuristics
 
 /**
  * ⭐⭐ Implementasi [UsbConnection] di atas `android.hardware.usb`.
@@ -119,9 +120,26 @@ class AndroidUsbConnection(
             val ctx = appContext ?: return null
             val manager = ctx.usbManagerOrNull() ?: return null
 
-            for (device in manager.deviceList.values) {
-                if (device.vendorId != UsbHostTransport.READER_VENDOR_ID) continue
-                if (device.productId != UsbHostTransport.READER_PRODUCT_ID) continue
+            // ⭐⭐⭐ 30 Des 2026 — JANGAN hardcode `257B:A001`.
+            // Reader on-board Gate asli (Decard P18Q) = chip NFC NXP
+            // (VID 0x0471) ⇒ device itu **tidak pernah** bisa dibuka ⇒
+            // `openReader()` null ⇒ **kartu tidak pernah terbaca**.
+            //
+            // Urutan kandidat:
+            //  1. DECARD `257B:A001` (proven, tablet Loket).
+            //  2. Kandidat DINAMIS dari `UsbReaderProvider.findCandidateReader()`
+            //     (heuristik: DECARD, NXP on-board, USB class smart-card 0x0B,
+            //     nama produk ber-"smart card"/"mifare"/"pcsc").
+            //     ⇒ tidak membuka perangkat USB non-reader.
+            val decard = manager.deviceList.values.firstOrNull { d ->
+                d.vendorId == UsbHostTransport.READER_VENDOR_ID &&
+                    d.productId == UsbHostTransport.READER_PRODUCT_ID
+            }
+            val dynamic = UsbReaderProvider.findCandidateReader(ctx)
+            val candidates = listOfNotNull(decard, dynamic)
+                .distinctBy { it.deviceName }
+
+            for (device in candidates) {
                 if (!manager.hasPermission(device)) continue
 
                 val iface = device.findReaderInterface() ?: continue
