@@ -1,30 +1,57 @@
 package id.mdd.ticketing.gate.hardware
 
 /**
- * ⭐ Protokol gerbang hardware (controller serial).
+ * ⭐⭐⭐ Protokol gerbang hardware (controller serial "Barrier Gate Interface V2.00").
  *
  * ─────────────────────────────────────────────────────────────────────────
- * Kontrak dari audit device existing (lihat `docs/device/Kontrak-Device.md`):
- *   · **9600 baud**, 4 channel (OUT1..OUT4)
- *   · buka  : `*OUT{n}ON#`    -> respons `OUTPUT ON OK`
- *   · tutup  : `*OUT{n}OFF#`  -> respons `OUTPUT OFF OK`
- *   · trigger: `*TRIG{n}#`    -> respons `TRIGGER OK`
+ * ⭐⭐⭐ **FORMAT RESPONS — DIVERIFIKASI DI DEVICE ASLI (30 Des 2026, 23:01 WIB)**
  *
- * ⭐⭐ PENTING:
- *  · Format perintah **TANPA SPASI**: `*OUT1ON#`, bukan `*OUT1 ON#`.
- *  · Respons **TIDAK memuat nomor channel**: `OUTPUT ON OK`, bukan
- *    `OUTPUT1 ON OK`. Jadi nomor channel tidak bisa dibaca dari respons.
- * ─────────────────────────────────────────────────────────────────────────
+ * Gate asli Decard P18Q (`p18q_dual_extend`, Android 9, SoC MediaTek MT6765
+ * `kunt11`) diuji langsung via ADB over TCP:
  *
- * ⭐ Parser ini murni (tanpa I/O) ⇒ bisa diuji tanpa perangkat.
+ * ```
+ * $ printf '*OUT1ON#'   >&3 ; ... ; cat <&3     ->  *out1onok#
+ * $ printf '*OUT1OFF#'  >&3 ; ... ; cat <&3     ->  *out1offok#
+ * $ printf '*TRIG1#'   >&3 ; ... ; cat <&3     ->  *trig1ok#
+ * $ printf '*OUT2OFF#'  >&3 ; ... ; cat <&3     ->  *out2offok#
+ * $ printf '*OUT3OFF#'  >&3 ; ... ; cat <&3     ->  *out3offok#
+ * ```
+ *
+ * ⇒ **Respons board** = huruf kecil, TANPA spasi, dibungkus `*` … `#`,
+ *   dan **MEMUAT NOMOR CHANNEL**:
+ *
+ * | Perintah dikirim | Respons board        |
+ * |:--|:--|
+ * | `*OUT1ON#`       | `*out1onok#`         |
+ * | `*OUT1OFF#`      | `*out1offok#`        |
+ * | `*TRIG1#`        | `*trig1ok#`          |
+ * | `*OUT2OFF#`      | `*out2offok#`        |
+ *
+ * ⚠️ **BUG LAMA (root cause palang tak pernah terbuka, 30 Des 2026):**
+ * parser mengira responsnya `OUTPUT ON OK` / `OUTPUT OFF OK` / `TRIGGER OK`
+ * ⇒ **TIDAK PERNAH COCOK** ⇒ `probe()` selalu gagal ⇒ tak ada kandidat
+ * transport terpilih ⇒ `send()` = `null` ⇒ palang tak pernah dibuka &
+ * saldo di-rollback.
+ *
+ * Kontrak perintah & baud **TIDAK berubah** (cocok persis dengan vendor):
+ * · port  : `/dev/ttyS2` (`GATE_INTERFACE_PORT`)
+ * · baud  : **9600** (terverifikasi — 115200 & 19200 tidak dijawab board)
+ * · perintah: `*OUT{n}ON#`, `*OUT{n}OFF#`, `*TRIG{n}#` (TANPA spasi)
+ *
+ * ⭐⭐⭐ Fail-closed tetap dijaga: respons **harus** berupa token PERSIS
+ * yang cocok dengan perintah (bukan "sukses apa pun"). Kalau board menjawab
+ * channel lain (`*out2onok#` padahal kita minta channel 1) ⇒ **GAGAL**.
  */
 object GateBarrierProtocol {
 
-    /** Jumlah channel output yang dikendalikan. */
+    /** Jumlah channel output yang dikendalikan (board menjawab 1..4). */
     const val CHANNEL_COUNT = 4
 
-    /** Baud rate controller gerbang. */
+    /** Baud rate controller gerbang — terverifikasi di device asli. */
     const val BAUD_RATE = 9600
+
+    /** ⭐⭐⭐ Port device node palang — terverifikasi di device asli. */
+    const val DEFAULT_PORT = "/dev/ttyS2"
 
     /** ⭐ Perintah membuka channel — `*OUT{n}ON#` (TANPA spasi). */
     fun openCommand(channel: Int): String {
@@ -45,57 +72,146 @@ object GateBarrierProtocol {
     }
 
     /**
-     * ⭐ Apakah respons perangkat berarti operasi BERHASIL?
+     * ⭐⭐⭐ **Token respons sukses** yang diharapkan untuk sebuah perintah.
      *
-     * Known-good: `OUTPUT ON OK` / `OUTPUT OFF OK` / `TRIGGER OK`.
-     * Response lain (atau kosong) = gagal.
+     * | Perintah       | Token diharapkan |
+     * |:--|:--|
+     * | `*OUT1ON#`     | `OUT1ONOK`       |
+     * | `*OUT1OFF#`    | `OUT1OFFOK`      |
+     * | `*TRIG1#`      | `TRIG1OK`        |
      *
-     * ⭐⭐⭐ 30 Des 2026 — **DIVERIFIKASI DI DEVICE ASLI** (Gate P18Q):
-     * parser **tetap strict (exact match)**, sengaja.
-     *
-     * Bukti 1 — kontrak dari vendor DECARD (`co.id.mdd.p18qlib.gate.GateInterface`,
-     * dibedah dari APK `co.id.mdd.gatep18q` v1.62):
-     * ```
-     * on      : "*OUT" + <ch> + "ON#"
-     * off     : "*OUT" + <ch> + "OFF#"
-     * trigger : "*TRIG" + <ch> + "#"
-     * baud    : 9600 (const/16 v2, #int 9600 di GateInterface.open)
-     * port    : /dev/ttyS2 (key "GATE_INTERFACE_PORT")
-     * ```
-     * ⇒ perintah & baud kita **cocok persis** dengan vendor.
-     *
-     * Bukti 2 — vendor mem-*parse* respons dengan **substring**
-     * (`contains("OUT") && contains("ON") && contains("OK")`), sedangkan kita
-     * strict. Ini **sengaja dibiarkan strict**, alasannya:
-     * · Di device asli, `AutoBarrierTransport.select()` hanya mengembalikan
-     *   transport bila **probe sukses** ⇒ UI Gate menampilkan
-     *   **"Palang: siap (ch 1)"** ⇒ device P18Q membalas `"OUTPUT OFF OK"`
-     *   **persis** ⇒ strict terbukti jalan di hardware yang dipakai klien.
-     * · Strict = fail-closed: respons tak terduga (mis. `"OUTPUT1 ON OK"`)
-     *   DITOLAK ⇒ palang dianggap gagal ⇒ saldo di-rollback, gerbang tetap
-     *   tertutup. Itu lebih aman daripada membuka gerbang karena respons
-     *   ambigu.
-     * · Parser vendor juga punyacabang `INPUT ON/OFF OK` (sensor input),
-     *   yang **tidak relevan** untuk palang ⇒ tidak perlu diimiter.
+     * @return token (huruf besar, tanpa `*`/`#`), atau `null` kalau perintah
+     *   tidak dikenali.
      */
-    fun isSuccess(response: String?): Boolean {
-        val r = response?.trim()?.uppercase() ?: return false
-        return r == "OUTPUT ON OK" || r == "OUTPUT OFF OK" || r == "TRIGGER OK"
+    fun successToken(command: String): String? {
+        val c = command.trim().uppercase()
+        if (!c.startsWith("*") || !c.endsWith("#")) return null
+        val body = c.substring(1, c.length - 1)
+        return when {
+            body.startsWith("OUT") && body.endsWith("ON") ->
+                "OUT" + body.removePrefix("OUT").removeSuffix("ON") + "ONOK"
+            body.startsWith("OUT") && body.endsWith("OFF") ->
+                "OUT" + body.removePrefix("OUT").removeSuffix("OFF") + "OFFOK"
+            body.startsWith("TRIG") ->
+                "TRIG" + body.removePrefix("TRIG") + "OK"
+            else -> null
+        }
     }
 
     /**
-     * ⭐ Ambil nomor channel dari respons (untuk audit/log).
+     * ⭐⭐⭐ **Pecah respons mentah board menjadi token-token.**
      *
-     * ⭐ Respons perangkat **standar tidak memuat nomor channel**
-     * (`OUTPUT ON OK`), jadi fungsi ini mengembalikan `null` untuk itu.
-     * Hanya varian yang menyebut channel eksplisit yang bisa diparse.
+     * Respons board bisa berisi **lebih dari satu** jawaban sekaligus
+     * (contoh terukur: `*out1onok#*out1offok#*trig1ok#` — tiga jawaban dalam
+     * satu buffer) ⇒ **HARUS** dipecah, bukan dibandingkan utuh.
+     */
+    fun tokens(response: String?): List<String> {
+        val raw = response.orEmpty()
+        if (raw.isBlank()) return emptyList()
+        val parts = raw.split('#', '\n', '\r')
+        val hasil = ArrayList<String>()
+        // ⭐ Semua bagian yang terminator-nya sudah lengkap.
+        for (p in parts.dropLast(1)) {
+            val t = p.trim().trimStart('*').trim().uppercase()
+            if (t.isNotEmpty()) hasil.add(t)
+        }
+        // ⭐ Potongan terakhir:
+        //  · diawali '*' ⇒ format board (`*out1onok#`) tapi TANPA '#' ⇒
+        //    respons **terpotong** ⇒ DIABAIKAN (fail-closed).
+        //  · tidak diawali '*' ⇒ format teks lama (tanpa terminator) ⇒ diterima.
+        val tail = parts.lastOrNull()?.trim().orEmpty()
+        if (tail.isNotEmpty() && !tail.startsWith("*")) hasil.add(tail.uppercase())
+        return hasil
+    }
+
+    /**
+     * ⭐⭐⭐ **Apakah respons membuktikan perintah `command` BERHASIL?**
+     *
+     * Ini matcher yang dipakai runtime. Sifatnya **fail-closed & spesifik**:
+     * · harus ada token yang **PERSIS** sama dengan token yang diharapkan,
+     * · termasuk **nomor channel** ⇒ jawaban untuk channel lain dihitung
+     *   GAGAL (aman),
+     * · respons `null`/kosong/tak dikenal ⇒ GAGAL.
+     */
+    fun matchesCommand(response: String?, command: String): Boolean {
+        val expected = successToken(command) ?: return false
+        val list = tokens(response)
+        if (list.isEmpty()) return false
+
+        // ⭐⭐⭐ Format board ASLI (terverifikasi di Gate P18Q):
+        //   `*out1onok#` ⇒ token `OUT1ONOK` — **channel ikut diverifikasi**.
+        if (list.any { it == expected }) return true
+
+        // ⭐ Format lama (`OUTPUT ON OK`) — tetap diterima karena beberapa
+        //   board/bridge lama memakainya. Format ini TIDAK memuat channel ⇒
+        //   kalau responsnya justru menyebut channel LAIN (`OUTPUT2 ON OK`
+        //   untuk perintah channel 1) ⇒ **GAGAL** (fail-closed).
+        val legacy = legacyToken(command) ?: return false
+        if (!list.any { it == legacy }) return false
+        val named = channelFromResponse(response)
+        return named == null || named == expectedChannel(command)
+    }
+
+    /** ⭐ Token format lama untuk sebuah perintah (`null` kalau tak dikenal). */
+    private fun legacyToken(command: String): String? {
+        val c = command.trim().uppercase()
+        return when {
+            c.startsWith("*OUT") && c.endsWith("ON#") -> "OUTPUT ON OK"
+            c.startsWith("*OUT") && c.endsWith("OFF#") -> "OUTPUT OFF OK"
+            c.startsWith("*TRIG") -> "TRIGGER OK"
+            else -> null
+        }
+    }
+
+    /** ⭐ Channel yang diminta sebuah perintah. */
+    private fun expectedChannel(command: String): Int? =
+        Regex("(\\d{1,2})").find(command.trim().uppercase())
+            ?.groupValues?.get(1)?.toIntOrNull()
+
+    /**
+     * ⭐⭐⭐ Apakah respons berarti operasi BERHASIL? (cek umum, tanpa perintah)
+     *
+     * ⭐ Menerima **format board asli** (terverifikasi) **dan** format lama:
+     * · `OUTPUT ON OK` / `OUTPUT OFF OK` / `TRIGGER OK`
+     * · `OUT1ONOK` / `OUT1OFFOK` / `TRIG1OK`
+     *
+     * ⚠️ Untuk runtime **lebih baik pakai [matchesCommand]** (mverifikasi
+     * channel). Fungsi ini untuk probe umum & kompatibilitas.
+     */
+    fun isSuccess(response: String?): Boolean {
+        val list = tokens(response)
+        if (list.isEmpty()) return false
+        return list.any { token ->
+            token == "OUTPUT ON OK" ||
+                token == "OUTPUT OFF OK" ||
+                token == "TRIGGER OK" ||
+                Regex("^OUT\\d{1,2}ONOK$").matches(token) ||
+                Regex("^OUT\\d{1,2}OFFOK$").matches(token) ||
+                Regex("^TRIG\\d{1,2}OK$").matches(token)
+        }
+    }
+
+    /**
+     * ⭐⭐⭐ Ambil nomor channel dari respons (untuk audit/log).
+     *
+     * ⭐ Respons board **memuat** nomor channel (`*out2onok#` ⇒ channel 2).
+     * Format lama (`OUTPUT ON OK`) tidak memuat channel ⇒ `null`.
      */
     fun channelFromResponse(response: String?): Int? {
-        val r = response?.trim()?.uppercase() ?: return null
-        if (!r.startsWith("OUTPUT")) return null
-        val n = r.removePrefix("OUTPUT").trim().firstOrNull { it.isDigit() } ?: return null
-        val channel = n.toString().toIntOrNull() ?: return null
-        return if (channel in 1..CHANNEL_COUNT) channel else null
+        val list = tokens(response)
+        for (token in list) {
+            val m = Regex("^(?:OUT|TRIG)(\\d{1,2})(?:ONOK|OFFOK|OK)$").find(token) ?: continue
+            val ch = m.groupValues[1].toIntOrNull() ?: continue
+            if (ch in 1..CHANNEL_COUNT) return ch
+        }
+        // ⭐ Format lama: `OUTPUT ON OK` / `OUTPUT1 ON OK`
+        for (token in list) {
+            if (!token.startsWith("OUTPUT")) continue
+            val n = token.removePrefix("OUTPUT").trim().firstOrNull { it.isDigit() } ?: continue
+            val ch = n.toString().toIntOrNull() ?: continue
+            if (ch in 1..CHANNEL_COUNT) return ch
+        }
+        return null
     }
 
     private fun requireChannel(channel: Int) {

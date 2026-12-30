@@ -64,6 +64,38 @@ data class GateBarrierEventData(
     @SerialName("event") val event: String = "",
 )
 
+/**
+ * ⭐⭐⭐ LAPORAN DIAGNOSIS PERANGKAT (30 Des 2026).
+ *
+ * ⭐ Gate asli Decard P18Q tidak bisa dipakai ADB via USB (port tertutup)
+ * ⇒ laporan diagnosa **dikirim dari dalam app** lewat server (WiFi).
+ *
+ * Isi `report` = hasil mentah `GateDiagnosticsCollector`: daftar node device,
+ * alasan gagal buka port, jumlah byte tertulis, dan respons mentah board.
+ */
+@Serializable
+data class GateDiagnosticsRequest(
+    /**
+     * ⭐ Sengaja dikosongkan — server ambil dari kredensial device.
+     * Kalau diisi dan berbeda ⇒ 401 (fail-closed, anti cross-tenant).
+     */
+    @SerialName("terminal") val terminal: String = "",
+    /** ⭐ Sengaja dikosongkan — server ambil dari kredensial device. */
+    @SerialName("sn") val sn: String = "",
+    @SerialName("report") val report: String,
+    /**
+     * ⭐ Jenis laporan — supaya server bisa menyaring.
+     * `diagnostics` · `adb_tcp` · `reader` · dll.
+     */
+    @SerialName("kind") val kind: String = "diagnostics",
+)
+
+@Serializable
+data class GateDiagnosticsData(
+    @SerialName("recorded") val recorded: Boolean = false,
+    @SerialName("id") val id: Long = 0,
+)
+
 @Serializable
 data class KeyCeremonyRequest(
     @SerialName("debug_token") val debugToken: String,

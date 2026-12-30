@@ -95,4 +95,97 @@ class GateBarrierProtocolTest {
     fun `baud rate is 9600`() {
         assertEquals(9600, GateBarrierProtocol.BAUD_RATE)
     }
+
+    // ══════════════════════════════════════════════════════════════════════
+    // ⭐⭐⭐ RESPONS BOARD ASLI — terverifikasi di Gate P18Q (30 Des 2026)
+    //
+    // Data diambil dari device asli via ADB over TCP:
+    //   printf '*OUT1ON#'  >&3  ->  *out1onok#
+    //   printf '*OUT1OFF#' >&3  ->  *out1offok#
+    //   printf '*TRIG1#'  >&3  ->  *trig1ok#
+    //   printf '*OUT2OFF#' >&3  ->  *out2offok#
+    //   printf '*OUT3OFF#' >&3  ->  *out3offok#
+    //
+    // BUG LAMA: parser mengira responsnya `OUTPUT ON OK` ⇒ tidak pernah cocok
+    // ⇒ palang tidak pernah terbuka. Test di bawah mengunci format BENAR.
+    // ══════════════════════════════════════════════════════════════════════
+
+    @Test
+    fun `respons board asli dibaca sebagai sukses`() {
+        assertTrue(GateBarrierProtocol.isSuccess("*out1onok#"))
+        assertTrue(GateBarrierProtocol.isSuccess("*out1offok#"))
+        assertTrue(GateBarrierProtocol.isSuccess("*trig1ok#"))
+        assertTrue(GateBarrierProtocol.isSuccess("*OUT1ONOK#"))
+        assertTrue(GateBarrierProtocol.isSuccess("  *out1onok#  "))
+    }
+
+    @Test
+    fun `respons board asli dicocokkan dengan perintahnya`() {
+        assertTrue(
+            GateBarrierProtocol.matchesCommand("*out1onok#", GateBarrierProtocol.openCommand(1)),
+        )
+        assertTrue(
+            GateBarrierProtocol.matchesCommand("*out1offok#", GateBarrierProtocol.closeCommand(1)),
+        )
+        assertTrue(
+            GateBarrierProtocol.matchesCommand("*trig1ok#", GateBarrierProtocol.triggerCommand(1)),
+        )
+    }
+
+    @Test
+    fun `respons channel lain DITOLAK fail closed`() {
+        // ⭐ Kita minta channel 1, board menjawab channel 2 ⇒ GAGAL.
+        assertFalse(
+            GateBarrierProtocol.matchesCommand("*out2onok#", GateBarrierProtocol.openCommand(1)),
+        )
+        // ⭐ ON tidak boleh dianggap OFF.
+        assertFalse(
+            GateBarrierProtocol.matchesCommand("*out1onok#", GateBarrierProtocol.closeCommand(1)),
+        )
+        // ⭐ TRIG tidak boleh dianggap OPEN.
+        assertFalse(
+            GateBarrierProtocol.matchesCommand("*trig1ok#", GateBarrierProtocol.openCommand(1)),
+        )
+    }
+
+    @Test
+    fun `buffer berisi beberapa jawaban dicocokkan per perintah`() {
+        // ⭐ Terukur di device: 3 jawaban datang dalam satu buffer.
+        val buffer = "*out1onok#*out1offok#*trig1ok#"
+        assertTrue(GateBarrierProtocol.matchesCommand(buffer, GateBarrierProtocol.openCommand(1)))
+        assertTrue(GateBarrierProtocol.matchesCommand(buffer, GateBarrierProtocol.closeCommand(1)))
+        assertTrue(GateBarrierProtocol.matchesCommand(buffer, GateBarrierProtocol.triggerCommand(1)))
+        // ⭐ Channel 2 tidak ada di buffer ⇒ GAGAL.
+        assertFalse(GateBarrierProtocol.matchesCommand(buffer, GateBarrierProtocol.openCommand(2)))
+    }
+
+    @Test
+    fun `respons gagal atau tak dikenal ditolak`() {
+        assertFalse(GateBarrierProtocol.matchesCommand(null, GateBarrierProtocol.openCommand(1)))
+        assertFalse(GateBarrierProtocol.matchesCommand("", GateBarrierProtocol.openCommand(1)))
+        assertFalse(GateBarrierProtocol.matchesCommand("ERROR", GateBarrierProtocol.openCommand(1)))
+        assertFalse(
+            GateBarrierProtocol.matchesCommand("*out1onerror#", GateBarrierProtocol.openCommand(1)),
+        )
+        assertFalse(
+            GateBarrierProtocol.matchesCommand("*out1onok", GateBarrierProtocol.openCommand(1)),
+        )
+    }
+
+    @Test
+    fun `nomor channel terbaca dari respons board asli`() {
+        assertEquals(1, GateBarrierProtocol.channelFromResponse("*out1onok#"))
+        assertEquals(2, GateBarrierProtocol.channelFromResponse("*out2offok#"))
+        assertEquals(3, GateBarrierProtocol.channelFromResponse("*out3offok#"))
+        assertEquals(1, GateBarrierProtocol.channelFromResponse("*trig1ok#"))
+        assertNull(GateBarrierProtocol.channelFromResponse("*out9onok#"))
+    }
+
+    @Test
+    fun `token sukses diturunkan dari perintah`() {
+        assertEquals("OUT1ONOK", GateBarrierProtocol.successToken("*OUT1ON#"))
+        assertEquals("OUT2OFFOK", GateBarrierProtocol.successToken("*OUT2OFF#"))
+        assertEquals("TRIG1OK", GateBarrierProtocol.successToken("*TRIG1#"))
+        assertNull(GateBarrierProtocol.successToken("BUKA"))
+    }
 }

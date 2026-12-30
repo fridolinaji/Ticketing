@@ -45,4 +45,13 @@ interface GateApi {
      */
     @POST("dolan/v1/gate/barrier-event")
     suspend fun barrierEvent(@Body body: GateBarrierEventRequest): ApiEnvelope<GateBarrierEventData>
+
+    /**
+     * ⭐⭐⭐ Kirim laporan diagnosa perangkat ke server (30 Des 2026).
+     *
+     * ⭐ Dipakai saat Gate asli tidak bisa diakses via ADB/USB ⇒ app
+     * diagnosa dirinya sendiri lalu melaporkannya lewat kanal ini.
+     */
+    @POST("dolan/v1/gate/diagnostics")
+    suspend fun diagnostics(@Body body: GateDiagnosticsRequest): ApiEnvelope<GateDiagnosticsData>
 }

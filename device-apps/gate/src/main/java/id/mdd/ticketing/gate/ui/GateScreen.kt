@@ -99,6 +99,39 @@ fun GateScreen(
      * Mengembalikan pesan hasil untuk ditampilkan.
      */
     onManualOpenBarrier: (suspend () -> String)? = null,
+    /**
+     * ⭐⭐⭐ KIRIM LAPORAN DIAGNOSIS PERANGKAT ke server (30 Des 2026).
+     *
+     * ⭐ Gate asli Decard P18Q tidak bisa dipakai ADB lewat USB (port
+     * tertutup) ⇒ teknisi tidak bisa melihat apa yang terjadi di port
+     * serial. App diagnosa dirinya sendiri lalu mengirim laporannya ke
+     * server lewat kanal WiFi yang sudah dipakai device.
+     */
+    onSendDiagnostics: (suspend () -> String)? = null,
+    /**
+     * ⭐⭐⭐ Buka UI app **Gate Interface vendor** (30 Des 2026).
+     *
+     * App vendor = SYSTEM app ⇒ dia yang bisa membuka `/dev/ttyS2`
+     * (port palang). App kita = user app ⇒ kemungkinan besar tidak bisa.
+     * ⇒ Teknisi buka UI vendor lewat tombol ini, lalu menekan tombol palang
+     * di sana. Mengembalikan true kalau UI-nya berhasil dibuka.
+     */
+    onOpenVendorGateApp: (() -> Boolean)? = null,
+    /**
+     * ⭐⭐⭐ CEK STATUS ADB TCP DI DEVICE (30 Des 2026).
+     *
+     * ⭐ Gate asli P18Q tidak bisa dipakai ADB lewat USB (port tertutup)
+     * ⇒ status `persist.adb.tcp.port` hanya bisa dibaca dari dalam device.
+     */
+    onCekAdbTcp: (suspend () -> String)? = null,
+    /**
+     * ⭐⭐⭐ NYALAKAN ADB TCP (5555) dari dalam app (butuh `su`/root).
+     */
+    onNyalakanAdbTcp: (suspend () -> String)? = null,
+    /**
+     * ⭐⭐⭐ Buka layar Developer options (jalur tanpa root).
+     */
+    onOpenDeveloperOptions: (() -> Boolean)? = null,
 ) {
     // ⭐⭐⭐ State dialog tes palang.
     var konfirmasiTes by remember { mutableStateOf(false) }
@@ -107,6 +140,12 @@ fun GateScreen(
     val scopeTes = rememberCoroutineScope()
 
     // ⭐⭐⭐ State dialog buka manual (P3.4).
+    // ⭐⭐⭐ Diagnosa perangkat & app vendor (30 Des 2026).
+    var diagnosaJalan by remember { mutableStateOf(false) }
+    var adbTcpJalan by remember { mutableStateOf(false) }
+    var hasilDiagnosa by remember { mutableStateOf<String?>(null) }
+    val scopeDiagnosa = rememberCoroutineScope()
+
     var konfirmasiManual by remember { mutableStateOf(false) }
     var manualJalan by remember { mutableStateOf(false) }
     var hasilManual by remember { mutableStateOf<String?>(null) }
@@ -197,6 +236,98 @@ fun GateScreen(
                             ) {
                                 Text(
                                     if (tesJalan) "Menguji..." else "Tes Palang",
+                                    color = Color(0xFF90CAF9),
+                                    fontSize = 13.sp,
+                                )
+                            }
+                        }
+                        // ⭐⭐⭐ KIRIM DIAGNOSA PERANGKAT KE SERVER (30 Des 2026).
+                        // Satu-satunya cara melihat port serial tanpa ADB/USB.
+                        if (onSendDiagnostics != null) {
+                            TextButton(
+                                onClick = {
+                                    diagnosaJalan = true
+                                    scopeDiagnosa.launch {
+                                        val pesan = onSendDiagnostics.invoke()
+                                        hasilDiagnosa = pesan
+                                        diagnosaJalan = false
+                                    }
+                                },
+                                enabled = !diagnosaJalan,
+                            ) {
+                                Text(
+                                    if (diagnosaJalan) "Mengdiagnosis..." else "Diagnosa Ke Server",
+                                    color = Color(0xFF90CAF9),
+                                    fontSize = 13.sp,
+                                )
+                            }
+                        }
+                        // ⭐⭐⭐ BUKA APP GATE INTERFACE VENDOR (30 Des 2026).
+                        // App vendor = system app ⇒ dia yang punya akses port palang.
+                        if (onOpenVendorGateApp != null) {
+                            TextButton(
+                                onClick = {
+                                    val opened = runCatching { onOpenVendorGateApp.invoke() }
+                                        .getOrDefault(false)
+                                    hasilDiagnosa = if (opened) {
+                                        "Gate Interface vendor dibuka.\n\n" +
+                                            "Tekan tombol buka palang di aplikasi itu — " +
+                                            "app vendor (system app) yang memegang port palang."
+                                    } else {
+                                        "Gagal membuka Gate Interface vendor.\n\n" +
+                                            "Kemungkinan app vendor tidak terpasang di device ini."
+                                    }
+                                },
+                            ) {
+                                Text(
+                                    "Gate Interface Vendor",
+                                    color = Color(0xFFFFB74D),
+                                    fontSize = 13.sp,
+                                )
+                            }
+                        }
+                        // ⭐⭐⭐ ADB TCP (30 Des 2026) — satu-satunya jalan masuk
+                        // ke Gate asli tanpa kabel USB.
+                        if (onCekAdbTcp != null) {
+                            TextButton(
+                                onClick = {
+                                    adbTcpJalan = true
+                                    scopeDiagnosa.launch {
+                                        hasilDiagnosa = onCekAdbTcp.invoke()
+                                        adbTcpJalan = false
+                                    }
+                                },
+                                enabled = !adbTcpJalan,
+                            ) {
+                                Text(
+                                    if (adbTcpJalan) "Meriksa..." else "Cek ADB TCP",
+                                    color = Color(0xFF90CAF9),
+                                    fontSize = 13.sp,
+                                )
+                            }
+                        }
+                        if (onNyalakanAdbTcp != null) {
+                            TextButton(
+                                onClick = {
+                                    adbTcpJalan = true
+                                    scopeDiagnosa.launch {
+                                        hasilDiagnosa = onNyalakanAdbTcp.invoke()
+                                        adbTcpJalan = false
+                                    }
+                                },
+                                enabled = !adbTcpJalan,
+                            ) {
+                                Text(
+                                    if (adbTcpJalan) "Menyala..." else "Nyalakan ADB TCP",
+                                    color = Color(0xFF90CAF9),
+                                    fontSize = 13.sp,
+                                )
+                            }
+                        }
+                        if (onOpenDeveloperOptions != null) {
+                            TextButton(onClick = { onOpenDeveloperOptions.invoke() }) {
+                                Text(
+                                    "Developer Options",
                                     color = Color(0xFF90CAF9),
                                     fontSize = 13.sp,
                                 )
@@ -329,6 +460,18 @@ fun GateScreen(
             text = { Text(pesan) },
             confirmButton = {
                 TextButton(onClick = { hasilTes = null }) { Text("Tutup") }
+            },
+        )
+    }
+
+    // ⭐⭐⭐ Hasil diagnosa perangkat (30 Des 2026).
+    hasilDiagnosa?.let { pesan ->
+        AlertDialog(
+            onDismissRequest = { hasilDiagnosa = null },
+            title = { Text("Diagnosa Perangkat") },
+            text = { Text(pesan) },
+            confirmButton = {
+                TextButton(onClick = { hasilDiagnosa = null }) { Text("Tutup") }
             },
         )
     }

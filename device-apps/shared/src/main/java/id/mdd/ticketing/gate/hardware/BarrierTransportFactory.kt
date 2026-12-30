@@ -55,7 +55,13 @@ object SerialPortDiscovery {
             //    objek `File` (filter sebelumnya diam-diam tidak memfilter).
             .filterNot { file ->
                 val fileName = file.name
-                PHANTOM_SERIAL_PATTERNS.any { pattern -> fileName.startsWith(pattern) }
+                // ⭐⭐⭐ 30 Des 2026 — **case-insensitive**. Logcat device asli:
+                //   avc: denied { getattr } for path="/dev/ttyp1"
+                // ⇒ `ttyp1` TIDAK tertangkap pola "ttyP" (huruf 'p' kecil) ⇒
+                //   app wasting ~10 detik untuk probe port hantu tiap percobaan.
+                //   Pola dibandingkan lowercase agar "ttyP"/"ttyp"/"ttyC" dsb kena.
+                val lower = fileName.lowercase()
+                PHANTOM_SERIAL_PATTERNS.any { pattern -> lower.startsWith(pattern.lowercase()) }
             }
             .filter { it.isFile || it.exists() }
             .filter { path ->
@@ -253,7 +259,9 @@ object BarrierTransportFactory {
         return if (!expect.isNullOrBlank()) {
             response?.trim()?.uppercase()?.contains(expect.trim().uppercase()) == true
         } else {
-            GateBarrierProtocol.isSuccess(response)
+            // ⭐⭐⭐ 30 Des 2026 — cocokkan respons board ASLI dengan perintah
+            // (verifikasi channel), bukan "sukses apa pun".
+            GateBarrierProtocol.matchesCommand(response, command)
         }
     }
 
@@ -274,7 +282,15 @@ object BarrierTransportFactory {
      * Bukti: preference vendor `GATE_INTERFACE_OUT` (default `1`) di-bind
      * ke Spinner `spGateOutputChannel` ⇒ operator bisa menyetel 1/2/3.
      */
-    val CHANNEL_CANDIDATES: List<Int> = listOf(1, 2, 3)
+    /**
+     * ⭐⭐⭐ Kandidat **channel relay** palang.
+     *
+     * 30 Des 2026 — board ASLI (terverifikasi via ADB) menjawab pada
+     * channel 1, 2 **dan** 3 (`*out1offok#`, `*out2offok#`, `*out3offok#`).
+     * DEX vendor memuat `OUT 1`..`OUT 4` ⇒ board mendukung **4 channel**
+     * ⇒ channel 4 ikut dicoba (v0.3.9 masih 1..3 ⇒ channel 4 terlewat).
+     */
+    val CHANNEL_CANDIDATES: List<Int> = listOf(1, 2, 3, 4)
 
     /**
      * ⭐ Profil default aman (dipakai kalau server tidak mengirim profil).

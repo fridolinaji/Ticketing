@@ -1,5 +1,6 @@
 package id.mdd.ticketing.gate.hardware
 
+import android.util.Log
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -76,7 +77,35 @@ class SerialBarrierTransport(
         } ?: return null
         return try {
             h.write(command)
-            val raw = h.readUntil(TcpBarrierTransport.TERMINATORS, waitMs)
+            // ⭐⭐⭐ 30 Des 2026 — baca sampai jawaban yang **cocok dengan
+            // perintah ini**, bukan sekadar sampai terminator pertama.
+            //
+            // Kenapa: buffer port bisa berisi jawaban perintah SEBELUMNYA
+            // (mis. `*out1offok#` dari probe) ⇒ kalau yang diambil cuma
+            // chunk pertama, kita bisa salah menilai ⇒ palang kebuka tanpa
+            // otorisasi. Chunk yang tidak cocok **dibuang** (itu jawaban basi),
+            // dan kita menunggu jawaban yang benar sampai deadline.
+            //
+            // Respons board ASLI (terverifikasi): `*out1onok#` / `*out1offok#`
+            // / `*trig1ok#` — dan bisa berisi >1 jawaban sekaligus
+            // (terukur: `*out1onok#*out1offok#*trig1ok#`).
+            Log.i(
+                "GateSerial",
+                "port=" + portPath + " baud=" + baud + " mekanisme=" + (mechanism ?: "?") +
+                    " perintah=" + command,
+            )
+            val expected = GateBarrierProtocol.successToken(command)
+            val raw = if (expected != null) {
+                h.readMatching(TcpBarrierTransport.TERMINATORS, waitMs) { chunk ->
+                    GateBarrierProtocol.matchesCommand(chunk, command)
+                }
+            } else {
+                h.readUntil(TcpBarrierTransport.TERMINATORS, waitMs)
+            }
+            Log.i(
+                "GateSerial",
+                "port=" + portPath + " respons=[" + (raw ?: "NULL") + "]",
+            )
             // ⭐⭐⭐ 30 Des 2026 — JANGAN tutup port saat respons null.
             //
             // Bug lama: `if (raw == null) closeQuietly()` ⇒ setiap percobaan
@@ -114,8 +143,23 @@ class SerialBarrierTransport(
          * (Mekanisme NDK/JNI menyusul bila terbukti dibutuhkan.)
          */
         fun openBestEffort(portPath: String, baud: Int, timeoutMs: Long): SerialPortHandle? {
+            // ⭐⭐⭐ 30 Des 2026 — set baud **SEBELUM** membuka port, untuk
+            // SEMUA mekanisme (platform API & file mentah).
+            //
+            // Bukti (logcat Gate asli v0.3.9): `respons=[NULL] durasi=10672ms`
+            // ⇒ board TIDAK menjawab sama sekali ⇒ baud di port ≠ 9600
+            // (file I/O mentah tak bisa set baud).
+            //
+            // `stty -F <port> 9600 raw -echo` verified OK di device:
+            //   $ adb shell stty -F /dev/ttyS2 9600 raw -echo   -> exit=0
+            // Termios milik tty (bukan fd) ⇒ setrue bertahan setelah stty tutup.
+            //
+            // ⚠️ SELinux Gate asli = **Permissive** ⇒ exec /system/bin/stty
+            // dari app biasa tidak diblokir.
+            RawFileSerialPort.applyStty(portPath, baud)
+
             PlatformSerialPort.open(portPath, baud)?.let { return it }
-            return RawFileSerialPort.open(portPath, timeoutMs)
+            return RawFileSerialPort.open(portPath, baud, timeoutMs)
         }
     }
 }
@@ -129,6 +173,22 @@ interface SerialPortHandle {
 
     fun write(text: String)
     fun readUntil(terminators: Set<Char>, timeoutMs: Long): String?
+
+    /**
+     * ⭐⭐⭐ Baca sampai ditemukan chunk yang cocok `matcher` (30 Des 2026).
+     *
+     * Chunk **tidak** yang cocok dibuang (itu jawaban basi dari perintah
+     * sebelumnya) ⇒ yang dikembalikan HANYA jawaban yang benar.
+     *
+     * Implementasi default dipakai test-fake; implementasi nyata
+     * (platform API & file mentah) meng-override-nya.
+     */
+    fun readMatching(
+        terminators: Set<Char>,
+        timeoutMs: Long,
+        matcher: (String) -> Boolean,
+    ): String? = readUntil(terminators, timeoutMs)?.takeIf { matcher(it) }
+
     fun close()
 }
 
@@ -239,6 +299,47 @@ object PlatformSerialPort {
                 }
             }
 
+
+            /**
+             * ⭐⭐⭐ Baca sampai chunk yang cocok `matcher` (30 Des 2026).
+             *
+             * Chunk yang tidak cocok (jawaban basi dari perintah sebelumnya)
+             * **dibuang** ⇒ yang dikembalikan hanya jawaban yang benar.
+             */
+            override fun readMatching(
+                terminators: Set<Char>,
+                timeoutMs: Long,
+                matcher: (String) -> Boolean,
+            ): String? {
+                startReader(terminators)
+                val deadline = System.currentTimeMillis() + timeoutMs
+                synchronized(lock) {
+                    while (true) {
+                        val whole = buffer.toString()
+                        var start = 0
+                        var i = 0
+                        var consumed = 0
+                        while (i < whole.length) {
+                            if (terminators.contains(whole[i])) {
+                                val chunk = whole.substring(start, i + 1)
+                                if (matcher(chunk)) {
+                                    buffer.delete(0, i + 1)
+                                    return chunk
+                                }
+                                start = i + 1
+                            }
+                            i++
+                        }
+                        // ⭐ Buang jawaban basi yang sudah lengkap.
+                        consumed = start
+                        if (consumed > 0) buffer.delete(0, consumed)
+                        val sisa = deadline - System.currentTimeMillis()
+                        if (sisa <= 0L) return null
+                        lock.wait(sisa)
+                    }
+                }
+            }
+
             override fun close() {
                 runCatching {
                     instance.javaClass.methods.firstOrNull { it.name == "close" }?.invoke(instance)
@@ -255,9 +356,36 @@ object PlatformSerialPort {
  * (mis. USB-serial CH340/FTDI ⇒ baudRi set driver).
  */
 object RawFileSerialPort {
-    fun open(portPath: String, timeoutMs: Long): SerialPortHandle? = runCatching {
+
+    /**
+     * ⭐⭐⭐ Set baud + mode raw lewat `stty` (30 Des 2026).
+     *
+     * ⚠️ File I/O mentah **tidak bisa** mengatur baud ⇒ kalau baud default
+     * driver bukan 9600, board tidak akan menjawab sama sekali.
+     *
+     * `stty` tersedia di Android (toybox) & bisa dijalankan app biasa:
+     * ```
+     * $ adb shell stty -F /dev/ttyS2 9600 raw -echo
+     * exit=0
+     * ```
+     *
+     * ⚠️ Best-effort: kalau `stty` gagal, continues (platform API mungkin
+     * sudah mengatur baud).
+     */
+    fun applyStty(portPath: String, baud: Int): Boolean = runCatching {
+        val p = ProcessBuilder("stty", "-F", portPath, baud.toString(), "raw", "-echo")
+            .redirectErrorStream(true)
+            .start()
+        p.inputStream.bufferedReader().readText()
+        p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
+        true
+    }.getOrDefault(false)
+
+    fun open(portPath: String, baud: Int, timeoutMs: Long): SerialPortHandle? = runCatching {
         val file = File(portPath)
         if (!file.exists() || !file.canWrite()) return null
+        // ⭐⭐⭐ Set baud dulu (file mentah tak bisa melakukannya sendiri).
+        applyStty(portPath, baud)
         val input: InputStream = FileInputStream(file)
         val output: OutputStream = FileOutputStream(file)
 
@@ -321,6 +449,47 @@ object RawFileSerialPort {
                 }, "barrier-serial-reader").apply {
                     isDaemon = true
                     start()
+                }
+            }
+
+
+            /**
+             * ⭐⭐⭐ Baca sampai chunk yang cocok `matcher` (30 Des 2026).
+             *
+             * Chunk yang tidak cocok (jawaban basi dari perintah sebelumnya)
+             * **dibuang** ⇒ yang dikembalikan hanya jawaban yang benar.
+             */
+            override fun readMatching(
+                terminators: Set<Char>,
+                timeoutMs: Long,
+                matcher: (String) -> Boolean,
+            ): String? {
+                startReader()
+                val deadline = System.currentTimeMillis() + timeoutMs
+                synchronized(lock) {
+                    while (true) {
+                        val whole = buffer.toString()
+                        var start = 0
+                        var i = 0
+                        var consumed = 0
+                        while (i < whole.length) {
+                            if (terminators.contains(whole[i])) {
+                                val chunk = whole.substring(start, i + 1)
+                                if (matcher(chunk)) {
+                                    buffer.delete(0, i + 1)
+                                    return chunk
+                                }
+                                start = i + 1
+                            }
+                            i++
+                        }
+                        // ⭐ Buang jawaban basi yang sudah lengkap.
+                        consumed = start
+                        if (consumed > 0) buffer.delete(0, consumed)
+                        val sisa = deadline - System.currentTimeMillis()
+                        if (sisa <= 0L) return null
+                        lock.wait(sisa)
+                    }
                 }
             }
 

@@ -4,6 +4,8 @@ import id.mdd.ticketing.shared.gate.GateApi
 import id.mdd.ticketing.shared.api.ApiErrorMapper
 import id.mdd.ticketing.shared.gate.GateBarrierEventData
 import id.mdd.ticketing.shared.gate.GateBarrierEventRequest
+import id.mdd.ticketing.shared.gate.GateDiagnosticsData
+import id.mdd.ticketing.shared.gate.GateDiagnosticsRequest
 import id.mdd.ticketing.shared.gate.GateCode
 import id.mdd.ticketing.shared.gate.GateSyncData
 import id.mdd.ticketing.shared.gate.GateSyncRequest
@@ -66,6 +68,29 @@ class GateRepository(private val api: GateApi) {
         call {
             api.barrierEvent(
                 GateBarrierEventRequest(terminal = terminal, event = event, ok = ok),
+            )
+        }
+
+    /**
+     * ⭐⭐⭐ Kirim laporan diagnosa perangkat ke server (30 Des 2026).
+     *
+     * ⭐ Kanal ini menggantikan kebutuhan ADB/USB pada Gate asli: laporan
+     *   apa yang terjadi di port serial dikirim langsung dari app.
+     */
+    suspend fun sendDiagnostics(
+        report: String,
+        kind: String = "diagnostics",
+    ): GateResult<GateDiagnosticsData> =
+        call {
+            // ⭐⭐⭐ `terminal` & `sn` SENGAJA DIKOSONGKAN.
+            //
+            // Middleware `device.auth` memvalidasi: kalau payload `sn` atau
+            // `terminal` diisi dan TIDAK sama dengan kredensial device ⇒ 401
+            // (fail-closed). Kalau dikosongkan ⇒ server ambil keduanya dari
+            // kredensial yang sudah terautentikasi ⇒ paling aman anti
+            // cross-tenant, dan tidak pernah 401 karena alasan identitas.
+            api.diagnostics(
+                GateDiagnosticsRequest(report = report, kind = kind),
             )
         }
 

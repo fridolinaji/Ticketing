@@ -107,9 +107,12 @@ class BarrierTransportFactoryTest {
             .distinct()
             .sorted()
 
+        // ⭐⭐⭐ 30 Des 2026 — board ASLI (terverifikasi via ADB) menjawab
+        // pada channel 1/2/3, dan DEX vendor memuat `OUT 1`..`OUT 4`
+        // ⇒ kandidat channel 1..4 (v0.3.9 hanya 1..3 ⇒ channel 4 terlewat).
         assertEquals(
-            "channel 1..3 harus semuanya dicoba",
-            listOf(1, 2, 3),
+            "channel 1..4 harus semuanya dicoba",
+            listOf(1, 2, 3, 4),
             channels,
         )
     }

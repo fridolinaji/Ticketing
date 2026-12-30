@@ -32,19 +32,24 @@ class BarrierService(private val transport: BarrierTransport) {
 
     /** Buka gerbang. */
     fun open(channel: Int = 1): Boolean {
-        val response = transport.send(GateBarrierProtocol.openCommand(channel))
-        return GateBarrierProtocol.isSuccess(response)
+        val command = GateBarrierProtocol.openCommand(channel)
+        val response = transport.send(command)
+        // ⭐⭐⭐ 30 Des 2026 — respons board ASLI = `*out1onok#`
+        // (bukan `OUTPUT ON OK`) ⇒ cocokkan dengan PERINTAH, channel diverifikasi.
+        return GateBarrierProtocol.matchesCommand(response, command)
     }
 
     /** Tutup gerbang. */
     fun close(channel: Int = 1): Boolean {
-        val response = transport.send(GateBarrierProtocol.closeCommand(channel))
-        return GateBarrierProtocol.isSuccess(response)
+        val command = GateBarrierProtocol.closeCommand(channel)
+        val response = transport.send(command)
+        return GateBarrierProtocol.matchesCommand(response, command)
     }
 
     /** Trigger (mis. buka sesaat lalu tutup otomatis). */
     fun trigger(channel: Int = 1): Boolean {
-        val response = transport.send(GateBarrierProtocol.triggerCommand(channel))
-        return GateBarrierProtocol.isSuccess(response)
+        val command = GateBarrierProtocol.triggerCommand(channel)
+        val response = transport.send(command)
+        return GateBarrierProtocol.matchesCommand(response, command)
     }
 }

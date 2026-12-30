@@ -130,8 +130,36 @@ class SharedCodeIntegrityTest {
                 "9aff30966a5390411f5bd448e75ff056e884fa4670643419309b6268f9f8cd95",
             "shared/src/main/java/id/mdd/ticketing/shared/crypto/TripleDes.kt" to
                 "bd763f570c5bdf1d19e391c2ef42639c8e81a2920b3e85e56a2efe3059277bc1",
+            // ⭐⭐⭐ Diperbarui 30 Des 2026 — **ROOT CAUSE PALANG GATE P18Q**.
+            //
+            //   Bukti (device asli, Decard P18Q, via ADB over TCP):
+            //     printf '*OUT1ON#'  >&3 ; cat <&3  ->  *out1onok#
+            //     printf '*OUT1OFF#' >&3 ; cat <&3  ->  *out1offok#
+            //     printf '*TRIG1#'  >&3 ; cat <&3  ->  *trig1ok#
+            //
+            //   Parser lama mengira responsnya `OUTPUT ON OK` / `OUTPUT OFF OK`
+            //   / `TRIGGER OK` ⇒ **TIDAK PERNAH COCOK** ⇒ probe selalu gagal ⇒
+            //   tak ada kandidat transport ⇒ palang tak pernah dibuka ⇒
+            //   saldo rollback (audit `176`–`180` semua FAILED).
+            //
+            //   Yang BERUBAH:
+            //   1. `successToken()` / `tokens()` / `matchesCommand()` —
+            //      pencocokan respons **mengikuti format board ASLI**
+            //      (lowercase, `#`-terminated, **memuat nomor channel**).
+            //   2. `matchesCommand()` **memverifikasi channel** ⇒ jawaban
+            //      channel lain dihitung GAGAL (fail-closed).
+            //   3. `isSuccess()` tetap menerima format lama (kompatibilitas).
+            //   4. `channelFromResponse()` kini bisa membaca channel dari
+            //      format board.
+            //
+            //   Yang TIDAK berubah: kontrak **perintah** (`*OUT{n}ON#`,
+            //   `*OUT{n}OFF#`, `*TRIG{n}#`), baud **9600**, port **/dev/ttyS2**,
+            //   `CHANNEL_COUNT`, dan sifat fail-closed.
+            //
+            //   Cover oleh `GateBarrierProtocolTest` (7 test baru yang
+            //   mengunci respons terukur dari device asli).
             "shared/src/main/java/id/mdd/ticketing/gate/hardware/GateBarrierProtocol.kt" to
-                "8f9d9ee37314ba7bd6603297eb09d6a96724773892ac0c5cbd32ba8c46f318d4",
+                "dea8ae8623715b60bbca59d402646f506247326cf90b62694c011b018b160639",
             // ⭐ Ditambahkan 25 Nov 2026 — F8.1. `CardService` memuat cek
             //   UID (`assertUidMatches`) yang mencegah top-up/potong kartu
             //   orang lain saat antrean ⇒ wajib tamper-proof.

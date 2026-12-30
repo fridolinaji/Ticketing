@@ -80,7 +80,28 @@ class CryptoAuditLogger
         'state', 'reason', 'sn', 'terminal_code', 'device_id', 'merchant_id',
         'imei', 'card_id', 'key_version', 'master_key_version', 'algorithm', 'fingerprint',
         'rotated', 'failed', 'skipped', 'count', 'duration_ms', 'source',
+        // ⭐⭐⭐ Laporan diagnosa perangkat (30 Des 2026).
+        //
+        // Gate asli Decard P18Q tidak bisa dipakai ADB/USB ⇒ app gate
+        // mengirim laporan mentahnya (alasan gagal buka port, byte tertulis,
+        // respons mentah board) lewat endpoint `gate/diagnostics`.
+        'report',
     ];
+
+    /**
+     * ⭐⭐⭐ Batas panjang per-key metadata (30 Des 2026).
+     *
+     * Default 200 karakter cukup untuk jejak audit biasa. Laporan diagnosa
+     * perangkat jauh lebih panjang ⇒ batas khusus.
+     *
+     * @var array<string, int>
+     */
+    private const META_MAX_LEN = [
+        'report' => 60000,
+    ];
+
+    /** Batas panjang default metadata (string). */
+    private const META_MAX_LEN_DEFAULT = 200;
 
     /**
      * Catat satu peristiwa kriptografi.
@@ -159,7 +180,8 @@ class CryptoAuditLogger
             }
 
             if (is_string($value)) {
-                $clean[$key] = mb_substr($value, 0, 200);
+                $max = self::META_MAX_LEN[$key] ?? self::META_MAX_LEN_DEFAULT;
+                $clean[$key] = mb_substr($value, 0, $max);
             }
         }
 

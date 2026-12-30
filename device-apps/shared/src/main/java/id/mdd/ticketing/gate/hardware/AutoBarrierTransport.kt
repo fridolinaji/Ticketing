@@ -270,8 +270,14 @@ class AutoBarrierTransport(
          *   tapi tidak ada pelanggan yang bisa masuk tanpa otorisasi).
          */
         fun defaultProbe(transport: BarrierTransport, channel: Int = 1): Boolean {
-            val respons = transport.send(GateBarrierProtocol.closeCommand(channel))
-            return GateBarrierProtocol.isSuccess(respons)
+            val perintah = GateBarrierProtocol.closeCommand(channel)
+            val respons = transport.send(perintah)
+            // ⭐⭐⭐ 30 Des 2026 — pakai `matchesCommand` (bukan `isSuccess`).
+            //
+            // Bug lama: `isSuccess` mengira responsnya `OUTPUT OFF OK`, padahal
+            // board ASLI membalas `*out1offok#` ⇒ probe SELALU gagal ⇒ tak
+            // ada kandidat terpilih ⇒ palang tak pernah terbuka.
+            return GateBarrierProtocol.matchesCommand(respons, perintah)
         }
     }
 }

@@ -22,6 +22,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.mdd.ticketing.gate.data.GateRepository
 import id.mdd.ticketing.gate.ui.GateBarrierSetupSection
+import id.mdd.ticketing.gate.ui.GateVendorGateAppLauncher
+import id.mdd.ticketing.gate.hardware.GateAdbTcpController
 import id.mdd.ticketing.gate.ui.GateReaderDiagnosticsDialog
 import id.mdd.ticketing.gate.ui.GateReaderDiagnosticsSection
 import id.mdd.ticketing.gate.ui.GateScreen
@@ -287,6 +289,31 @@ class MainActivity : ComponentActivity() {
                                     vm.openBarrierManually()
                                 }
                             },
+                            // ⭐⭐⭐ KIRIM LAPORAN DIAGNOSA PERANGKAT KE SERVER
+                            // (30 Des 2026). Satu-satunya cara melihat apa yang
+                            // terjadi di port serial tanpa ADB/USB — Gate asli
+                            // Decard P18Q punya port USB tertutup.
+                            onSendDiagnostics = {
+                                withContext(Dispatchers.IO) {
+                                    vm.kirimDiagnosa()
+                                }
+                            },
+                            // ⭐⭐⭐ Buka UI app Gate Interface vendor (system app
+                            // ⇒ yang punya hak buka port palang).
+                            onOpenVendorGateApp = {
+                                GateVendorGateAppLauncher.launch(applicationContext)
+                            },
+                            // ⭐⭐⭐ ADB TCP (30 Des 2026) — Gate asli tidak bisa
+                            // dipakai ADB lewat USB (port tertutup).
+                            onCekAdbTcp = {
+                                withContext(Dispatchers.IO) { vm.cekAdbTcp() }
+                            },
+                            onNyalakanAdbTcp = {
+                                withContext(Dispatchers.IO) { vm.nyalakanAdbTcp() }
+                            },
+                            onOpenDeveloperOptions = {
+                                GateAdbTcpController.openDeveloperOptions(applicationContext)
+                            },
                         )
 
                         // ⭐⭐⭐ Dialog diagnostik reader (28 Des 2026).
@@ -431,6 +458,8 @@ private class GateViewModelFactory(
         return GateViewModel(
             repository = GateRepository(api),
             terminal = settings.tid,
+            // ⭐⭐⭐ SN perangkat untuk laporan diagnosa (30 Des 2026).
+            deviceSn = settings.sn,
             cardCoordinator = coordinator,
             keyReadiness = keyReadiness,
             deviceSettingsProvider = { settings },

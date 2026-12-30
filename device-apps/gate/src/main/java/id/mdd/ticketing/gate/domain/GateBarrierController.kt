@@ -355,7 +355,9 @@ object GateBarrierController {
             val teks = respons ?: "NULL"
             lastRawResponse = respons
             Log.i(TAG, "palang $label percobaan=" + percobaan + " perintah=" + perintah + " durasi=" + durasi + "ms respons=[" + teks + "]")
-            if (GateBarrierProtocol.isSuccess(respons)) return true
+            // ⭐⭐⭐ 30 Des 2026 — respons board ASLI = `*out1onok#` / `*out1offok#`
+            // ⇒ cocokkan dengan PERINTAH (channel diverifikasi), fail-closed.
+            if (GateBarrierProtocol.matchesCommand(respons, perintah)) return true
             // Ada jawaban tapi tidak dikenali ⇒ jangan ulangi (fail-closed).
             if (respons != null) return false
             // Board diam ⇒ coba sekali lagi.

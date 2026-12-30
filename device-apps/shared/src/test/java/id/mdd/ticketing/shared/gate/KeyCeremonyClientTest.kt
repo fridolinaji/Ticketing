@@ -27,6 +27,10 @@ class KeyCeremonyClientTest {
                 body: id.mdd.ticketing.shared.gate.GateBarrierEventRequest,
             ): ApiEnvelope<id.mdd.ticketing.shared.gate.GateBarrierEventData> =
                 throw UnsupportedOperationException()
+            override suspend fun diagnostics(
+                body: id.mdd.ticketing.shared.gate.GateDiagnosticsRequest,
+            ): ApiEnvelope<id.mdd.ticketing.shared.gate.GateDiagnosticsData> =
+                throw UnsupportedOperationException()
         }
     )
 

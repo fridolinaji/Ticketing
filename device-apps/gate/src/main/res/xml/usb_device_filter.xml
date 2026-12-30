@@ -54,4 +54,32 @@
     <usb-device vendor-id="1137" product-id="41258" class="0" subclass="0" protocol="0" />
     <usb-device vendor-id="1137" product-id="41267" class="0" subclass="0" protocol="0" />
     <usb-device vendor-id="1137" product-id="28674" class="0" subclass="0" protocol="0" />
+
+    <!--
+        ── (3) ⭐⭐⭐ READER ON-BOARD GATE ASLI — Microchip HID (30 Des 2026, 23:05) ──
+        BUKAN NXP! Data device ASLI dari `adb shell` (Gate p18q_dual_extend):
+
+            /sys/bus/usb/devices/2-1/
+              idVendor          = 0424   (Microchip Technology)
+              idProduct         = 2514
+              bDeviceClass      = 09     (HID)
+              bDeviceSubClass   = 00
+              bDeviceProtocol   = 02     (HID)
+              bNumInterfaces    = 1
+              interface 2-1:1.0  class=09 sub=00 proto=02
+              terhubung lewat HUB  2-1.2
+
+        ⇒ Reader on-board P18Q = **Microchip HID Smart Card Reader**, BUKAN NXP.
+        ⇒ Filter NXP saja (1137) ⇒ reader TIDAK PERNAH terlihat oleh Android
+           ⇒ app tidak pernah dapat izin USB ⇒ "reader tidak tersedia".
+
+        ⚠️ class/subclass/protocol = 9/0/2 (HID), BUKAN 0/0/0 seperti reader
+           DECARD USB eksternal.
+    -->
+    <usb-device
+        vendor-id="1060"
+        product-id="9492"
+        class="9"
+        subclass="0"
+        protocol="2" />
 </resources>

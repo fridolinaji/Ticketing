@@ -59,6 +59,41 @@ object CardReaderHeuristics {
         vendorId == NXP_VENDOR_ID && productId in NXP_ONBOARD_PRODUCT_IDS
 
     /**
+     * ⭐⭐⭐ VID **Microchip Technology** (`0x0424`) — reader on-board Gate P18Q.
+     *
+     * 30 Des 2026, 23:05 — data **langsung dari device asli** via
+     * `adb shell` (Gate `p18q_dual_extend`):
+     * ```
+     * /sys/bus/usb/devices/2-1/
+     *   idVendor        = 0424   (Microchip Technology)
+     *   idProduct       = 2514
+     *   bDeviceClass    = 09     (HID)
+     *   bDeviceSubClass = 00
+     *   bDeviceProtocol = 02     (HID)
+     *   bNumInterfaces  = 1
+     *   interface 2-1:1.0  class=09 sub=00 proto=02
+     *   terhubung lewat HUB  2-1.2
+     * ```
+     *
+     * ⭐⭐⭐ **INI BUKAN NXP.** Hipotesis lama (NXP `0x0471`) terbukti SALAH
+     * untuk Gate P18Q ⇒ entri USB NXP tak pernah cocok ⇒ Android tak pernah
+     * memberi izin USB ⇒ **reader mustahil dibuka**.
+     *
+     * ⭐ Catatan: class-nya **HID (`0x09`)**, bukan Smart Card (`0x0B`).
+     * ⇒ Cabang `deviceClass == USB_CLASS_SMART_CARD` juga tidak kena.
+     * ⇒ Karena HID dipakai banyak perangkat lain (keyboard/mouse/gamepad),
+     *   deteksi **harus** pakai VID:PID persis — bukan "class 9 = reader".
+     */
+    const val MICROCHIP_VENDOR_ID = 0x0424
+
+    /** PID reader on-board Microchip yang terverifikasi di device asli. */
+    val MICROCHIP_ONBOARD_PRODUCT_IDS: Set<Int> = setOf(0x2514)
+
+    /** ⭐ Reader on-board Microchip (HID) yang dikenali. */
+    fun isKnownMicrochipOnboardReader(vendorId: Int, productId: Int): Boolean =
+        vendorId == MICROCHIP_VENDOR_ID && productId in MICROCHIP_ONBOARD_PRODUCT_IDS
+
+    /**
      * ⭐ USB class **Smart Card** (`0x0B`) — class resmi untuk PC/SC reader.
      *
      * Reader built-in Gate tidak punya nama produk yang bisa dibaca
@@ -88,6 +123,8 @@ object CardReaderHeuristics {
         if (isKnownDecardReader(vendorId, productId)) return true
         // ⭐⭐⭐ Chip NFC on-board NXP (Gate P18Q) — lihat `isKnownNxpOnboardReader`.
         if (isKnownNxpOnboardReader(vendorId, productId)) return true
+        // ⭐⭐⭐ Reader on-board Microchip HID (Gate P18Q, terverifikasi 30 Des 2026).
+        if (isKnownMicrochipOnboardReader(vendorId, productId)) return true
         // ⭐ Class Smart Card — nama produk boleh kosong (banyak reader internal).
         if (deviceClass == USB_CLASS_SMART_CARD) return true
         val text = "$productName $manufacturerName".lowercase()

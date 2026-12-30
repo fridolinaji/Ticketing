@@ -24,8 +24,8 @@ android {
         // di Gate asli (Decard P18Q) — build ini beda isi (reader NXP 0471 +
         // request kartu kirim terminal/sn) ⇒ versi wajib beda supaya jelas
         // mana yang terpasang di lapangan.
-        versionCode = 12
-        versionName = "0.3.9"
+        versionCode = 13
+        versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // ⭐⭐⭐ ABI — WAJIB hanya armeabi-v7a.

@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\Device\DevicePairingController;
 use App\Http\Controllers\Api\Gate\GateBarrierController;
 use App\Http\Controllers\Api\Gate\GateCardController;
 use App\Http\Controllers\Api\Gate\GateController;
+use App\Http\Controllers\Api\Gate\GateDiagnosticsController;
 use App\Http\Controllers\Api\Gate\TicketController;
 use Illuminate\Support\Facades\Route;
 
@@ -70,4 +71,12 @@ Route::middleware(['device.auth', 'throttle:device'])->group(function () {
     // (`may_open_barrier`). Middleware `device.auth` ⇒ tenant & terminal
     // dari kredensial device (anti cross-tenant).
     Route::post('/dolan/v1/gate/barrier-event', [GateBarrierController::class, 'event']);
-});
+
+    // ⭐⭐⭐ LAPORAN DIAGNOSIS PERANGKAT (30 Des 2026).
+    //
+    // Gate asli Decard P18Q tidak bisa dipakai ADB lewat USB (port tertutup)
+    // => app gate mendiagnosis dirinya sendiri lalu mengirim laporannya ke
+    // sini lewat kanal WiFi yang sudah dipakai device. Endpoint ini hanya
+    // MENCATAT (tidak memberi izin apa pun, tidak membuka palang).
+    Route::post('/dolan/v1/gate/diagnostics', [GateDiagnosticsController::class, 'store']);
+    });

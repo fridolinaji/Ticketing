@@ -26,7 +26,7 @@ PKG="$OUT_ROOT/$NAME"
 echo "==> Paket: $NAME (APK $VER)"
 
 rm -rf "$PKG"
-mkdir -p "$PKG/APK" "$PKG/CA" "$PKG/Dokumen" "$PKG/Tool-Server"
+mkdir -p "$PKG/APK" "$PKG/CA" "$PKG/Dokumen" "$PKG/Tool-Server" "$PKG/Tool-Gate"
 
 # --- 1. APK rilis ---
 for app in gate loket; do
@@ -59,6 +59,19 @@ echo "   + Dokumen/ (5 file)"
 cp "$REPO/deploy/windows/provision-device.php" "$PKG/Tool-Server/provision-device.php"
 cp "$DOCS/verify-apk-connectivity.sh" "$PKG/Tool-Server/verify-apk-connectivity.sh"
 echo "   + Tool-Server/"
+
+# --- 4b. Tool Gate (diagnostik & perbaikan via ADB) ---
+# ⭐⭐⭐ 30 Des 2026 — Gate asli Decard P18Q punya port USB tertutup ⇒
+#   tool ini bekerja lewat **ADB over TCP (5555)**, bukan kabel USB.
+for t in gate-remote-fix.bat gate-barrier-test.sh enable-adb-tcp.sh gate-verify-ondevice.sh; do
+  src="$REPO/device-apps/tools/$t"
+  if [ -f "$src" ]; then
+    cp "$src" "$PKG/Tool-Gate/$t"
+    echo "   + Tool-Gate/$t"
+  else
+    echo "   ! Tool-Gate/$t tidak ada (dilewati)"
+  fi
+done
 
 # --- 5. README ---
 README_SRC="$DOCS/README-paket-$VER.txt"

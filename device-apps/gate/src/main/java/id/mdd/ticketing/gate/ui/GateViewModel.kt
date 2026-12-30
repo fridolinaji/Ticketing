@@ -14,13 +14,17 @@ import id.mdd.ticketing.gate.domain.Operation
 import id.mdd.ticketing.shared.api.TicketingCode
 import id.mdd.ticketing.shared.device.DeviceSettings
 import id.mdd.ticketing.shared.gate.DeviceKeyReadiness
+import id.mdd.ticketing.gate.hardware.GateAdbTcpController
+import id.mdd.ticketing.gate.hardware.GateDiagnosticsCollector
 import id.mdd.ticketing.gate.hardware.IoProfileDto
 import id.mdd.ticketing.shared.gate.GateSyncRequest
 import id.mdd.ticketing.shared.gate.KeyReadinessState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * ⭐ ViewModel alur gerbang.
@@ -80,6 +84,13 @@ class GateViewModel(
      * ⇒ perangkat berbeda tidak butuh rebuild APK.
      */
     private val ioProfileSetter: (IoProfileDto?) -> Unit = {},
+    /**
+     * ⭐⭐⭐ SN perangkat — untuk laporan diagnosa (30 Des 2026).
+     *
+     * Diisi dari `settings.sn`. Kosong ⇒ laporan tetap terkirim, tapi SN
+     * diambil dari kredensial device di sisi server.
+     */
+    private val deviceSn: String = "",
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<GateState>(GateState.Idle)
@@ -409,6 +420,70 @@ class GateViewModel(
      * Jejak juga dikirim ke server ⇒ teknisi punya bukti di sisi server,
      * bukan hanya di logcat perangkat.
      */
+    /**
+     * ⭐⭐⭐ KIRIM LAPORAN DIAGNOSIS PERANGKAT KE SERVER (30 Des 2026).
+     *
+     * ⭐⭐⭐ Kenapa ini ada: Gate asli Decard P18Q **tidak bisa dipakai ADB
+     * lewat USB** (port USB tertutup) ⇒ `adb shell` tidak bisa dijalankan
+     * ⇒ teknisi tidak bisa melihat apa yang terjadi di port serial palang.
+     *
+     * ⇒ App mendiagnosis dirinya sendiri (node device, alasan gagal buka
+     *   port, jumlah byte tertulis, respons mentah board) lalu mengirim
+     *   laporannya ke server lewat kanal WiFi yang sudah dipakai device.
+     *
+     * ⭐ Perintah yang dikirim hanya `*OUT<n>OFF#` (tutup) ⇒ aman, probe ini
+     *   tidak pernah membuka palang.
+     *
+     * @return pesan untuk teknisi.
+     */
+    suspend fun kirimDiagnosa(): String {
+        val laporan = withContext(Dispatchers.IO) {
+            GateDiagnosticsCollector.collect()
+        }
+        val jumlahMembalas = laporan.lines().count {
+            it.contains("RESPON=") && !it.contains("RESPON=(kosong)")
+        }
+        // ⭐ Identitas TIDAK dikirim — server ambil dari kredensial device
+        // (lihat GateRepository.sendDiagnostics).
+        val hasil = repository.sendDiagnostics(report = laporan)
+        return when (hasil) {
+            is GateResult.Success ->
+                "Laporan diagnosa terkirim ke server. Kandidat yang membalas: $jumlahMembalas."
+            is GateResult.Failure ->
+                "GAGAL mengirim laporan: ${hasil.message}"
+        }
+    }
+
+    /**
+     * ⭐⭐⭐ CEK STATUS ADB TCP DI DEVICE (30 Des 2026).
+     *
+     * ⭐ Gate asli P18Q tidak bisa dipakai ADB lewat USB (port tertutup)
+     * ⇒ status `persist.adb.tcp.port` + keberadaan `su` **hanya bisa dibaca
+     * dari dalam device**. App membacanya lalu melaporkannya ke server ⇒
+     * kita tahu jawabannya **tanpa kabel**.
+     */
+    suspend fun cekAdbTcp(): String {
+        val status = withContext(Dispatchers.IO) { GateAdbTcpController.readState() }
+        val laporan = status.ringkas()
+        repository.sendDiagnostics(report = "=== STATUS ADB TCP ===\n$laporan", kind = "adb_tcp")
+        return laporan
+    }
+
+    /**
+     * ⭐⭐⭐ NYALAKAN ADB TCP (5555) DARI DALAM APP (30 Des 2026).
+     *
+     * ⭐ Kalau device punya `su` ⇒ set `persist.adb.tcp.port` + restart `adbd`.
+     * `persist` dipakai supaya **bertahan setelah reboot**.
+     */
+    suspend fun nyalakanAdbTcp(): String {
+        val hasil = withContext(Dispatchers.IO) { GateAdbTcpController.enableViaSu() }
+        repository.sendDiagnostics(
+            report = "=== NYALAKAN ADB TCP ===\n$hasil",
+            kind = "adb_tcp",
+        )
+        return hasil
+    }
+
     suspend fun testBarrier(): String {
         val hasil = GateBarrierInstaller.test()
         val ok = hasil.ok
