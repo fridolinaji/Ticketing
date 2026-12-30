@@ -23,18 +23,48 @@ SO_CANDIDATES = [
     "/home/hype_amd/.hermes/profiles/ticketing/cache/scratch/apk/so/lib/armeabi-v7a/libnative-lib.so",
     "/home/hype_amd/.hermes/profiles/ticketing/cache/scratch/apk/x/lib/armeabi-v7a/libnative-lib.so",
 ]
-# ⭐ DIVERIFIKASI dari disassembly getKeyJNI (27 Nov 2026):
-#   movs r1, #0x18          -> panjang = 24 byte (kunci 3DES)
-#   ldr  r0,[pc,#0x24]      -> literal pool 0x3f74e
-#   add  r0,pc              -> PC-relative. Thumb-2: PC = insn + 4 (TIDAK align!)
-#                              0x3f74e + 0x3d8ea = 0x7d038   ← alamat data
-#   vld1.8 {d16,d17},[r0]! -> 16 byte ; vldr d18,[r0] -> +8 byte = 24 byte
+# ⭐ DIVERIFIKASI dari disassembly getKeyJNI (27 Nov 2026, dikoreksi 30 Des 2026).
 #
-# ⚠️ SEBELUMNYA 0x7D036 — OFF-BY-2 (salah hitung PC sebagai insn+2).
-#   0x7d036 → byte NON-ASCII (sampah), 0x7d038 → 24 byte ASCII valid.
-KEY_ADDR = 0x7D038
+#   0x3d8e0: ldr  r0,[pc,#0x24]      -> literal pool @ 0x3d908 = 0x0003f74e
+#   0x3d8e6: add  r0,pc              -> Thumb-2 "ADD Rd, PC" dengan Rm=PC:
+#                                      PC = insn+4 lalu DI-ALIGN ke batas word
+#                                      (PC & ~3)  ⇒ base = 0x3d8ea & ~3 = 0x3d8e8
+#   0x3d8e8: vld1.8 {d16,d17},[r0]! -> 16 byte ; vldr d18,[r0] -> +8 byte = 24 byte
+#
+#   ⇒ alamat data = 0x3d8e8 + 0x3f74e = 0x7d036  ⭐
+#
+# ⚠️⚠️ VERSI SEBELUMNYA (salah) memakai 0x3d8ea TANPA align → 0x7d038, dan
+#    mengambil 24 byte ASCII "1q2w3e4r5t6y7u8i9o0pazsx". Offset itu terlihat
+#    "valid" (pure ASCII) sehingga salah offset LOLOS validasi — padahal native
+#    membaca 2 byte lebih awal: 0x7d036 = e3 a3 + 22 byte ASCII (kunci biner).
+#    Akibatnya material server ≠ kunci native ⇒ key ceremony "sukses" tapi
+#    parity device↔server SELALU GAGAL di SEMUA device & SEMUA terminal.
+#
+# ⭐ Alamat SEKARANG tidak di-hardcode mentah: `derive_key_addr()` menghitungnya
+#    dari literal pool di dalam .so, lalu `cmd_extract` gagal kalau tidak cocok.
+KEY_ADDR = 0x7D036
 KEY_LEN  = 24
 CIPHER   = "des-ede3-cbc"
+
+# Konstanta disassembly getKeyJNI (libnative-lib.so, armeabi-v7a) — dipakai untuk
+# MENGHITUNG ulang alamat, bukan sekadar menandai lokasi.
+GETKEY_ADR_INSN = 0x3D8E6   # alamat instruksi "add r0, pc"
+GETKEY_LITERAL = 0x3D908   # alamat literal pool (nilai = offset relatif)
+
+
+def derive_key_addr(so_path):
+    """Hitung alamat key 3DES dari binary .so (guard anti off-by-2).
+
+    Thumb-2 "ADD Rd, PC" dengan Rm=PC memakai PC = insn+4 yang sudah di-align
+    ke batas word. Kalau align dilewati, alamat meleset 2 byte dan key yang
+    terambil terlihat "ASCII valid" sehingga salah offset lolos semua validasi.
+    """
+    lit = elf_read(so_path, GETKEY_LITERAL, 4)
+    if len(lit) != 4:
+        raise RuntimeError("literal pool getKeyJNI tidak terbaca")
+    offset = struct.unpack("<I", lit)[0]
+    base = (GETKEY_ADR_INSN + 4) & ~3
+    return base + offset
 
 
 def _segments(path):
@@ -121,6 +151,15 @@ def cmd_extract(a):
     if not so:
         print("ERROR: libnative-lib.so tidak ditemukan", file=sys.stderr)
         return 2
+    # ⭐ Guard anti off-by-2: alamat key dihitung ulang dari binary .so.
+    derived = derive_key_addr(so)
+    if derived != KEY_ADDR:
+        print("ERROR: KEY_ADDR tidak cocok dengan hitungan disassembly",
+              file=sys.stderr)
+        print(f"  KEY_ADDR   = 0x{KEY_ADDR:x}", file=sys.stderr)
+        print(f"  derived    = 0x{derived:x}  (literal 0x{struct.unpack('<I', elf_read(so, GETKEY_LITERAL, 4))[0]:x}"
+              f" + base 0x{((GETKEY_ADR_INSN + 4) & ~3):x})", file=sys.stderr)
+        return 3
     key = elf_read(so, KEY_ADDR, KEY_LEN)
     if len(key) != KEY_LEN:
         print(f"ERROR: kunci terbaca {len(key)} byte (virus {KEY_LEN})", file=sys.stderr)

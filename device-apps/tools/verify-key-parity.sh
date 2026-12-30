@@ -6,7 +6,10 @@
 # `getKeyJNI()` (`libnative-lib.so` @ `0x3d8bc`) **tidak punya cabang** —
 # disassembly membuktikan ia selalu memuat 24 byte dari `.rodata` @ `0x7d036`.
 #   Dan 24 byte itu **sha256-identik** dengan `material->key()` yang dipegang server.
-#   ⭐ Offset kanonik = 0x7d038 (0x7d036 = off-by-2 → byte sampah non-ASCII).
+#   ⭐ Offset kanonik = 0x7d036 (kunci biner: e3 a3 + 22 byte ASCII).
+#   ⚠️ 0x7d038 = ASCII penuh "1q2w3e4r5t6y7u8i9o0pazsx" itu OFF-BY-2 —
+#      TIDAK boleh dipakai: native membaca 2 byte lebih awal. Dulu material
+#      server dibuat dari offset itu ⇒ parity GAGAL di semua device.
 #
 # ⇒-- 3DES yang dipegang device = yang dipegang server, SECARA BAWAAN.
 #   Key ceremony tidak perlu di-install untuk lapisan 3DES ini.
@@ -94,7 +97,7 @@ log "device  getKeyJNI() fingerprint     = $DEVICE_FP"
 if [ "$SERVER_FP" = "$DEVICE_FP" ]; then
   log ""
   log "HASIL: ✅ PARITY OK — device & server memegang kunci 3DES yang sama"
-  log "        (parity bawaan dari .rodata @ 0x7d038 - offset 0x7d036 itu off-by-2)"
+  log "        (parity bawaan dari .rodata @ 0x7d036 - kunci biner 2 byte non-ASCII di depan)"
   exit 0
 fi
 
