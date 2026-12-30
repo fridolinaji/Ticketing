@@ -128,6 +128,71 @@ if (Test-Path $envFile) {
   }
 }
 
+# -- 1b. Probe: apakah IIS AppPool (bukan admin) bisa baca trusted-keys? ----
+# ⭐⭐ INI GERBANG YANG SELAMA INI HILANG.
+#   `php artisan license:status` (CLI) berjalan sebagai Administrator ⇒ HANYA
+#   CLI yang bisa baca file ⇒ hasil "active" TIDAK membuktikan web bisa baca.
+#   Panel admin berjalan sebagai IIS AppPool\TicketingAppPool. Kalau AppPool
+#   tidak bisa traverse folder `license\` ⇒ is_readable() = false ⇒
+#   TrustedKeyStore fail-closed ⇒ SEMUA kode aktivasi ditolak dengan
+#   "tanda tangan tidak cocok", dan status lisensi jadi 'invalid' ⇒ semua
+#   endpoint tulis (top-up/deduct) diblokir.
+#
+#   Cara verifikasi yang benar: taruh probe PHP di `public/` lalu FETCH lewat
+#   HTTP ⇒ dieksekusi IIS dengan identity AppPool (bukan shell admin).
+#   Probe hanya membaca public key & dihapus segera setelah dipakai.
+Step "1b. Probe keterbacaan oleh IIS AppPool"
+$probeFile = Join-Path $AppDir "public\_license_probe.php"
+$probeTpl = @'
+<?php
+header('Content-Type: application/json');
+$path = '__PATH__';
+$out = array(
+    'php_user' => (function_exists('get_current_user') && get_current_user() !== '') ? get_current_user() : 'unknown',
+    'path'     => $path,
+    'exists'   => is_file($path),
+    'readable' => is_readable($path),
+    'keys'     => array(),
+);
+if ($out['readable']) {
+    $raw = @file_get_contents($path);
+    $j = json_decode((string) $raw, true);
+    if (is_array($j) && isset($j['keys']) && is_array($j['keys'])) {
+        foreach ($j['keys'] as $k) {
+            if (isset($k['key_id'])) { $out['keys'][] = (string) $k['key_id']; }
+        }
+    }
+}
+echo json_encode($out);
+'@
+$probeResult = $null
+try {
+    $enc = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($probeFile, $probeTpl.Replace('__PATH__', $Target.Replace('\','\\')), $enc)
+    [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12 -bor [System.Net.SecurityProtocolType]::Tls11
+    [System.Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }
+    foreach ($probeUrl in @("https://127.0.0.1/_license_probe.php", "http://127.0.0.1:8080/_license_probe.php")) {
+        try {
+            $r = Invoke-WebRequest -Uri $probeUrl -UseBasicParsing -TimeoutSec 20
+            $probeResult = $r.Content | ConvertFrom-Json
+            break
+        } catch { }
+    }
+} catch { }
+finally {
+    if (Test-Path $probeFile) { Remove-Item $probeFile -Force -ErrorAction SilentlyContinue }
+}
+if ($probeResult -eq $null) {
+    Warn "Probe AppPool tidak bisa dijalankan (web tidak merespons) - keterbacaan trusted-keys TIDAK terverifikasi"
+} elseif ($probeResult.readable -eq $true) {
+    Ok ("AppPool bisa baca trusted-keys.json (user '" + $probeResult.php_user + "', keys: " + (($probeResult.keys) -join ",") + ")")
+} else {
+    Die ("AppPool TIDAK bisa membaca " + $Target + " (user '" + $probeResult.php_user + "').`n" +
+         "  => TrustedKeyStore fail-closed => SEMUA kode aktivasi ditolak dan`n" +
+         "     semua endpoint tulis diblokir. Perbaiki ACL (IIS AppPool\${PoolName} butuh RX)`n" +
+         "     pada folder license\ DAN file trusted-keys.json, lalu ulangi.")
+}
+
 # -- 2. Redeem kode ----------------------------------------------------------
 # * -CodeFile: baca kode dari file (disarankan) supaya kode aktivasi tidak
 #   muncul di command line / log.

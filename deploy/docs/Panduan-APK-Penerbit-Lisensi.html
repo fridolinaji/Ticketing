@@ -21,11 +21,12 @@ hr{border:0;border-top:1px solid #e4e7ec;margin:22px 0}a{color:var(--acc)}strong
 <h2>⚠️ 3 peringatan sebelum mulai</h2>
 <ol><li><strong>APK ini BUKAN untuk dibagikan ke klien.</strong> APK ini adalah alat penerbit.</li></ol>
 <p>   Jangan pernah dikirim ke pelanggan — cukup kirim <strong>kode lisensi</strong>-nya.</p>
-<ol><li><strong>Passphrase jangan lupa.</strong> Kunci privat disimpan terenkripsi di perangkat ini</li></ol>
-<p>   dengan passphrase buatanmu. Hilang ⇒ kunci tidak bisa dibuka (wajib pasang ulang</p>
-<p>   dari berkas <code>.pem</code> asli).</p>
+<ol><li><strong>Passphrase kamu yang tentukan sendiri</strong> (bukan diambil dari mana pun).<br>
+Kunci privat disimpan terenkripsi di perangkat ini dengan passphrase itu.<br>
+Hilang ⇒ <strong>tidak fatal</strong>: pasang ulang dari berkas <code>.pem</code> asli dengan<br>
+passphrase baru. Tidak perlu generate ulang kunci.</li></ol>
 <ol><li><strong>Passphrase minimal 8 karakter</strong>, disarankan 20+ karakter acak.</li></ol>
-<p>  Kalau terlalu lemah, orang yang pegang APK-nya bisa mencoba menebak.</p>
+<p>   Kalau terlalu lemah, orang yang pegang APK-nya bisa mencoba menebak.</p>
 <hr>
 <h2>🎯 Apa yang berubah dari cara lama</h2>
 <table><thead><tr><th></th><th>Cara lama ❌</th><th>APK ✅</th></tr></thead><tbody>
@@ -38,9 +39,27 @@ hr{border:0;border-top:1px solid #e4e7ec;margin:22px 0}a{color:var(--acc)}strong
 <h2>📦 Yang perlu disiapkan</h2>
 <table><thead><tr><th>Kebutuhan</th><th>Keterangan</th></tr></thead><tbody>
 <tr><td>Berkas private key</td><td><code>issuer-private-k202601.pem</code> (mode 600). <strong>Jangan dikirim ke siapa pun.</strong></td></tr>
-<tr><td>Passphrase</td><td>yang kamu pakai saat encrypting berkas itu</td></tr>
+<tr><td>Passphrase</td><td>⭐ <strong>Kamu yang menentukan sendiri</strong> saat menekan &quot;Pasang Kunci&quot; — bukan dari mana pun. Lihat catatan di bawah.</td></tr>
 <tr><td>Perangkat</td><td>HP/tablet Android milik penerbit (min Android 7.0)</td></tr>
 </tbody></table>
+<h3>⭐soal passphrase: kamu yang membuatnya, bukan mencari</h3>
+<blockquote>
+<p><strong>Tidak ada passphrase yang &quot;tersimpan&quot; untuk alat ini.</strong> Berkas <code>.pem</code><br>
+itu <strong>tidak</strong> dienkripsi dengan passphrase — isinya private key PKCS#8 polos<br>
+(bisa dicek: <code>grep -c &quot;DEK-Info&quot; issuer-private-k202601.pem</code> → <code>0</code>).</p>
+<p>Yang terjadi di aplikasi:</p>
+<ol><li>Kamu mengetik passphrase <strong>pilihanmu sendiri</strong> (minimal 8 karakter).</li>
+<li>Aplikasi memakai passphrase itu untuk <strong>mengenkripsi salinan</strong> private key<br>
+di penyimpanan privat perangkat (AES-256-GCM + PBKDF2).</li>
+<li>Vault private key asli <strong>tetap polos</strong> di mesin penerbit.</li></ol>
+<p>Jadi <strong>tidak ada yang perlu dicari</strong> — cukup pilih satu passphrase kuat dan<br>
+ingat. Konsekuensinya:</p>
+<ul><li>Kalau lupa → <strong>tidak fatal</strong>: uninstall APK, pasang ulang, pilih <code>.pem</code> lagi,<br>
+dan masukkan <strong>passphrase baru</strong>. Tidak perlu generate ulang kunci, dan<br>
+lisensi yang sudah terbit tidak ikut berubah.</li>
+<li>Passphrase ini <strong>tidak pernah</strong> dikirim ke server klien dan <strong>tidak pernah</strong><br>
+menyentuh <code>.pem</code> asli. Jangan reuse password dari aplikasi lain.</li></ul>
+</blockquote>
 <blockquote>Berkas <code>.pem</code> itu <strong>tidak pernah</strong> ikut masuk APK dan <strong>tidak pernah</strong> ada di<br>server klien. Yang di server klien cuma public key-nya.</blockquote>
 <hr>
 <h2>👣 Langkah 1 — Pasang APK</h2>
@@ -93,7 +112,7 @@ hr{border:0;border-top:1px solid #e4e7ec;margin:22px 0}a{color:var(--acc)}strong
 <h2>🛠️ Kalau Ada Masalah</h2>
 <table><thead><tr><th>Pesan di aplikasi</th><th>Artinya</th><th>Yang harus dilakukan</th></tr></thead><tbody>
 <tr><td>&quot;Berkas ini bukan private key PEM yang valid&quot;</td><td>Berkas yang dipilih bukan private key</td><td>Pilih berkas <code>issuer-private-*.pem</code> yang benar</td></tr>
-<tr><td>&quot;Passphrase salah atau berkas kunci rusak&quot;</td><td>Passphrase tidak cocok</td><td>Ulangi passphrase. Kalau lupa: pasang ulang dari berkas <code>.pem</code> asli</td></tr>
+<tr><td>&quot;Passphrase salah atau berkas kunci rusak&quot;</td><td>Passphrase tidak cocok dengan yang dipakai saat pasang</td><td>Ulangi passphrase. Kalau lupa: uninstall APK → pasang ulang → pilih <code>.pem</code> → <strong>passphrase baru</strong></td></tr>
 <tr><td>&quot;Passphrase minimal 8 karakter&quot;</td><td>Terlalu pendek</td><td>Pakai passphrase lebih panjang</td></tr>
 <tr><td>&quot;Masukkan jumlah antara 1 dan 3650&quot;</td><td>Durasi di luar batas</td><td>Masukkan angka 1..3650</td></tr>
 <tr><td>&quot;Periode maksimal 20 karakter&quot;</td><td>Periode kepanjangan</td><td>Pendekkan periode</td></tr>

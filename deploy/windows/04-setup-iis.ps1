@@ -199,7 +199,14 @@ Start-Sleep -Seconds 2
 
 # --- 6. Akses file untuk app pool identity ---
 Write-Host "  -- [6] Akses file untuk app pool identity --" -ForegroundColor Cyan
-foreach ($d in @("D:\Aplikasi\Ticketing\php", "D:\Aplikasi\Ticketing\php\ext", "D:\Aplikasi\Ticketing\app", $AppPublicPath)) {
+# ⭐ `license\` WAJIB di sini: folder ini berisi trusted-keys.json (public key
+#   penerbit) = sumber kebenaran verifikasi grant lisensi. Kalau AppPool tidak
+#   bisa MEN-TRAVERSE folder ini, is_readable() = false ⇒ TrustedKeyStore
+#   fail-closed ⇒ SEMUA kode aktivasi ditolak ("tanda tangan tidak cocok") dan
+#   status lisensi jadi 'invalid' ⇒ SEMUA endpoint tulis diblokir.
+#   Verifikasi CLI (`php artisan license:status`) TIDAK membuktikan ini —
+#   CLI jalan sebagai Administrator, web jalan sebagai AppPool.
+foreach ($d in @("D:\Aplikasi\Ticketing\php", "D:\Aplikasi\Ticketing\php\ext", "D:\Aplikasi\Ticketing\app", $AppPublicPath, "D:\Aplikasi\Ticketing\license")) {
   if (Test-Path $d) { & icacls $d /grant:r "IIS AppPool\${PoolName}:(RX)" 2>&1 | Out-Null }
 }
 foreach ($d in @("D:\Aplikasi\Ticketing\logs", "D:\Aplikasi\Ticketing\php\tmp", "D:\Aplikasi\Ticketing\app\storage", "D:\Aplikasi\Ticketing\app\bootstrap\cache")) {

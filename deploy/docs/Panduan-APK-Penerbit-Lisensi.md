@@ -10,11 +10,12 @@
 
 1. **APK ini BUKAN untuk dibagikan ke klien.** APK ini adalah alat penerbit.
    Jangan pernah dikirim ke pelanggan — cukup kirim **kode lisensi**-nya.
-2. **Passphrase jangan lupa.** Kunci privat disimpan terenkripsi di perangkat ini
-   dengan passphrase buatanmu. Hilang ⇒ kunci tidak bisa dibuka (wajib pasang ulang
-   dari berkas `.pem` asli).
+2. **Passphrase kamu yang tentukan sendiri** (bukan diambil dari mana pun).
+   Kunci privat disimpan terenkripsi di perangkat ini dengan passphrase itu.
+   Hilang ⇒ **tidak fatal**: pasang ulang dari berkas `.pem` asli dengan
+   passphrase baru. Tidak perlu generate ulang kunci.
 3. **Passphrase minimal 8 karakter**, disarankan 20+ karakter acak.
-  Kalau terlalu lemah, orang yang pegang APK-nya bisa mencoba menebak.
+   Kalau terlalu lemah, orang yang pegang APK-nya bisa mencoba menebak.
 
 ---
 
@@ -34,8 +35,30 @@
 | Kebutuhan | Keterangan |
 |:--|:--|
 | Berkas private key | `issuer-private-k202601.pem` (mode 600). **Jangan dikirim ke siapa pun.** |
-| Passphrase | yang kamu pakai saat encrypting berkas itu |
+| Passphrase | ⭐ **Kamu yang menentukan sendiri** saat menekan "Pasang Kunci" — bukan dari mana pun. Lihat catatan di bawah. |
 | Perangkat | HP/tablet Android milik penerbit (min Android 7.0) |
+
+> ### ⭐soal passphrase: kamu yang membuatnya, bukan mencari
+>
+> **Tidak ada passphrase yang "tersimpan" untuk alat ini.** Berkas `.pem`
+> itu **tidak** dienkripsi dengan passphrase — isinya private key PKCS#8 polos
+> (bisa dicek: `grep -c "DEK-Info" issuer-private-k202601.pem` → `0`).
+>
+> Yang terjadi di aplikasi:
+>
+> 1. Kamu mengetik passphrase **pilihanmu sendiri** (minimal 8 karakter).
+> 2. Aplikasi memakai passphrase itu untuk **mengenkripsi salinan** private key
+>    di penyimpanan privat perangkat (AES-256-GCM + PBKDF2).
+> 3. Vault private key asli **tetap polos** di mesin penerbit.
+>
+> Jadi **tidak ada yang perlu dicari** — cukup pilih satu passphrase kuat dan
+> ingat. Konsekuensinya:
+>
+> - Kalau lupa → **tidak fatal**: uninstall APK, pasang ulang, pilih `.pem` lagi,
+>   dan masukkan **passphrase baru**. Tidak perlu generate ulang kunci, dan
+>   lisensi yang sudah terbit tidak ikut berubah.
+> - Passphrase ini **tidak pernah** dikirim ke server klien dan **tidak pernah**
+>   menyentuh `.pem` asli. Jangan reuse password dari aplikasi lain.
 
 > Berkas `.pem` itu **tidak pernah** ikut masuk APK dan **tidak pernah** ada di
 > server klien. Yang di server klien cuma public key-nya.
@@ -134,7 +157,7 @@ Artinya:
 | Pesan di aplikasi | Artinya | Yang harus dilakukan |
 |:--|:--|:--|
 | "Berkas ini bukan private key PEM yang valid" | Berkas yang dipilih bukan private key | Pilih berkas `issuer-private-*.pem` yang benar |
-| "Passphrase salah atau berkas kunci rusak" | Passphrase tidak cocok | Ulangi passphrase. Kalau lupa: pasang ulang dari berkas `.pem` asli |
+| "Passphrase salah atau berkas kunci rusak" | Passphrase tidak cocok dengan yang dipakai saat pasang | Ulangi passphrase. Kalau lupa: uninstall APK → pasang ulang → pilih `.pem` → **passphrase baru** |
 | "Passphrase minimal 8 karakter" | Terlalu pendek | Pakai passphrase lebih panjang |
 | "Masukkan jumlah antara 1 dan 3650" | Durasi di luar batas | Masukkan angka 1..3650 |
 | "Periode maksimal 20 karakter" | Periode kepanjangan | Pendekkan periode |
