@@ -59,7 +59,12 @@ fun GateReaderDiagnosticsSection(modifier: Modifier = Modifier) {
 
         Button(
             onClick = {
-                val caps = AndroidDeviceCapabilitiesProbe.probe(context)
+                // ⭐⭐⭐ `probeReader = true` ⇒ diagnostik **benar-benar mencoba
+                //   membuka reader** (`dc_open`), bukan cuma menebak.
+                //   Tanpa ini laporan pernah berbohong: reader SPI on-board
+                //   (`/dev/dc_spi32765.0`) tidak pernah terlihat dan teknisi
+                //   disuruh mencari di tempat yang salah.
+                val caps = AndroidDeviceCapabilitiesProbe.probe(context, probeReader = true)
                 laporan = caps.summary()
                 pesan = if (caps.canReadCard) {
                     "Reader aktif: ${caps.activeTransport?.label}"

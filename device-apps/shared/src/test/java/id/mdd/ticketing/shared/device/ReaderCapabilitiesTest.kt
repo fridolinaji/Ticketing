@@ -128,4 +128,71 @@ class ReaderCapabilitiesTest {
         assertTrue(message.contains("DECARD_USB"))
         assertTrue(message.contains("NFC_BUILTIN"))
     }
+
+    // ─────────────────────────────────────────────────────────────────
+    // ⭐⭐⭐ 30 Des 2026 — bukti lapangan (tablet Gate klien).
+    // ─────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `port hantu kernel tidak dianggap port serial nyata`() {
+        val caps = ReaderCapabilities(
+            serialPorts = listOf(
+                "/dev/ttyC0", "/dev/ttyC1", "/dev/ttyGS0", "/dev/ttyP0",
+                "/dev/ttyPD", "/dev/ttyPE", "/dev/ttyPf",
+            ),
+        )
+        assertTrue("port hantu harus dibuang", caps.realSerialPorts.isEmpty())
+        // ⭐ Laporan lama menampilkan 30 port hantu ⇒ teknisi disuruh cari
+        //   di tempat yang salah.
+        assertFalse(caps.noTransportMessage().contains("/dev/ttyC0"))
+    }
+
+    @Test
+    fun `uart onboard dan usb serial tetap dianggap port nyata`() {
+        val caps = ReaderCapabilities(
+            serialPorts = listOf("/dev/ttyS2", "/dev/ttyHSL0", "/dev/ttyUSB0", "/dev/ttyACM0"),
+        )
+        assertEquals(
+            listOf("/dev/ttyS2", "/dev/ttyHSL0", "/dev/ttyUSB0", "/dev/ttyACM0"),
+            caps.realSerialPorts,
+        )
+    }
+
+    @Test
+    fun `node board spi reader disebut dalam pesan`() {
+        val caps = ReaderCapabilities(
+            boardReaderPaths = listOf("/dev/dc_spi32765.0"),
+        )
+        val message = caps.noTransportMessage()
+        assertTrue(
+            "node board/SPI reader harus disebut — inilah reader asli Gate",
+            message.contains("/dev/dc_spi32765.0"),
+        )
+    }
+
+    @Test
+    fun `usb ada tapi tidak dikenali dibedakan dari tidak ada usb sama sekali`() {
+        val denganUsb = ReaderCapabilities(
+            usbDevices = listOf(usb(0x05C6, 0x9039, product = "ADB Interface")),
+        )
+        val tanpaUsb = ReaderCapabilities(usbDevices = emptyList())
+
+        val pesanDengan = denganUsb.noTransportMessage()
+        val pesanTanpa = tanpaUsb.noTransportMessage()
+
+        assertTrue(pesanDengan.contains("05c6:9039"))
+        assertTrue(pesanDengan.contains("tidak dikenali sebagai reader"))
+        assertTrue(pesanTanpa.contains("TIDAK ada perangkat USB"))
+    }
+
+    @Test
+    fun `ringkasan memuat percobaan buka reader dan status engine native`() {
+        val caps = ReaderCapabilities(
+            nativeEngineStatus = "reader TERBUKA via COM (/dev/dc_spi32765.0)",
+            readerOpenAttempts = listOf("com:/dev/dc_spi32765.0=OK"),
+        )
+        val text = caps.summary()
+        assertTrue(text.contains("reader TERBUKA via COM"))
+        assertTrue(text.contains("com:/dev/dc_spi32765.0=OK"))
+    }
 }

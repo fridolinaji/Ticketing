@@ -26,6 +26,18 @@ object SerialPortDiscovery {
     private val READER_PATTERNS = listOf("/dev/dc_", "/dev/spidev", "/dev/dcspi")
 
     /**
+     * ⭐⭐⭐ Awalan nama port **hantu kernel** — BUKAN perangkat nyata.
+     *
+     * 30 Des 2026 — tablet klien reported 30 port begini (`ttyC*`, `ttyGS*`,
+     * `ttyP*`, `ttyPD/PE/Pf`). Membuka port hantu = `write` menggantung ⇒
+     * palang tidak pernah terbuka (timeout) dan teknisi mengira relay rusak.
+     *
+     * ⇒ Port hantu dibuang dari kandidat. `ttyS*` (UART onboard) tetap
+     *   dipertahankan karena itu default relay palang (`/dev/ttyS2`).
+     */
+    private val PHANTOM_SERIAL_PATTERNS = listOf("ttyC", "ttyGS", "ttyP")
+
+    /**
      * ⭐ Kandidat port serial, urut dari yang paling mungkin.
      *
      * @param root folder device (default `/dev`) — bisa diarahkan ke temp dir saat test.
@@ -38,6 +50,13 @@ object SerialPortDiscovery {
         val files = runCatching { root.listFiles() }.getOrNull() ?: return emptyList()
         val paths = files
             .filter { it.name.startsWith("tty") }
+            // ⭐⭐⭐ Buang port hantu kernel (lihat `PHANTOM_SERIAL_PATTERNS`).
+            //    `fileName` diambil eksplisit supaya tidak tertukar dengan
+            //    objek `File` (filter sebelumnya diam-diam tidak memfilter).
+            .filterNot { file ->
+                val fileName = file.name
+                PHANTOM_SERIAL_PATTERNS.any { pattern -> fileName.startsWith(pattern) }
+            }
             .filter { it.isFile || it.exists() }
             .filter { path ->
                 val p = path.absolutePath

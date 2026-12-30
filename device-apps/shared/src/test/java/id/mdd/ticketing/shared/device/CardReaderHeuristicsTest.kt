@@ -83,4 +83,37 @@ class CardReaderHeuristicsTest {
             ),
         )
     }
+
+    /**
+     * ⭐⭐⭐ 30 Des 2026 — reader built-in Gate sering **tanpa nama produk**
+     * (Android sering-reported NULL) ⇒ deteksi berbasis nama gagal ⇒ reader
+     * yang ADA tetap dilaporkan "tidak ada".
+     *
+     * ⇒ USB class **Smart Card (0x0B)** wajib jadi sinyal.
+     */
+    @Test
+    fun `reader dengan usb class smart card dikenali walau tanpa nama`() {
+        assertTrue(
+            CardReaderHeuristics.looksLikeSmartCardReader(
+                vendorId = 0x1A2B,
+                productId = 0x3C4D,
+                productName = "",
+                manufacturerName = "",
+                deviceClass = CardReaderHeuristics.USB_CLASS_SMART_CARD,
+            ),
+        )
+    }
+
+    @Test
+    fun `usb class biasa bukan smart card tetap bukan kandidat reader`() {
+        assertFalse(
+            CardReaderHeuristics.looksLikeSmartCardReader(
+                vendorId = 0x05C6,
+                productId = 0x9039,
+                productName = "",
+                manufacturerName = "",
+                deviceClass = 0xFF,
+            ),
+        )
+    }
 }

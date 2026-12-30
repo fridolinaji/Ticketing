@@ -27,9 +27,20 @@ object CardReaderHeuristics {
         vendorId == DECARD_VENDOR_ID && productId == DECARD_PRODUCT_ID
 
     /**
+     * ⭐ USB class **Smart Card** (`0x0B`) — class resmi untuk PC/SC reader.
+     *
+     * Reader built-in Gate tidak punya nama produk yang bisa dibaca
+     * (`productName` sering NULL di Android) ⇒ deteksi berbasis nama gagal
+     * ⇒ reader yang ADA tetap dilaporkan "tidak ada".
+     */
+    const val USB_CLASS_SMART_CARD = 0x0B
+
+    /**
      * ⭐ Apakah perangkat USB ini **kemungkinan** pembaca kartu?
      *
-     * Ciri yang dipakai (nama perangkat &mdash; bukan ID acak):
+     * Ciri yang dipakai:
+     *  - **class USB `0x0B` (Smart Card)** ⭐ — paling unreliable-proof:
+     *    nama produk boleh kosong.
      *  - "Smart Card Reader" (nama yang dipakai reader DECARD & reader PC alike)
      *  - "Card Reader"
      *  - CCID / PCSC (class USB smartcard)
@@ -40,8 +51,11 @@ object CardReaderHeuristics {
         productId: Int,
         productName: String,
         manufacturerName: String,
+        deviceClass: Int = -1,
     ): Boolean {
         if (isKnownDecardReader(vendorId, productId)) return true
+        // ⭐ Class Smart Card — nama produk boleh kosong (banyak reader internal).
+        if (deviceClass == USB_CLASS_SMART_CARD) return true
         val text = "$productName $manufacturerName".lowercase()
         return listOf(
             "smart card",

@@ -10,6 +10,20 @@
     <uses-feature android:name="android.hardware.nfc" android:required="true" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
+    <!-- ⭐⭐⭐ 30 Des 2026 — USB HOST untuk reader kartu & relay palang.
+         ⚠️ BUKAN opsional: tanpa deklarasi ini Android/OEM bisa:
+           - tidak mengirim broadcast `USB_DEVICE_ATTACHED` ke app,
+           - tidak menandai app sebagai "USB host capable",
+         sehingga reader USB (dan relay USB-serial) TIDAK PERNAH terlihat.
+         Bandingkan manifest `:loket` yang sudah punya deklarasi ini dan
+         reader-nya terbukti bekerja. -->
+    <uses-feature
+        android:name="android.hardware.usb.host"
+        android:required="true" />
+    <uses-feature
+        android:name="android.hardware.usb.accessory"
+        android:required="false" />
+
     <application
         android:allowBackup="false"
         android:label="Gate"

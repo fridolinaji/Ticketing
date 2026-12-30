@@ -135,11 +135,24 @@ object UsbReaderProvider {
     }
 
     /**
+     * ⭐⭐⭐ Reader yang **hanya** bisa ditemukan lewat heuristik.
+     *
+     * 30 Des 2026 — `findReader()` (cocok **eksak** `257B:A001`) dipakai
+     * engine produksi Gate ⇒ device dengan VID:PID lain **tidak pernah**
+     * mendapat izin USB ⇒ `dc_open` = -1 ⇒ kartu tidak pernah terbaca.
+     *
+     * ⇒ Semua jalur yang butuh device USB (izin, buka transport) memakai
+     *   kandidat **dinamis** ini. `findCandidateReader()` sudah memprioritaskan
+     *   reader DECARD yang proven, jadi tidak ada regresi untuk tablet uji.
+     */
+    fun findAnyReader(context: Context): UsbDevice? = findCandidateReader(context)
+
+    /**
      * Apakah reader ada **dan** permission-nya sudah diberikan?
      */
     fun isReaderReady(context: Context): Boolean {
         val manager = context.usbManagerOrNull() ?: return false
-        val device = findReader(context) ?: return false
+        val device = findAnyReader(context) ?: return false
         return manager.hasPermission(device)
     }
 
@@ -152,7 +165,10 @@ object UsbReaderProvider {
      */
     fun requestPermission(context: Context, force: Boolean = false): Boolean {
         val manager = context.usbManagerOrNull() ?: return false
-        val device = findReader(context) ?: return false
+        // ⭐⭐⭐ Pakai kandidat DINAMIS, bukan cocok eksak `257B:A001`.
+        //   Reader Gate model lain tidak punya ID itu ⇒ izin tidak pernah
+        //   diminta ⇒ `dc_open` selalu -1 ⇒ kartu tidak pernah terbaca.
+        val device = findAnyReader(context) ?: return false
 
         if (manager.hasPermission(device)) {
             lastPermissionGranted = true
@@ -177,7 +193,8 @@ object UsbReaderProvider {
      */
     fun openTransport(context: Context): UsbHostTransport? {
         val manager = context.usbManagerOrNull() ?: return null
-        val device = findReader(context) ?: return null
+        // ⭐⭐⭐ Kandidat DINAMIS (lihat `findAnyReader`).
+        val device = findAnyReader(context) ?: return null
 
         if (!manager.hasPermission(device)) {
             lastPermissionGranted = false

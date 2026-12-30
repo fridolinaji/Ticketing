@@ -95,4 +95,29 @@ class BarrierTransportFactoryTest {
         assertEquals(1, cfg.channel)
         assertEquals(5_000L, cfg.openHoldMs)
     }
+
+    /**
+     * ⭐⭐⭐ 30 Des 2026 — port **hantu kernel** harus dibuang.
+     *
+     * Tablet klien melaporkan 30 port seperti `ttyC0`, `ttyGS0`, `ttyP0`.
+     * Membuka port hantu = `write` menggantung ⇒ palang tidak pernah terbuka.
+     */
+    @Test
+    fun `port hantu kernel dibuang dari kandidat palang`() {
+        val dir = File.createTempFile("devfakePhantom", "")
+        dir.delete()
+        dir.mkdirs()
+        listOf(
+            "ttyC0", "ttyC1", "ttyGS0", "ttyGS1", "ttyP0", "ttyP1",
+            "ttyPD", "ttyPE", "ttyPf", "ttyS2", "ttyUSB0",
+        ).forEach { name -> File(dir, name).createNewFile() }
+
+        val candidates = SerialPortDiscovery.candidates(dir)
+
+        assertFalse("port hantu tidak boleh jadi kandidat", candidates.any { it.contains("ttyC") })
+        assertFalse(candidates.any { it.contains("ttyGS") })
+        assertFalse(candidates.any { it.contains("ttyP") })
+        assertTrue("UART onboard tetap jadi kandidat", candidates.any { it.endsWith("ttyS2") })
+        assertTrue(candidates.any { it.endsWith("ttyUSB0") })
+    }
 }

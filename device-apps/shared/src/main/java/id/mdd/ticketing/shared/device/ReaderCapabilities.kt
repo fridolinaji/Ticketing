@@ -49,6 +49,12 @@ data class UsbDeviceInfo(
     val manufacturerName: String,
     val hasPermission: Boolean,
     val isDecardReader: Boolean,
+    /** ⭐ USB class device (mis. `0x0B` = Smart Card). -1 ⇒ tidak diketahui. */
+    val deviceClass: Int = -1,
+    /** ⭐ USB subclass device. -1 ⇒ tidak diketahui. */
+    val deviceSubclass: Int = -1,
+    /** ⭐ Jumlah interface USB device — dipakai heuristik "device paling sederhana". */
+    val interfaceCount: Int = 0,
 ) {
     /** VID:PID hex — bentuk standar `257b:a001`. */
     val vidPidHex: String get() = "%04x:%04x".format(vendorId, productId)
@@ -82,10 +88,52 @@ data class ReaderCapabilities(
     val decardPermissionGranted: Boolean = false,
     val nfc: NfcCapability? = null,
     val serialPorts: List<String> = emptyList(),
+    /**
+     * ⭐ Node **board/SPI reader** yang ditemukan (mis. `/dev/dc_spi32765.0`).
+     *
+     * ⭐ PENTING: reader asli Gate adalah **SPI on-board** (mode `COM`), bukan
+     * USB DECARD. Node-nya TIDAK berawalan `tty` ⇒ filter lama
+     * (`name.startsWith("tty")`) **tidak pernah melihatnya** ⇒ laporan
+     * diagnostik bilang "reader tidak ada" padahal reader-nya ada.
+     */
+    val boardReaderPaths: List<String> = emptyList(),
+    /** ⭐ Status engine native reader (mis. "libnative-lib.so termuat"). */
+    val nativeEngineStatus: String? = null,
+    /**
+     * ⭐ Rincian percobaan membuka reader (`label=hasil`).
+     *
+     * Ini bukti **decisive**: reader benar-benar dicoba dibuka atau tidak.
+     */
+    val readerOpenAttempts: List<String> = emptyList(),
 ) {
+
+    /**
+     * ⭐ Awalan nama node serial yang **layak** jadi kandidat nyata.
+     *
+     * `ttyC*` / `ttyGS*` / `ttyP*` / `ttyPD|PE|Pf` ⇒ port hantu kernel.
+     * `ttyS<n>` ⇒ UART onboard (kandidat relay palang).
+     * `ttyHSL*` / `ttyUSB*` / `ttyACM*` / `ttyMSM*` / `ttyXRUSB*` ⇒ UART/USB-serial nyata.
+     */
+    private val REAL_SERIAL_PATTERNS = listOf(
+        "ttyS", "ttyHSL", "ttyUSB", "ttyACM", "ttyMSM", "ttyXRUSB",
+    )
 
     /** Reader DECARD USB ada **dan** sudah diizinkan Android? */
     val hasDecardUsb: Boolean get() = decardReaderPresent && decardPermissionGranted
+
+    /**
+     * ⭐ Port serial yang **benar-benar** berpotensi jadi UART/USB-serial.
+     *
+     * Android menyediakan daftar `/dev/tty*` yang panjang ⇒ port hantu kernel
+     * (`ttyC*`, `ttyGS*`, `ttyP*`, `ttyPD/PE/Pf`) **bukan** perangkat nyata.
+     * Laporan lama sempat menampilkan 30 port hantu ⇒ teknisi tidak tahu
+     * mana yang benar.
+     */
+    val realSerialPorts: List<String>
+        get() = serialPorts.filter { path ->
+            val name = path.substringAfterLast('/')
+            REAL_SERIAL_PATTERNS.any { name.startsWith(it) }
+        }
 
     /** Transport yang harus dipakai untuk baca kartu (null ⇒ tidak ada). */
     val activeTransport: ReaderTransport?
@@ -107,19 +155,35 @@ data class ReaderCapabilities(
     fun noTransportMessage(): String {
         val parts = mutableListOf<String>()
         parts += "Reader tidak tersedia di perangkat ini"
-        parts += "(${ReaderTransport.DECARD_USB.label}: " + if (decardReaderPresent) {
+        parts += "(" + ReaderTransport.DECARD_USB.label + ": " + if (decardReaderPresent) {
             if (decardPermissionGranted) "ada & diizinkan" else "ada tapi izin USB belum diberikan"
+        } else if (usbDevices.isEmpty()) {
+            // ⭐ Bedakan "tidak ada USB sama sekali" vs "USB ada tapi tak dikenali".
+            "tidak ada, dan TIDAK ada perangkat USB lain yang ter-enumerate"
         } else {
-            "tidak ada"
+            // ⭐⭐⭐ Device USB ADA tapi tidak dikenali sebagai reader.
+            "tidak ada, tapi ada ${usbDevices.size} perangkat USB lain " +
+                "(${usbDevices.joinToString(", ") { it.vidPidHex }}) " +
+                "yang tidak dikenali sebagai reader"
         } + ")"
-        parts += "(${ReaderTransport.NFC_BUILTIN.label}: " + when {
+        parts += "(" + ReaderTransport.NFC_BUILTIN.label + ": " + when {
             nfc == null -> "tidak diperiksa"
             !nfc.adapterPresent -> "tidak ada adapter"
             !nfc.readerModeSupported -> "adapter ada, reader mode MIFARE tidak didukung"
             else -> "siap"
         } + ")"
-        if (serialPorts.isNotEmpty()) {
-            parts += "(port serial: " + serialPorts.joinToString(", ") + ")"
+        if (boardReaderPaths.isNotEmpty()) {
+            parts += "(node board/SPI reader: " + boardReaderPaths.joinToString(", ") + ")"
+        }
+        val real = realSerialPorts
+        if (real.isNotEmpty()) {
+            parts += "(port serial nyata: " + real.joinToString(", ") + ")"
+        } else if (serialPorts.isNotEmpty()) {
+            parts += "(port serial nyata: tidak ada — " +
+                "${serialPorts.size} port kernel hantu (/dev/ttyC*, ttyGS*, ttyP*) diabaikan)"
+        }
+        if (nativeEngineStatus != null) {
+            parts += "(engine native: " + nativeEngineStatus + ")"
         }
         parts += "— hubungi teknisi; bukan masalah kartu"
         return parts.joinToString(" ")
@@ -147,12 +211,26 @@ data class ReaderCapabilities(
             appendLine("perangkat USB (${usbDevices.size}):")
             usbDevices.forEach { d ->
                 appendLine(
-                    "  - ${d.vidPidHex} ${d.productName.ifBlank { "?" }} " +
+                    "  - ${d.vidPidHex} ${d.productName.ifBlank { "(tanpa nama)" }} " +
                         "[${d.manufacturerName.ifBlank { "?" }}] izin=${d.hasPermission}" +
+                        " class=${d.deviceClass} iface=${d.interfaceCount}" +
                         (if (d.isDecardReader) " <reader DECARD>" else ""),
                 )
             }
         }
-        appendLine("port serial: " + (serialPorts.joinToString(", ").ifBlank { "(tidak ada)" }))
+        appendLine(
+            "node board/SPI reader: " +
+                (boardReaderPaths.joinToString(", ").ifBlank { "(tidak ada)" }),
+        )
+        appendLine("port serial nyata: " + (realSerialPorts.joinToString(", ").ifBlank { "(tidak ada)" }))
+        appendLine(
+            "port serial (semua, termasuk port hantu kernel): " +
+                (serialPorts.joinToString(", ").ifBlank { "(tidak ada)" }),
+        )
+        appendLine("engine native: " + (nativeEngineStatus ?: "tidak diperiksa"))
+        if (readerOpenAttempts.isNotEmpty()) {
+            appendLine("percobaan buka reader:")
+            readerOpenAttempts.forEach { appendLine("  - $it") }
+        }
     }
 }

@@ -17,8 +17,11 @@ android {
         targetSdk = 35
         // ⭐ FASE 4/4b/5 — palang gerbang (anti-ANR + auto-reconnect + setup).
         // ⭐ Fix pairing huruf besar (Fase pairing-case) + Fase 4/4b/5 palang.
-        versionCode = 7
-        versionName = "0.3.4"
+        // ⭐ 30 Des 2026 — bump 7→8: diagnosa reader benar-benar membuka
+        //   reader (SPI/board + USB), laporkan node board/SPI & port hantu,
+        //   dan deklarasikan `uses-feature android.hardware.usb.host`.
+        versionCode = 8
+        versionName = "0.3.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
