@@ -45,6 +45,12 @@ tools/license-vendor/*.key
 # Sumber: `adb pull /data/app/com.mdd.dolan_tablet-1/base.apk`
 /hw-probe/
 
+# ⭐ 31 Des 2026 — artefak probe vendor DECARD (APK 39 MB + dex 6.6 MB).
+# Proprietary + berat ⇒ JANGAN masuk git.
+# Teks hasil probe (`evidence/gate/gate-collect-*.txt`) TETAP disimpan.
+evidence/**/*.apk
+evidence/**/*.dex
+
 # ⭐ F8.3 — paket deploy (44 MB arsip + staging).
 # Artefak build, bukan source. Source paket ada di `deploy/` (tetap di-version).
 /deploy/dist/

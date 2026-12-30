@@ -39,11 +39,27 @@ public class UsbPortJManage {
         return zO ? -1 : 0;
     }
 
-    public void getUsbPermission(Object obj) throws Throwable {
+    /**
+     * ⚠️ SIGNATURE WAJIB PERSIS: {@code (Ljava/lang/Object;)I}
+     *
+     * <p>libnative (libdc_mobile_mate.so) memanggil method ini lewat JNI
+     * {@code GetMethodID(..., "getUsbPermission", "(Ljava/lang/Object;)I")}.
+     * JNI mencocokkan signature LENGKAP termasuk return type.
+     *
+     * <p>Kalau return type-nya {@code void} (V), JNI tidak menemukan method ⇒
+     * {@code NoSuchMethodError: no non-static method
+     * "Lcom/decard/driver/usb/UsbPortJManage;.getUsbPermission(Ljava/lang/Object;)I"}
+     * ⇒ exception pending di JNI ⇒ native crash (SIGSEGV) ⇒ app crash-loop.
+     *
+     * <p>Referensi: com.decard.libpos (DecardProd.apk 20220919151032) punya
+     * {@code public int getUsbPermission(Object)}.
+     */
+    public int getUsbPermission(Object obj) throws Throwable {
         if (obj == null) {
-            return;
+            return 0;
         }
         this.drive.c((Context) obj);
+        return 0;
     }
 
     public int init(Object obj, String str) throws Throwable {

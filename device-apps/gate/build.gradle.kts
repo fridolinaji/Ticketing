@@ -24,8 +24,16 @@ android {
         // di Gate asli (Decard P18Q) — build ini beda isi (reader NXP 0471 +
         // request kartu kirim terminal/sn) ⇒ versi wajib beda supaya jelas
         // mana yang terpasang di lapangan.
-        versionCode = 13
-        versionName = "0.4.0"
+        // ⭐⭐⭐ 31 Des 2026 — v0.4.2: fix "Kode 5" reader.
+        //   (1) `isReaderAvailable()` considers reader BOARD on-board (SPI),
+        //       bukan USB saja ⇒ Gate P18Q (reader `/dev/dc_spi32765.0`) baru
+        //       dianggap tersedia.
+        //   (2) `GateCardCoordinator` memakai kode `CardException.ticketingCode`
+        //       (65485/65486/65487/65488) ⇒ bukan lagi "5 = kartu tidak valid".
+        //   (3) `CardServiceFactory` — hapus variabel lokal yang menyembunyikan
+        //       parameter `nfcReader`.
+        versionCode = 15
+        versionName = "0.4.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // ⭐⭐⭐ ABI — WAJIB hanya armeabi-v7a.

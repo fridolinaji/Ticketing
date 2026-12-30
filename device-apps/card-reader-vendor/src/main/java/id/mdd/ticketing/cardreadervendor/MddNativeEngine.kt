@@ -869,13 +869,29 @@ class MddNativeEngine(
      *    rangkaian `findCard` → `authenticate` → `readBlock` berjalan.
      */
     /**
-     * ⭐ Reader USB tersedia? (ter-enumerate **dan** izinnya diberikan)
+     * ⭐⭐⭐ KETERSEDIAAN READER — USB **atau** board (SPI/UART on-board).
      *
-     * 28 Des 2026 — dipakai rantai transport (`CompositeCardReader`) untuk
-     * memutuskan apakah kandidat ini layak dicoba.
+     * 31 Des 2026 (Aji, Gate P18Q unit baru `192.168.2.156`):
+     * P18Q **tidak punya reader USB** — reader-nya **on-board SPI**
+     * (`/dev/dc_spi32765.0`) ⇒ `UsbReaderProvider.isReaderReady()` = false
+     * ⇒ kandidat `DECARD_USB` **DILEWATI** ⇒ `CompositeCardReader` melempar
+     * "Reader tidak tersedia di perangkat ini" ⇒ kode 5 (ERROR_INVALID_CARD).
+     *
+     * Padahal `dc_open("COM", null, "/dev/dc_spi32765.0", 115200)` **BERHASIL**:
+     * `g_handle = 80` + board identity terbaca
+     * ("P18Q_X1.MH.0101.DC6.SVN46.220607").
+     *
+     * ⇒ Ketersediaan reader WAJIB considers jalur **board** juga, bukan USB saja.
      */
     override fun isReaderAvailable(): Boolean =
-        UsbReaderProvider.isReaderReady(context)
+        UsbReaderProvider.isReaderReady(context) || boardReaderAvailable()
+
+    /** ⭐⭐⭐ Node reader board (SPI/UART DECARD on-board) — mis. `/dev/dc_spi32765.0`. */
+    private fun boardReaderAvailable(): Boolean = runCatching {
+        SerialPortDiscovery.boardReaderPaths().any { path ->
+            java.io.File(path).canRead()
+        }
+    }.getOrDefault(false)
 
     /** ⭐ Deskripsi reader aktif untuk diagnostik (tanpa data sensitif). */
     override fun readerDescription(): String {

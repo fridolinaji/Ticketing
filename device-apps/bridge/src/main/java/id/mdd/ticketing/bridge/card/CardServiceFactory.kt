@@ -105,7 +105,11 @@ object CardServiceFactory {
         //  2. NFC_BUILTIN (kalau perangkat mendukung reader mode MIFARE).
         //
         // Kandidat yang tidak tersedia otomatis dilewati.
-        val nfcReader: ProbeableCardReader? = null
+        //
+        // ⭐⭐⭐ 31 Des 2026 — BUG: baris ini mendefinisikan **variabel lokal**
+        // `nfcReader` yang MENYEMBUNYIKAN parameter fungsi ⇒ parameter
+        // selalu diabaikan ⇒ kandidat NFC tidak pernah ditambahkan.
+        // ⇒ variabel lokal DIHAPUS; parameter yang dipakai.
         val reader = CompositeCardReader(
             buildList {
                 add(MddCardReader(engine))

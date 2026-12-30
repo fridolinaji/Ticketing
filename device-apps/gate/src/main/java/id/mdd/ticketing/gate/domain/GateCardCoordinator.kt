@@ -1,6 +1,7 @@
 package id.mdd.ticketing.gate.domain
 
 import id.mdd.ticketing.shared.api.TicketingCode
+import id.mdd.ticketing.shared.card.CardException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -136,10 +137,28 @@ class GateCardCoordinator(
             withContext(Dispatchers.IO) {
                 uidReader.detectUid(timeoutMs).uppercase()
             }
-        } catch (e: Exception) {
+        } catch (e: CardException) {
+            // ⭐⭐⭐ 31 Des 2026 — kode ASLI lapisan reader HARUS ikut naik.
+            //
+            // BUG: `catch (e: Exception)` memetakan SEMUA kegagalan baca ke 5
+            // (ERROR_INVALID_CARD "kartu tidak valid") ⇒ operator mengira
+            // kartunya salah, padahal penyebab sebenarnya "reader belum siap"
+            // (65485) / timeout (65486) / busy (65487) / kartu tak ada (65488).
+            //
+            // ⇒ `CardException.ticketingCode` dipakai apa adanya.
             return TapOutcome(
                 state = CardGateState.Error(
-                    code = TicketingCode.ERROR_INVALID_CARD,
+                    code = e.ticketingCode,
+                    message = e.message ?: "Kartu tidak terbaca — tap ulang.",
+                    stage = CardStage.READ,
+                ),
+            )
+        } catch (e: Exception) {
+            // ⭐⭐⭐ Error yang TIDAK dikenal ⇒ kode "unknown" (65535), bukan 5.
+            // 5 = "kartu tidak valid" ⇒ menyesatkan untuk exception tak dikenal.
+            return TapOutcome(
+                state = CardGateState.Error(
+                    code = TicketingCode.ERROR_UNKNOWN,
                     message = e.message ?: "Kartu tidak terbaca — tap ulang.",
                     stage = CardStage.READ,
                 ),
