@@ -39,6 +39,16 @@ say "  adb tcp port   : $(getprop service.adb.tcp.port)"
 say "  persist tcp    : $(getprop persist.adb.tcp.port)"
 say "  adbd pid       : $(pidof adbd)"
 
+# ⭐ Status bus host USB — dipakai untuk menilai apakah reader on-board
+#   (NXP VID 0471) bisa dib Chihuahua, dan apakah restart adbd membuatnya
+#   masuk mode gadget lagi (state=adb ⇒ host bus mati).
+say "  --- status USB ---"
+say "  sys.usb.state  : $(getprop sys.usb.state)"
+say "  sys.usb.config : $(getprop sys.usb.config)"
+for c in /sys/class/android_usb/android0/state /sys/class/android_usb/android0/enable; do
+    if [ -e "$c" ]; then say "  $c : $(cat $c 2>/dev/null)"; fi
+done
+
 say ""
 say "[2/4] Mengaktifkan ADB over TCP (port $PORT)"
 # persist.* agar tetap berlaku walau adbd di-restart / device reboot
@@ -58,6 +68,22 @@ say ""
 say "[4/4] Verifikasi"
 say "  adbd pid       : $(pidof adbd)"
 say "  tcp port       : $(getprop service.adb.tcp.port) / persist $(getprop persist.adb.tcp.port)"
+
+# ⭐ Status USB SETELAH restart adbd — kalau `sys.usb.state` kembali jadi
+#   `adb`, berarti device masuk mode gadget ⇒ BUS HOST USB mati ⇒ reader
+#   on-board tidak akan terlihat. Reboot adalah jalur pemulihan (TANPA
+#   mengubah sys.usb.* secara manual).
+say "  --- status USB (setelah restart adbd) ---"
+say "  sys.usb.state  : $(getprop sys.usb.state)"
+say "  sys.usb.config : $(getprop sys.usb.config)"
+for c in /sys/class/android_usb/android0/state /sys/class/android_usb/android0/enable; do
+    if [ -e "$c" ]; then say "  $c : $(cat $c 2>/dev/null)"; fi
+done
+say "  LIST USB (bus host):"
+for d in /sys/bus/usb/devices/*; do
+    [ -e "$d" ] || continue
+    say "    $(basename $d) vid=$(cat $d/idVendor 2>/dev/null) pid=$(cat $d/idProduct 2>/dev/null)"
+done
 
 say ""
 say "  --- info jaringan (untuk adb connect dari PC) ---"

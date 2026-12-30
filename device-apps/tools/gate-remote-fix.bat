@@ -34,11 +34,11 @@ echo [INFO] ADB : %ADB%
 %ADB% start-server >nul 2>&1
 
 echo.
-echo [1/6] Mengecek device via USB...
+echo [1/7] Mengecek device via USB...
 %ADB% devices
 echo.
 
-echo [2/6] Menyalakan ADB over TCP (tanpa reboot)...
+echo [2/7] Menyalakan ADB over TCP (tanpa reboot)...
 if not exist "enable-adb-tcp.sh" (
   echo [ERROR] enable-adb-tcp.sh tidak ditemukan di folder ini.
   pause & exit /b 1
@@ -47,7 +47,7 @@ if not exist "enable-adb-tcp.sh" (
 %ADB% shell sh /sdcard/enable-adb-tcp.sh
 echo.
 
-echo [3/6] Mendeteksi IP Gate...
+echo [3/7] Mendeteksi IP Gate...
 set "GATEIP="
 for /f "tokens=*" %%i in ('%ADB% shell "ip -f inet addr show wlan0 2>/dev/null ^| grep -o ''inet [0-9.]*'' ^| cut -d'' '' -f2"') do (
   if not defined GATEIP set "GATEIP=%%i"
@@ -61,7 +61,7 @@ if not defined GATEIP set "GATEIP=192.168.2.166"
 echo  IP Gate : %GATEIP%
 echo.
 
-echo [4/6] Menghubungkan ADB over WiFi ke %GATEIP%:5555 ...
+echo [4/7] Menghubungkan ADB over WiFi ke %GATEIP%:5555 ...
 set "OK="
 for %%n in (1 2 3 4 5 6) do (
   if not defined OK (
@@ -72,20 +72,33 @@ for %%n in (1 2 3 4 5 6) do (
 )
 if not defined OK (
   echo.
-  echo [WARN] Gagal konek ke %GATEIP%:5555.
-  echo        Pastikan PC dan Gate di WiFi yang sama, lalu jalankan ulang file ini.
+  echo [WARN] Gagal konek ke %GATEIP%:5555 lewat WiFi.
+  echo        Mencoba kembali lewat kabel USB...
+  %ADB% devices
   echo        Log di device: adb shell cat /sdcard/adb-tcp-enable.log
+  echo.
+  echo        PENTING: kalau script "stop adbd / start adbd" memutus sesi USB,
+  echo        jalankan file ini LAGI dengan kabel terpasang (TCP menyala setelahnya).
   pause & exit /b 2
 )
 echo  [OK] Terhubung via WiFi.
 echo.
 
-echo [5/6] Menjalankan TES PALANG di device (semua port UART)...
+echo [5/7] Memasang APK Gate terbaru (bila ada di folder ini)...
+if exist "gate-release.apk" (
+  echo  gate-release.apk ditemukan -> dipasang...
+  %ADB% -s %GATEIP%:5555 install -r --abi armeabi-v7a "gate-release.apk"
+) else (
+  echo  [SKIP] gate-release.apk tidak ada di folder ini.
+)
+echo.
+
+echo [6/7] Menjalankan TES PALANG di device (semua port UART + sweep channel)...
 %ADB% -s %GATEIP%:5555 push "gate-barrier-test.sh" /sdcard/gate-barrier-test.sh
 %ADB% -s %GATEIP%:5555 shell sh /sdcard/gate-barrier-test.sh
 echo.
 
-echo [6/6] Menarik hasil tes ke PC...
+echo [7/7] Menarik hasil tes ke PC...
 set "RES=%USERPROFILE%\Desktop\Gate-P18Q-Result"
 if not exist "%RES%" mkdir "%RES%"
 %ADB% -s %GATEIP%:5555 pull /sdcard/gate-barrier-diag.txt "%RES%\gate-barrier-diag.txt"
