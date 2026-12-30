@@ -54,6 +54,20 @@ class AuthenticateDevice
         $hasToken     = $credential && $credential->token_hash !== null;
         $provided     = $token !== null && $token !== '';
 
+        // ⭐⭐⭐ Token DIKIRIM tapi tidak cocok dengan credential MANA PUN ⇒ 401.
+        //
+        // 30 Des 2026 — sebelumnya cek token hanya jalan kalau credential
+        // sudah ketemu (`$hasToken`). Kalau token salah ⇒ credential tidak
+        // ketemu ⇒ `$hasToken` false ⇒ cek token DILEWATI ⇒ request tetap
+        // dapat 200. ⇒ token salah diam-diam diterima.
+        //
+        // Sekarang: fail-closed ⇒ 401 + jejak audit.
+        if ($provided && $credential === null) {
+            $this->auditRejection($request, 'invalid_device_token', $terminal, $terminalCode);
+
+            return DolanResponse::protocol(401, 'Invalid device token');
+        }
+
         // ⭐ Token yang SALAH selalu ditolak, baik di dev maupun produksi.
         if ($hasToken && $provided && ! $credential->verifyToken($token)) {
             $this->auditRejection($request, 'invalid_device_token', $terminal, $terminalCode);
@@ -157,20 +171,49 @@ class AuthenticateDevice
 
             // ⭐ P0-6 — DEVICE TOKEN (header `X-Device-Token`) adalah kredensial
             //  utama yang sebelumnya TIDAK pernah dipakai mencari kredensial.
-            //   Akibatnya request yang hanya membawa device token (mis.
-            //   `sync/status` yang tidak punya `tid`) tidak pernah ketemu
-            //   kredensial ⇒ 401 padahal tokennya benar.
-            //   Dicoba SETELAH jalur debug token ⇒ perilaku lama utuh.
+            //  Akibatnya request yang hanya membawa device token (mis.
+            //  `sync/status` yang tidak punya `tid`) tidak pernah ketemu
+            //  kredensial ⇒ 401 padahal tokennya benar.
+            //  Dicoba SETELAH jalur debug token ⇒ perilaku lama utuh.
             foreach ($this->deviceTokenCandidates($request, $terminalCode) as $candidate) {
                 if ($candidate->verifyToken($token)) {
                     return $candidate;
                 }
             }
+
+            // ⭐⭐⭐ TOKEN SAH TIDAK BOLEH TERLEWAT (30 Des 2026).
+            //
+            // Kandidat di atas DIPERSEMPIT oleh `sn` / `terminal_code` dari
+            // request. Kalau device mengirim `sn` milik device LAIN (mis.
+            // salah pairing / SN device diganti), credential rightful **tidak
+            // pernah diperiksa** ⇒ jatuh ke fallback SN ⇒ memakai
+            // kredensial device orang lain (lintas-kredensial diam-diam).
+            //
+            // ⇒ Kalau kandidat sempit GAGAL, cek juga seluruh device yang
+            //   punya hash (dibatasi). Token yang sah pasti ketemu.
+            foreach ($this->wideTokenCandidates() as $candidate) {
+                if ($candidate->verifyDebugToken($token) || $candidate->verifyToken($token)) {
+                    return $candidate;
+                }
+            }
+
+            // ⭐ Token TIDAK cocok ⇒ tetap lanjut ke fallback SN/terminal di
+            // bawah, **tapi** credential hasil fallback itu akan ditolak
+            // middleware karena `verifyToken` gagal ⇒ 401 + jejak audit
+            // 'invalid_device_token'.
+            //
+            // ⚠️ Jangan `return null` di sini: fallback ini juga bahan untuk
+            //    mencari identitas terminal. Kalau credential dikembalikan
+            //    null, middleware berhenti lebih dulu di "Terminal identifier
+            //    required" ⇒ alasan penolakan jadi kabur.
         }
 
         $sn = $request->input('sn');
         if (is_string($sn) && $sn !== '') {
-            $bySn = DeviceCredential::where('sn', $sn)->first();
+            // ⭐ Case-insensitive: APK Gate mengirim SN lowercase, APK Loket
+            //   uppercase (keduanya dari ANDROID_ID). Pencocokan exact
+            //   membuat device gagal pairing saat kapitalisasi berbeda.
+            $bySn = DeviceCredential::whereRaw('upper(sn) = upper(?)', [$sn])->first();
             if ($bySn) {
                 return $bySn;
             }
@@ -198,7 +241,14 @@ class AuthenticateDevice
         $sn = $request->input('sn');
 
         if (is_string($sn) && $sn !== '') {
-            $bySn = DeviceCredential::where('sn', $sn)->get();
+            // ⭐⭐⭐ CASE-INSENSITIVE (30 Des 2026).
+            //
+            // SN disimpan KANONIK (uppercase) sejak key ceremony, tapi APK
+            // Gate mengirim lowercase (ANDROID_ID apa adanya) dan APK Loket
+            // uppercase. `where('sn', $sn)` tidak akan match ⇒ kandidat
+            // sempit kosong ⇒ jatuh ke pemindaian 50 device (50 bcrypt,
+            // lambat). Upper(sn)=upper(?) cocok untuk keduanya.
+            $bySn = DeviceCredential::whereRaw('upper(sn) = upper(?)', [$sn])->get();
             if ($bySn->isNotEmpty()) {
                 return $bySn->all();
             }
@@ -234,7 +284,10 @@ class AuthenticateDevice
         $sn = $request->input('sn');
 
         if (is_string($sn) && $sn !== '') {
-            $bySn = DeviceCredential::where('sn', $sn)->get();
+            // ⭐⭐⭐ CASE-INSENSITIVE — lihat catatan di
+            //    deviceTokenCandidates(). SN kanonik (uppercase) vs request
+            //    lowercase dari APK Gate.
+            $bySn = DeviceCredential::whereRaw('upper(sn) = upper(?)', [$sn])->get();
             if ($bySn->isNotEmpty()) {
                 return $bySn->all();
             }
@@ -251,6 +304,32 @@ class AuthenticateDevice
         return DeviceCredential::whereNotNull('debug_token_hash')
             ->where('debug_token_hash', '!=', '')
             ->orderBy('id')
+            ->limit(50)
+            ->get()
+            ->all();
+    }
+
+    /**
+     * ⭐⭐⭐ Kandidat LUAS — semua device yang punya hash token (dibatasi).
+     *
+     * 30 Des 2026 — dipakai saat kandidat sempit (berdasar `sn`/terminal)
+     * tidak cocok. Tanpa ini, device dengan token yang **sah** tapi
+     * mengirim `sn` milik device lain tidak pernah ketemu ⇒ jatuh ke
+     * fallback SN ⇒ memakai kredensial device orang lain.
+     *
+     * ⭐ Diurutkan `updated_at` terbaru ⇒ device yang baru pairing (token
+     *   paling mungkin di-rotasi) diperiksa lebih dulu.
+     */
+    private function wideTokenCandidates(): array
+    {
+        return DeviceCredential::query()
+            ->where(function ($q) {
+                $q->whereNotNull('token_hash')->where('token_hash', '!=', '')
+                    ->orWhere(function ($q2) {
+                        $q2->whereNotNull('debug_token_hash')->where('debug_token_hash', '!=', '');
+                    });
+            })
+            ->orderByDesc('updated_at')
             ->limit(50)
             ->get()
             ->all();

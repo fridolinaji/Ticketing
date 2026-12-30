@@ -163,8 +163,42 @@ class GateController extends Controller
         $credential = $request->attributes->get('gate_credential');
 
         if ($credential) {
+            // ⭐⭐⭐ SN = IDENTITAS DEVICE.
+            //
+            // Gejala lapangan (30 Des 2026, server klien): device loket baru
+            // consume pairing code terminal yang SALAH ⇒ server diam-diam
+            // menimpa SN credential terminal itu ⇒ device lama kehilangan akses
+            // dan device baru diam-diam memakai shared key device lama ⇒
+            // key ceremony "sukses" tapi parity device↔server GAGAL.
+            //
+            // ⇒ Guard: SN yang diminta **dipakai device lain** ⇒ TOLAK.
+            //   Device replacement yang sah tetap jalan (SN belum dipakai
+            //   device lain) — alur itu lewat PAIRING, bukan ceremony.
+            //
+            // Perbandingan CASE-INSENSITIVE: APK Gate mengirim lowercase,
+            // APK Loket uppercase (keduanya dari ANDROID_ID).
+            $registeredSn = trim((string) $credential->sn);
+            $requestedSn = trim((string) $sn);
+
+            if ($requestedSn !== '' && $registeredSn !== ''
+                && strcasecmp($requestedSn, $registeredSn) !== 0) {
+                $other = DeviceCredential::query()
+                    ->whereRaw('upper(sn) = upper(?)', [$requestedSn])
+                    ->where('id', '!=', $credential->id)
+                    ->first();
+
+                if ($other !== null) {
+                    return DolanResponse::protocol(
+                        409,
+                        'SN device sudah dipakai device lain — pairing ulang ke terminal yang benar.',
+                    );
+                }
+            }
+
             $credential->forceFill([
-                'sn'              => $sn ?: $credential->sn,
+                // ⭐ SN disimpan KANONIK (uppercase) supaya tidak ada 2 baris
+                //   dengan device yang sama hanya beda huruf besar/kecil.
+                'sn'              => $requestedSn !== '' ? strtoupper($requestedSn) : $credential->sn,
                 'enable_mdd_card' => (bool) $enableMddCard,
                 'last_seen_at'    => now(),
                 'updated_at'      => now(),

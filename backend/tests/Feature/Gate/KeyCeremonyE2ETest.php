@@ -117,4 +117,47 @@ class KeyCeremonyE2ETest extends TestCase
         $res->assertStatus(401);
         $this->assertStringNotContainsString('debug_response', $res->getContent());
     }
+
+    /**
+     * ⭐⭐⭐ 30 Des 2026 — SN yang sudah dipakai device lain DITOLAK.
+     *
+     * Tanpa guard ini, device bisa "mengadopsi" SN device lain dan merusak
+     * identitas credential-nya — pemicu device salah-pairing yang berakhir
+     * dengan "kunci native tidak cocok dengan material server".
+     */
+    public function test_sn_yang_sudah_dipakai_device_lain_ditolak(): void
+    {
+        $credential = DeviceCredential::where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')->firstOrFail();
+        $credential->forceFill(['sn' => 'ANDROID-SN-AAA'])->save();
+
+        DeviceCredential::updateOrCreate(
+            ['merchant_id' => $credential->merchant_id, 'terminal_code' => 'GATE-LAIN'],
+            ['token_hash' => DeviceCredential::hashToken('GATE-LAIN'), 'sn' => 'ANDROID-SN-BBB'],
+        );
+
+        $res = $this->postJson('/dolan/v1/key-ceremony', [
+            'debug_token' => env('SEED_DEVICE_TOKEN'),
+            'sn'          => 'ANDROID-SN-BBB',
+        ]);
+
+        $res->assertStatus(409);
+        $this->assertStringNotContainsString('debug_response', $res->getContent());
+    }
+
+    /**
+     * ⭐ SN yang sama dengan beda kapitalisasi tetap diterima —
+     *   APK Gate (lowercase) & APK Loket (uppercase) untuk device yang sama.
+     */
+    public function test_sn_dengan_kapitalisasi_berbeda_diterima(): void
+    {
+        $credential = DeviceCredential::where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')->firstOrFail();
+        $credential->forceFill(['sn' => 'ANDROID-SN-AAA'])->save();
+
+        $this->postJson('/dolan/v1/key-ceremony', [
+            'debug_token' => env('SEED_DEVICE_TOKEN'),
+            'sn'          => 'android-sn-aaa',
+        ])->assertOk();
+
+        $this->assertSame('ANDROID-SN-AAA', $credential->fresh()->sn);
+    }
 }

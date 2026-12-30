@@ -37,7 +37,22 @@ class DeviceCredential extends Model
             return false;
         }
 
-        return Hash::check($token, $this->token_hash);
+        // ⭐ Fail-closed kalau hash-nya bukan bcrypt (mis. row legacy sha256).
+        //   Tanpa guard ini `Hash::check` melempar RuntimeException ⇒ HTTP 500
+        //   dan SATU device rusak mematikan seluruh endpoint untuk device itu.
+        return $this->bcryptCheck($token, $this->token_hash);
+    }
+
+    /**
+     * ⭐ Verifikasi hash bcrypt dengan gagal AMAN (bukan exception).
+     */
+    private function bcryptCheck(string $plain, string $hash): bool
+    {
+        try {
+            return Hash::check($plain, $hash);
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     public static function hashToken(string $token): string
@@ -57,6 +72,6 @@ class DeviceCredential extends Model
             return false;
         }
 
-        return Hash::check($token, $this->debug_token_hash);
+        return $this->bcryptCheck($token, $this->debug_token_hash);
     }
 }

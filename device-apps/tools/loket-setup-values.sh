@@ -1,31 +1,52 @@
 #!/usr/bin/env bash
-# ⭐⭐⭐ Helper setup APK LOKET (layar provisioning 7 field).
+# ⭐⭐⭐ Helper setup APK LOKET / GATE.
 #
-# Fungsi: MENAMPILKAN nilai yang perlu diketik operator di tablet Loket.
-#   - Device Token   → dibaca dari backend/.env (SEED_DEVICE_TOKEN)
-#   - Shared Key     → di-export dari server via `gate:device-key export`
-#   - field lain     → ditanyakan / diambil dari DB
+# Fungsi: MENAMPILKAN nilai yang perlu diketik operator di tablet.
 #
-# ⚠️ OUTPUT INI MENGANDUNG SECRET. Jangan di-share, jangan di-screenshot,
-#    jangan di-paste ke chat/dokumen. Jalankan langsung di terminal Aji,
-#    lalu tempel langsung ke tablet.
+# ⭐⭐⭐ PERUBAHAN PENTING (30 Des 2026) — helper ini DIREVISI total:
 #
-# ⚠️ Token TIDAK bisa dibaca dari DB (disimpan bcrypt) ⇒ sumbernya hanya
-#    backend/.env atau pairing (khusus Gate).
+#   Versi LAMA men Printing:
+#     - Device Token  <- dari `SEED_DEVICE_TOKEN` di backend/.env  (GLOBAL!)
+#     - Shared Key    <- dari credential PERTAMA di DB
+#     - SN            <- dari credential PERTAMA di DB
+#     - Terminal      <- dari terminal PERTAMA di DB
+#
+#   Kombinasi itu TIDAK PERNAH kohesif: token global + shared key device
+#   lain + SN device lain. Di server klien (30 Des) helper ini bataikan
+#   tablet GATE lama: device loket baru/setup dikasih material gate lama
+#   => key ceremony "sukses" tapi parity device-server GAGAL
+#   ("kunci native tidak cocok dengan material server").
+#
+#   ⭐ VERSI BARU hanya mencetak SATU hal: PAIRING CODE untuk terminal
+#   target. Device lalu claim sendiri => token + shared key device itu
+#   DIBUAT SPESIFIK untuk device itu (rotasi shared key saat pairing).
+#   Tidak ada secret global yang dicetak lagi.
+#
+# ⚠️ OUTPUT INI MENGANDUNG SECRET (kode pairing 6 digit).
+#    Jangan di-share, jangan di-screenshot, jangan di-paste ke chat/dokumen.
+#    Jalankan langsung di terminal, lalu tempel langsung ke tablet.
 #
 # Pakai:
-#   bash device-apps/tools/loket-setup-values.sh              # tampilkan semua
-#   bash device-apps/tools/loket-setup-values.sh --no-secret  # tanpa secret
+#   bash device-apps/tools/loket-setup-values.sh --terminal LOK-09
+#   bash device-apps/tools/loket-setup-values.sh --list
+#   bash device-apps/tools/loket-setup-values.sh --terminal LOK-09 --no-secret
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BACKEND="$ROOT/backend"
 ENVFILE="$BACKEND/.env"
 SHOW_SECRET=1
-for arg in "$@"; do
-  case "$arg" in
-    --no-secret) SHOW_SECRET=0 ;;
-    -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}"; exit 0 ;;
+TERMINAL=""
+MODE="setup"
+
+# ⭐ parse argumen berpasangan
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --terminal) TERMINAL="${2:-}"; shift 2 ;;
+    --list) MODE="list"; shift ;;
+    --no-secret) SHOW_SECRET=0; shift ;;
+    -h|--help) sed -n '2,32p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    *) shift ;;
   esac
 done
 
@@ -35,129 +56,111 @@ fail() { printf '\n❌ %s\n' "$1" >&2; exit 1; }
 [ -f "$ENVFILE" ] || fail "backend/.env tidak ditemukan: $ENVFILE"
 cd "$BACKEND"
 
-# ── 1. Device token dari .env (TIDAK dari DB — bcrypt tak bisa dibalik) ──
-read_token() {
-  python3 - "$ENVFILE" <<'PY'
-import re, sys
-for line in open(sys.argv[1], encoding='utf-8'):
-    if line.startswith('SEED_DEVICE_TOKEN='):
-        v = line.split('=', 1)[1].strip().strip('"').strip("'")
-        print(v)
-        break
-PY
-}
-TOKEN="$(read_token)"
-[ -n "$TOKEN" ] || fail "SEED_DEVICE_TOKEN kosong/tidak ada di backend/.env"
-
-# ── 2. Data terminal & kredensial dari DB ────────────────────────────────
-read_db() {
+# ── MODE LIST: terminal Gate/Loket yang tersedia ─────────────────────────
+if [ "$MODE" = "list" ]; then
   php artisan tinker --execute="
-\$m = \App\Models\Merchant::query()->orderBy('id')->first();
-echo 'MID='.(\$m ? \$m->code : '-').PHP_EOL;
-\$t = \App\Models\Terminal::query()->orderBy('id')->first();
-echo 'TID='.(\$t ? \$t->terminal_code : '-').PHP_EOL;
-\$c = \App\Models\DeviceCredential::query()->orderBy('id')->first();
-echo 'SN='.(\$c && \$c->sn ? \$c->sn : '-').PHP_EOL;
-" 2>/dev/null
+foreach (\App\Models\Terminal::query()->orderBy('id')->get() as \$t) {
+    \$type = \App\Models\TerminalType::query()->find(\$t->terminal_type_id);
+    \$isGL = \$type ? \App\Models\TerminalType::isGateOrLoket(\$type->name, \$type->code) : false;
+    echo \$t->terminal_code . '  |  ' . \$t->name
+       . '  |  type=' . (\$type ? \$type->code : '-')
+       . '  |  id=' . \$t->id
+       . (\$isGL ? '  <= [bisa pairing]' : '')
+       . PHP_EOL;
 }
-DBINFO="$(read_db)"
-MID="$(printf '%s\n' "$DBINFO" | sed -n 's/^MID=//p')"
-TID="$(printf '%s\n' "$DBINFO" | sed -n 's/^TID=//p')"
-SN="$(printf '%s\n' "$DBINFO" | sed -n 's/^SN=//p')"
-[ -n "$TID" ] && [ "$TID" != "-" ] || fail "tidak ada terminal di DB"
-
-# ── 3. Shared key dari server ────────────────────────────────────────────
-SHARED_HEX=""
-FINGERPRINT=""
-if [ "$SHOW_SECRET" = "1" ]; then
-  EXPORT_OUT="$(php artisan gate:device-key export --sn="$SN" 2>&1 || true)"
-  SHARED_HEX="$(printf '%s\n' "$EXPORT_OUT" | grep -oE '\b[0-9A-Fa-f]{48}\b' | head -1)"
-  FINGERPRINT="$(printf '%s\n' "$EXPORT_OUT" | sed -n 's/^Fingerprint *: *//p' | tr -d ' ')"
-  [ -n "$SHARED_HEX" ] || fail "export shared key gagal untuk SN=$SN (device belum ter-provisioning?)"
+" 2>/dev/null
+  exit 0
 fi
 
-# ── 4. Base URL ──────────────────────────────────────────────────────────
-HOSTIP="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^192\.168\.' | head -1 || true)"
-[ -n "$HOSTIP" ] || HOSTIP="192.168.1.24"
-# ⭐ Deteksi port API — **TIDAK asal ambil port yang listen**.
-#
-# ⚠️ Bug lama (18 Des 2026): fallback mengambil port listen pertama ⇒ bisa
-#    menunjuk server FILE STATIS (SimpleHTTP) yang bukan API Laravel.
-#    Gejalanya: verifikasi token balas HTTP 501 "Not Implemented".
-#
-# ⭐ Fix: probe tiap kandidat. Endpoint device-auth `/dolan/v1/gate/sync`
-#    harus balas **401** (device.auth menolak) ⇒ itu pasti API Laravel.
+[ -n "$TERMINAL" ] || fail "wajib: --terminal <KODE_TERMINAL>  (lihat daftar: --list)"
+
+# ── Terbitkan pairing code untuk terminal target ─────────────────────────
+# ⭐ kode_gate diambil dari mapping gate_sectors (identik dengan admin UI)
+#    ⇒ operator TIDAK bisa mengetik kode gate yang salah.
+ISSUED="$(php artisan tinker --execute="
+\$terminal = \App\Models\Terminal::query()->where('terminal_code', '${TERMINAL}')->first();
+if (! \$terminal) { echo 'TIDAK_ADA'; exit; }
+
+\$gates = \App\Models\ProductSector::query()
+    ->join('gate_sectors', 'gate_sectors.product_sector_id', '=', 'product_sectors.id')
+    ->where('product_sectors.merchant_id', \$terminal->merchant_id)
+    ->where('gate_sectors.merchant_id', \$terminal->merchant_id)
+    ->where('gate_sectors.terminal_id', \$terminal->id)
+    ->distinct()
+    ->pluck('product_sectors.kode_gate')
+    ->map(fn (\$g) => (int) \$g)
+    ->all();
+
+if (count(\$gates) !== 1) { echo 'GATE_AMBIGU:' . count(\$gates); exit; }
+
+\$issued = app(\App\Services\Device\DevicePairingService::class)->issue(
+    (int) \$terminal->id,
+    (int) \$terminal->merchant_id,
+    (int) \$gates[0],
+    null
+);
+echo 'OK=' . \$issued['code']
+   . '|EXP=' . \$issued['expires_at']
+   . '|TID=' . \$issued['terminal_code']
+   . '|KG=' . \$issued['kode_gate']
+   . '|MID=' . \$terminal->merchant_id
+   . '|NAME=' . \$terminal->name;
+" 2>&1)" || fail "gagal menerbitkan pairing code"
+
+case "$ISSUED" in
+  TIDAK_ADA) fail "terminal '$TERMINAL' tidak ada di DB" ;;
+  GATE_AMBIGU:*) fail "terminal '$TERMINAL' memetakan ke lebih dari 1 wahana — perbaiki mapping dulu" ;;
+  OK=*) : ;;
+  *) fail "gagal menerbitkan pairing code untuk '$TERMINAL': $ISSUED" ;;
+esac
+
+CODE="$(printf '%s' "$ISSUED"   | tr '|' '\n' | sed -n 's/^OK=//p'   | head -1)"
+EXP="$(printf '%s' "$ISSUED"    | tr '|' '\n' | sed -n 's/^EXP=//p'  | head -1)"
+TID="$(printf '%s' "$ISSUED"    | tr '|' '\n' | sed -n 's/^TID=//p'  | head -1)"
+KG="$(printf '%s' "$ISSUED"     | tr '|' '\n' | sed -n 's/^KG=//p'   | head -1)"
+MID="$(printf '%s' "$ISSUED"    | tr '|' '\n' | sed -n 's/^MID=//p'  | head -1)"
+TNAME="$(printf '%s' "$ISSUED"  | tr '|' '\n' | sed -n 's/^NAME=//p' | head -1)"
+
+[ -n "$CODE" ] || fail "kode pairing kosong — cek output: $ISSUED"
+
+# ── Base URL ─────────────────────────────────────────────────────────────
 PORT=""
 for cand in 8010 8000 8080; do
   command -v ss >/dev/null 2>&1 || break
   ss -ltn 2>/dev/null | awk -v p=":$cand" '$4 ~ p"$" {found=1} END {exit !found}' || continue
   code="$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:${cand}/dolan/v1/gate/sync" \
     -H 'Content-Type: application/json' -d '{}' --max-time 5 2>/dev/null || echo 000)"
-  if [ "$code" = "401" ]; then
-    PORT="$cand"
-    break
-  fi
+  if [ "$code" = "401" ]; then PORT="$cand"; break; fi
 done
 [ -n "$PORT" ] || PORT=8010
-BASEURL="http://${HOSTIP}:${PORT}/"
 
-# ⭐⭐ Base URL untuk TABLET — dua opsi:
-#
-#   (A) `http://127.0.0.1:${PORT}/`  ← LEWAT TUNNEL USB (`adb reverse`)
-#       ⭐ INI YANG BENAR untuk tablet pilot. Server Laravel jalan DI
-#       DALAM WSL2 (mode NAT) ⇒ tablet di LAN TIDAK bisa menjangkau
-#       ${HOSTIP}:${PORT} (dibukti 18 Des: ping 100% loss + TCP timeout,
-#       padahal ke router 192.168.1.1 bisa). Tunnel USBrologicanya:
-#       `127.0.0.1` di tablet ⇒ diteruskan ke PC.
-#
-#   (B) `http://${HOSTIP}:${PORT}/`  ← LAN langsung, HANYA kalau server
-#       dijalankan di Windows (bukan WSL) atau sudah ada `netsh portproxy`
-#       (butuh admin).
-#
-# ⭐ Helper `tablet-connect.sh` memasang tunnel (A) + memverifikasi 401.
-TUNNEL_PORT="$PORT"
-TUNNEL_OK=0
-if command -v adb >/dev/null 2>&1 && adb reverse --list 2>/dev/null | grep -q "tcp:${PORT}"; then
-  TUNNEL_OK=1
-fi
-
-log "Nilai untuk layar provisioning APK LOKET (7 field)"
+log "Nilai untuk layar pairing APK (Loket / Gate)"
 cat <<EOF
-Base URL server      : http://127.0.0.1:${TUNNEL_PORT}/   <= ISI INI di tablet (lewat tunnel USB)
+Base URL server      : http://127.0.0.1:${PORT}/   <= ISI INI di tablet (lewat tunnel USB)
 Merchant ID (mid)    : $MID
-Kode Terminal (tid)  : $TID
-Nomor Seri (SN)      : $SN
-Device ID            : (boleh kosong — offline queue belum ada)
+Kode Terminal (tid)  : $TID   ($TNAME)
+Kode Wahana (gate)   : $KG
 EOF
 
 if [ "$SHOW_SECRET" = "1" ]; then
   cat <<EOF
 
-Device Token         : $TOKEN
-Shared Key (hex 48)  : $SHARED_HEX
+Kode Pairing (6)     : $CODE
+Berlaku s/d         : $EXP
+EOF
+  cat <<'EOF'
 
 (URL LAN langsung — HANYA kalau server jalan di Windows / ada portproxy)
-                       http://${HOSTIP}:${PORT}/
 EOF
-  [ -n "$FINGERPRINT" ] && printf '  (fingerprint server: %s — cocokkan bila perlu)\n' "$FINGERPRINT"
 else
-  printf '\nDevice Token         : [ disembunyikan — pakai --no-secret ]\n'
-  printf 'Shared Key (hex 48)  : [ disembunyikan — pakai --no-secret ]\n'
-fi
-
-log "Verifikasi device token terhadap server"
-CODE="$(curl -s -o /tmp/loket_setup_check.json -w '%{http_code}' \
-  -X POST "${BASEURL}dolan/v1/gate/sync" \
-  -H 'Content-Type: application/json' \
-  -H "X-Device-Token: $TOKEN" \
-  -d "{\"tid\":\"$TID\",\"sn\":\"$SN\"}" 2>/dev/null || echo 000)"
-if [ "$CODE" = "200" ]; then
-  printf '  ✅ HTTP 200 — device token diterima server\n'
-else
-  printf '  ⚠️  HTTP %s — cek Base URL / token / koneksi tablet↔server\n' "$CODE"
+  printf '\nKode Pairing (6)     : [ disembunyikan — pakai tanpa --no-secret ]\n'
 fi
 
 cat <<'EOF'
+
+⭐ Device TIDAK butuh Device Token / Shared Key anymore.
+   APK akan claim sendiri => server membuat token + shared key KHUSUS
+   device itu (shared key lama device lain di-rotate).
 
 ⚠️  Tempel langsung ke tablet. Jangan foto layar, jangan salin ke chat/dokumen.
 EOF

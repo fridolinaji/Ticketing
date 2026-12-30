@@ -508,14 +508,32 @@ class DevicePairingService
         //    kode pairing sudah diterbitkan admin — memblokirnya justru
         //    membuat operasional buntu.
         $previousSn = (string) $credential->sn;
-        $snReplaced = $previousSn !== '' && $sn !== '' && $previousSn !== $sn;
+        // ⭐ Perbandingan SN CASE-INSENSITIVE — APK Gate kirim lowercase,
+        //   APK Loket uppercase (keduanya dari ANDROID_ID). Device yang SAMA
+        //   tidak boleh dianggap "replacement" hanya karena beda huruf.
+        $snReplaced = $previousSn !== '' && $sn !== ''
+            && strcasecmp($previousSn, $sn) !== 0;
 
         $credential->forceFill([
             'token_hash' => Hash::make($deviceToken),
             'debug_token_hash' => Hash::make($deviceToken),
             'debug_token' => null,
-            'sn' => $sn !== '' ? $sn : $credential->sn,
+            // ⭐ SN kanonik (uppercase) — hindari 2 baris untuk device yang
+            //   sama hanya beda huruf besar/kecil.
+            'sn' => $sn !== '' ? strtoupper($sn) : $credential->sn,
         ])->save();
+
+        // ⭐⭐⭐ ROTASI shared key saat device replacement (SN berubah).
+        //
+        // Tanpa ini device BARU mewarisi shared key device LAMA ⇒ dua device
+        // memegang kunci yang sama, dan device lama masih bisa mendekripsi
+        // payload server. Selain itu, device baru yang salah-pairing (mis.
+        // ke terminal orang lain) diam-diam memakai key device itu.
+        //
+        // Key baru diteruskan ke device lewat response pairing/claim.
+        if ($snReplaced) {
+            $this->keys->regenerate($credential);
+        }
 
         // ⭐ Token plaintext + jejak replacement dikembalikan ke pemanggil —
         //   `credential->sn` sudah TERBARU di atas, jadi `previous_sn` & flag

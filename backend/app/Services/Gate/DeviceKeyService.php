@@ -133,6 +133,30 @@ class DeviceKeyService
 
 
     /**
+     * ⭐ GANTI shared key device dengan key baru (rotasi).
+     *
+     * Dipakai saat **device replacement** (SN device berbeda): device baru
+     * harus punya key sendiri. Kalau tidak, device baru **mewarisi** shared
+     * key device lama ⇒ dua device memegang key yang sama dan device lama
+     * masih bisa mendekripsi payload server.
+     *
+     * @return string shared key baru (24 byte plaintext)
+     */
+    public function regenerate(DeviceCredential $credential): string
+    {
+        $plain = $this->generateKey();
+        $version = $this->material->activeVersion();
+
+        $credential->forceFill([
+            'device_key_ciphertext'    => $this->encrypt($plain, $version),
+            'device_key_provisioned_at' => now(),
+            'device_key_version'        => $version,
+        ])->save();
+
+        return $plain;
+    }
+
+    /**
      * Shared key device kalau sudah ada (tanpa mem-provision).
      */
     public function existingKeyFor(DeviceCredential $credential): ?string

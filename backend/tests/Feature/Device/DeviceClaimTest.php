@@ -112,10 +112,51 @@ class DeviceClaimTest extends TestCase
     {
         $this->claim()->assertOk();
 
+        // ⭐ SN disimpan KANONIK (uppercase) — 30 Des 2026.
+        //   APK Gate mengirim SN lowercase, APK Loket uppercase (keduanya
+        //   dari ANDROID_ID). Tanpa kanonikalisasi, device yang sama bisa
+        //   jadi 2 baris credential — ditemukan di server klien: id=16 &
+        //   id=17 untuk device yang sama, hanya beda kapitalisasi.
         $this->assertDatabaseHas('device_credentials', [
             'terminal_code' => 'GTE-01',
-            'sn' => 'ANDROID-uji-001',
+            'sn' => 'ANDROID-UJI-001',
         ]);
+    }
+
+    /**
+     * ⭐⭐⭐ 30 Des 2026 — device BARU tidak boleh MEWARISI shared key device LAMA.
+     *
+     * Gejala lapangan: device loket baru consume pairing code terminal yang
+     * salah ⇒ dapat shared key device lama ⇒ key ceremony "sukses" tapi
+     * parity device↔server GAGAL ("kunci native tidak cocok dengan material
+     * server").
+     *
+     * Rotasi shared key saat SN device berubah (device replacement).
+     */
+    public function test_device_baru_tidak_mewarisi_shared_key_device_lama(): void
+    {
+        $keyLama = $this->claim()->assertOk()->json('data.shared_key_hex');
+        $this->assertSame(48, strlen($keyLama));
+
+        // device KEDUA untuk terminal yang sama (SN berbeda) + kode pairing baru
+        $this->plainCode = '8L3N0YRQ';
+        DevicePairingCode::create([
+            'merchant_id' => $this->merchant->id,
+            'terminal_id' => $this->terminal->id,
+            'kode_gate' => $this->sector->kode_gate,
+            'code_hash' => Hash::make($this->plainCode),
+            'expires_at' => now()->addHours(24),
+        ]);
+
+        $keyBaru = $this->claim(['sn' => 'ANDROID-uji-002'])
+            ->assertOk()
+            ->json('data.shared_key_hex');
+
+        $this->assertNotSame(
+            $keyLama,
+            $keyBaru,
+            'Device baru tidak boleh memakai shared key device lama',
+        );
     }
 
     public function test_claim_menolak_kode_salah_dengan_401(): void
