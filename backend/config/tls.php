@@ -57,7 +57,24 @@ return [
         // ⭐ P0-6 — Content-Security-Policy: tanpa `script-src 'self'`
         //   halaman bisa disisipkan skrip pihak ketiga. `unsafe-inline'
         //   untuk style dipakai Alpine (CSS inject) ✓.
-        'Content-Security-Policy' => "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:8* http://localhost:8* https:; worker-src 'self' blob:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'",
+        //
+        // ⭐ WAJIB ada `'unsafe-eval'` di script-src — JANGAN dihapus saat
+        //   audit keamanan. Alpine.js v3 mengevaluasi setiap ekspresi
+        //   (x-data, x-show, x-model, @submit) memakai `new Function()`.
+        //   Tanpa 'unsafe-eval' → EvalError "unsafe-eval is not an allowed
+        //   source of script" → Alpine tidak init → @submit tidak terpasang →
+        //   tombol "Redeem kode" mati (tidak ada request terkirim) dan
+        //   seluruh interaktivitas panel admin mati.
+        //   Bukti: Temuan-Redeem-Lisensi-Gagal-2026-12-30.md (server klien).
+        //
+        // ⭐ WAJIB ada `'nonce-{nonce}'` — `{nonce}` diganti nonce acak
+        //   per-request oleh middleware ForceHttps. Tanpa nonce, CSP
+        //   `script-src 'self'` memblokir SELURUH <script> inline ⇒ helper
+        //   Alpine (licensePanel, formatDate) tidak pernah terdefinisi ⇒
+        //   `x-data` gagal ⇒ panel admin mati total.
+        //   Nonce dipakai, bukan 'unsafe-inline', supaya skrip inline tetap
+        //   terkunci sumbernya dan CSP tetap ketat.
+        'Content-Security-Policy' => "default-src 'self'; script-src 'self' 'nonce-{nonce}' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:8* http://localhost:8* https:; worker-src 'self' blob:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'",
     ],
 
     /*

@@ -135,7 +135,7 @@
 @endsection
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     /**
      * ⭐ Komponen Alpine untuk halaman laporan generik.
      *

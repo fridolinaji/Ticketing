@@ -64,7 +64,7 @@
 @endsection
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
 (function () {
     const form = document.getElementById('import-form');
     const card = document.getElementById('result-card');

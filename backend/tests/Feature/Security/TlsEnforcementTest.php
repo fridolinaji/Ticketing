@@ -56,6 +56,37 @@ class TlsEnforcementTest extends TestCase
         $response->assertHeader('X-Frame-Options', 'SAMEORIGIN');
     }
 
+    /**
+     * ⭐ REGRESSION GUARD — CSP harus memuat nonce ASLI (bukan placeholder).
+     *
+     * Server klien, 30 Des 2026: `script-src 'self'` tanpa nonce memblokir
+     * seluruh <script> inline → helper Alpine (licensePanel) hilang →
+     * panel Lisensi mati. Lihat Temuan-Redeem-Lisensi-Gagal-2026-12-30.md.
+     */
+    public function test_csp_memakai_nonce_asli_bukan_placeholder(): void
+    {
+        $response = $this->get('https://gate.onsite.local/login');
+
+        $csp = (string) $response->headers->get('Content-Security-Policy');
+
+        $this->assertNotSame('', $csp, 'Header CSP harus ada.');
+        $this->assertStringNotContainsString(
+            '{nonce}',
+            $csp,
+            'Placeholder {nonce} harus diganti nonce asli oleh middleware ForceHttps.',
+        );
+        $this->assertMatchesRegularExpression(
+            "/'nonce-[A-Za-z0-9+\/=]{8,}'/",
+            $csp,
+            'Header CSP harus memuat nonce base64 yang valid.',
+        );
+        $this->assertStringContainsString(
+            "'unsafe-eval'",
+            $csp,
+            'Alpine v3 butuh unsafe-eval di script-src.',
+        );
+    }
+
     public function test_tls_nonaktif_tidak_mengubah_perilaku(): void
     {
         config(['tls.enabled' => false]);

@@ -118,7 +118,8 @@
                                             @endif
                                             <form method="POST" class="inline"
                                                   action="{{ route('admin.terminal.gate-sector.destroy', [$terminal->id, $gs->id]) }}"
-                                                  onsubmit="return confirm('Hapus mapping wahana ini dari {{ $terminal->terminal_code }}?')">
+                                                  x-data
+                                                  @submit="if (! confirm('Hapus mapping wahana ini dari {{ $terminal->terminal_code }}?')) $event.preventDefault()">
                                                 @csrf
                                                 @method('DELETE')
                                                 <button type="submit" class="rounded bg-rose-50 px-1.5 py-0.5 text-[11px] text-rose-700 hover:bg-rose-100">

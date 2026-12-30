@@ -127,7 +127,7 @@
 @endsection
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     /**
      * ⭐ Komponen Alpine dashboard (F4.7).
      *

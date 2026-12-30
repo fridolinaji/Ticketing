@@ -26,6 +26,16 @@ class ForceHttps
     {
         $config = config('tls');
 
+        // ⭐ CSP nonce — WAJIB dibuat SEBELUM view dirender, lalu di-share ke
+        //   seluruh blade sebagai $cspNonce. Nilai yang sama diitu ke header
+        //   Content-Security-Policy (lihat bawah). Efeknya: hanya <script>
+        //   inline yang membawa nonce milik halaman ini yang boleh jalan.
+        //   Tanpa ini CSP `script-src 'self'` memblokir semua script inline
+        //   → helper Alpine (licensePanel/formatDate) tidak terdefinisi →
+        //   panel admin mati total.
+        $nonce = base64_encode(random_bytes(16));
+        \Illuminate\Support\Facades\View::share('cspNonce', $nonce);
+
         if (! ($config['enabled'] ?? false)) {
             // TLS dimatikan (dev lokal) → jangan sentuh apa pun.
             return $next($request);
@@ -55,6 +65,10 @@ class ForceHttps
 
         foreach (($config['headers'] ?? []) as $header => $value) {
             if (! $response->headers->has($header)) {
+                // Nonce CSP harus sama dengan yang di-share ke view.
+                $value = $header === 'Content-Security-Policy'
+                    ? str_replace('{nonce}', $nonce, $value)
+                    : $value;
                 $response->headers->set($header, $value);
             }
         }

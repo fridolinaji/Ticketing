@@ -210,6 +210,73 @@ class P0SecurityAuditTest extends TestCase
         $this->assertStringContainsString("default-src 'self'", $headers['Content-Security-Policy']);
     }
 
+    /**
+     * ⭐ REGRESSION GUARD — CSP wajib tetap kompatibel dengan Alpine v3.
+     *
+     * Dua symtom yang membuat panel admin mati total (server klien, 30 Des 2026):
+     *  1. `script-src` tanpa `'unsafe-eval'` → Alpine v3 (evaluasi ekspresi
+     *     memakai `new Function()`) melempar EvalError → tidak ada satupun
+     *     interaktivitas yang jalan.
+     *  2. `script-src` tanpa nonce → CSP memblokir SELURUH <script> inline
+     *     → helper Alpine (licensePanel, formatDate) tidak terdefinisi →
+     *     `x-data` gagal → panel Lisensi tidak bisa dipakai.
+     *
+     * JANGAN dihapus/diubah tanpa menguji ulang panel Lisensi di browser.
+     */
+    public function test_csp_kompatibel_alpine_v3(): void
+    {
+        $csp = config('tls.headers')['Content-Security-Policy'] ?? '';
+
+        $this->assertStringContainsString(
+            "'unsafe-eval'",
+            $csp,
+            "CSP butuh 'unsafe-eval' — Alpine v3 mengevaluasi ekspresi via new Function().",
+        );
+
+        $this->assertStringContainsString(
+            "'nonce-{nonce}'",
+            $csp,
+            "CSP butuh placeholder nonce — tanpa itu <script> inline diblokir dan helper Alpine hilang.",
+        );
+
+        // script-src sendiri tidak boleh longgar ke 'unsafe-inline'.
+        preg_match('/script-src([^;]*)/', $csp, $m);
+        $this->assertStringNotContainsString(
+            "'unsafe-inline'",
+            $m[1] ?? '',
+            "script-src tidak boleh 'unsafe-inline' — pakai nonce.",
+        );
+
+        // ⭐ Setiap <script> inline di seluruh blade WAJIB membawa nonce,
+        //    kalau tidak browser memblokirnya (helper Alpine hilang).
+        $bad = [];
+        $views = base_path('resources/views');
+        $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($views));
+        foreach ($it as $file) {
+            if (! $file->isFile() || ! str_ends_with($file->getFilename(), '.blade.php')) {
+                continue;
+            }
+            $content = (string) file_get_contents($file->getPathname());
+            preg_match_all('/<script\b([^>]*)>/i', $content, $tags);
+            foreach ($tags[1] as $attrs) {
+                if (preg_match('/\bsrc=/i', $attrs)) {
+                    continue; // eksternal → diizinkan 'self'
+                }
+                if (preg_match('/\btype=/i', $attrs)) {
+                    continue; // mis. application/json → bukan skrip
+                }
+                if (! preg_match('/\bnonce=/i', $attrs)) {
+                    $bad[] = $file->getFilename();
+                }
+            }
+        }
+        $this->assertSame(
+            [],
+            $bad,
+            'Semua <script> inline wajib punya nonce (CSP memblokirnya kalau tidak). File: '.implode(', ', array_unique($bad)),
+        );
+    }
+
     // ─────────────────────────── 6. device_secret terenkripsi ───────
 
     public function test_device_secret_disimpan_terenkripsi_di_database(): void

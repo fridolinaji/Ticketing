@@ -186,7 +186,7 @@
 @endsection
 
 @push('scripts')
-<script>
+<script nonce="{{ $cspNonce ?? '' }}">
     /**
      * ⭐ Komponen Alpine panel lisensi (F5.8).
      *

@@ -23,7 +23,7 @@
 <body class="min-h-screen bg-slate-950 text-slate-100 antialiased">
     @yield('content')
 
-    <script>
+    <script nonce="{{ $cspNonce ?? '' }}">
         // ⭐ Daftarkan service worker (shell gate/loket ter-cache → bisa dibuka
         //   saat server lokal mati).
         if ('serviceWorker' in navigator) {
