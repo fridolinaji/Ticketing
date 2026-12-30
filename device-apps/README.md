@@ -70,6 +70,53 @@ gradle :shared:testDebugUnitTest :gate:assembleDebug :loket:assembleDebug
 
 `local.properties` (gitignored) berisi `sdk.dir`.
 
+### ⭐⭐ Build RELEASE (paket klien)
+
+```bash
+export ANDROID_HOME=/home/hype_amd/android-sdk
+export ANDROID_SDK_ROOT=/home/hype_amd/android-sdk
+export JAVA_HOME=/home/hype_amd/jdk17          # Temurin 17.0.21.1
+export PATH="$JAVA_HOME/bin:$PATH"
+/home/hype_amd/gradle-8.13/bin/gradle :loket:assembleRelease :gate:assembleRelease --no-daemon --console=plain
+```
+
+- Keystore rilis: `~/.ticketing/keystore/tkl-ecopark-pilot-release.p12`
+  (`CN=tkl-ecopark-pilot`) — **signature WAJIB sama** supaya upgrade in-place
+  aman (data pairing & lisensi tidak hilang).
+- `device-apps/keystore.properties` (gitignored) menunjuk keystore + alias.
+- Output: `loket/build/outputs/apk/release/loket-release.apk`,
+  `gate/build/outputs/apk/release/gate-release.apk`.
+
+### ⭐⭐⭐ ABI WAJIB: APK hanya armeabi-v7a
+
+Semua pustaka native **vendor** (`libnative-lib.so`, `libdc_mobile_mate.so`, …)
+**hanya ada build armeabi-v7a**. Karena itu `defaultConfig` tiap aplikasi WAJIB
+punya:
+
+```kotlin
+ndk { abiFilters += listOf("armeabi-v7a") }
+```
+
+> ⚠️ Blok `ndk { }` **harus di DALAM `defaultConfig { }`**. Di luar itu Kotlin DSL
+> gagal: `Unresolved reference: ndk` → build stop.
+
+**Kalau filter ini hilang**, APK ikut memuat `lib/arm64-v8a/` (pustaka
+AndroidX) ⇒ Android menetapkan `primaryCpuAbi=arm64-v8a` dan **tidak**
+mengekstrak 29 pustaka vendor armeabi-v7a ⇒ `System.loadLibrary("native-lib")`
+GAGAL ⇒ pemeriksaan parity mengembalikan `false` **tanpa log** ⇒ UI menampilkan
+**"Parity gagal: kunci native tidak cocok dengan material server"** — padahal
+penyebabnya pustaka native tidak termuat, bukan soal kunci.
+
+Verifikasi **setiap** APK hasil build:
+
+```bash
+python3 device-apps/tools/check-apk-abi.py <path/apk>
+```
+
+Guard itu menolak APK yang punya folder ABI lain tanpa pustaka vendor lengkap
+(exit 1). Contoh nyata: D2 Mini **arm64-v8a** (30 Des 2026) — tablet 32-bit
+aman karena kebetulan, tablet 64-bit rusak diam-diam.
+
 ## ⭐ Isi modul `shared` (sudah ada)
 
 | Paket | Isi | Status |
