@@ -75,6 +75,8 @@ object ReaderOpenProbe {
                 ReaderOpenCandidates.UsbDeviceRef(it.first, it.second)
             },
             boardPaths = boardPaths,
+            // ⭐ UART nyata (ttyS1 & friends) — node `dc_spi*` P18Q bukan tty.
+            uartPaths = SerialPortDiscovery.readerUartPaths(),
         )
 
         if (candidates.isEmpty()) {

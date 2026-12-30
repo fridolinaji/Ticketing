@@ -58,6 +58,15 @@ data class UsbDeviceInfo(
 ) {
     /** VID:PID hex — bentuk standar `257b:a001`. */
     val vidPidHex: String get() = "%04x:%04x".format(vendorId, productId)
+
+    /**
+     * ⭐⭐⭐ Reader **NFC NXP on-board** (Decard P18Q)?
+     *
+     * 30 Des 2026 — log driver `libdc_mobile_mate.so` di Gate asli:
+     * `0471:A112` (PN512) · `0471:A12A` (PN5180) · `0471:A133` (PN7160) ·
+     * `0471:7002` (PN7002). VID `0x0471` = NXP Semiconductors.
+     */
+    val isNxpReader: Boolean get() = vendorId == 0x0471
 }
 
 /**
@@ -105,6 +114,16 @@ data class ReaderCapabilities(
      * Ini bukti **decisive**: reader benar-benar dicoba dibuka atau tidak.
      */
     val readerOpenAttempts: List<String> = emptyList(),
+    /**
+     * ⭐⭐⭐ Status controller USB perangkat (`sys.usb.state`).
+     *
+     * PENTING (30 Des 2026, Gate asli Decard P18Q): kalau nilainya `adb` /
+     * `configured`, controller sedang mode **GADGET** ⇒ **bus USB host
+     * dimatikan** ⇒ reader NXP on-board **tidak pernah ter-enumerate** ⇒
+     * "kartu tidak terbaca" bukan karena kartu. Jalan keluarnya: **cabut
+     * kabel USB**.
+     */
+    val usbControllerState: String? = null,
 ) {
 
     /**
@@ -185,6 +204,13 @@ data class ReaderCapabilities(
         if (nativeEngineStatus != null) {
             parts += "(engine native: " + nativeEngineStatus + ")"
         }
+        usbControllerState?.let { st ->
+            if (st == "adb" || st == "configured" || st.contains("gadget")) {
+                parts += "(⛔ controller USB mode '$st' = GADGET ⇒ bus USB host " +
+                    "DIMATIKAN ⇒ reader on-board tidak ter-enumerate ⇒ **CABUT " +
+                    "KABEL USB** lalu tunggu 10 detik, reader akan muncul)"
+            }
+        }
         parts += "— hubungi teknisi; bukan masalah kartu"
         return parts.joinToString(" ")
     }
@@ -214,9 +240,18 @@ data class ReaderCapabilities(
                     "  - ${d.vidPidHex} ${d.productName.ifBlank { "(tanpa nama)" }} " +
                         "[${d.manufacturerName.ifBlank { "?" }}] izin=${d.hasPermission}" +
                         " class=${d.deviceClass} iface=${d.interfaceCount}" +
-                        (if (d.isDecardReader) " <reader DECARD>" else ""),
+                        (if (d.isDecardReader) " <reader DECARD>" else "") +
+                        (if (d.isNxpReader) " <reader NXP>" else ""),
                 )
             }
+        }
+        usbControllerState?.let { st ->
+            appendLine("controller USB (sys.usb.state): $st" +
+                (if (st == "adb" || st == "configured") {
+                    "  ⛔ GADGET ⇒ bus host mati ⇒ CABUT KABEL USB"
+                } else {
+                    ""
+                }))
         }
         appendLine(
             "node board/SPI reader: " +

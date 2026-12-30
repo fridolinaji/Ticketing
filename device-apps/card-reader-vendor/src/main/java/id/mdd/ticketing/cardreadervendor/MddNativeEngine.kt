@@ -727,6 +727,9 @@ class MddNativeEngine(
                 ReaderOpenCandidates.UsbDeviceRef(it.first, it.second)
             },
             boardPaths = SerialPortDiscovery.boardReaderPaths(),
+            // ⭐ UART nyata (ttyS1 & friends) — node `dc_spi*` P18Q bukan tty
+            //   sehingga mode COM mustahil; relay palang (ttyS2) dikecualikan.
+            uartPaths = SerialPortDiscovery.readerUartPaths(),
         )
 
         // ① Jalur USB — HANYA kalau device USB ada **dan** izinnya diberikan.
@@ -745,6 +748,15 @@ class MddNativeEngine(
         //    Ini jalur Gate asli ⇒ harus tetap dicoba walau USB gagal.
         attempts.filter { it.mode == ReaderOpenCandidates.MODE_COM }
             .forEach { if (tryOpenReader(it)) return true }
+
+        // ③ ⭐⭐⭐ Mode vendor LAIN (PCSC / AUTO / LUSB) — node board P18Q
+        //    `/dev/dc_spi32765.0` BUKAN tty (ENOTTY) ⇒ COM mustahil; mode
+        //    PCSC/AUTO/LUSB (string mode di libdc_mobile_mate.so + fungsi
+        //    `Reader_OpenAuto`) belum pernah dicoba ⇒ wajib dicoba di sini.
+        attempts.filter {
+            it.mode != ReaderOpenCandidates.MODE_AUSB &&
+                it.mode != ReaderOpenCandidates.MODE_COM
+        }.forEach { if (tryOpenReader(it)) return true }
 
         Log.w(TAG, "ensureReaderOpen: SEMUA kandidat gagal (${attempts.size} kandidat)")
         return false

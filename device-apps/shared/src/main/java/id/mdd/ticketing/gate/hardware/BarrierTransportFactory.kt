@@ -79,6 +79,33 @@ object SerialPortDiscovery {
     }
 
     /**
+     * ⭐⭐⭐ Kandidat UART **nyata** untuk reader — **bukan** relay palang.
+     *
+     * 30 Des 2026 — rekon device Gate asli **Decard P18Q**:
+     * `/dev/dc_spi32765.0` **BUKAN tty** (`stty` → `tcgetattr: Invalid
+     * argument` = ENOTTY) ⇒ adapter COM/termios di lib DECARD mustahil
+     * (`open()` sukses fd=91 → `tcgetattr() failed` → `g_handle = -1`).
+     * P18Q punya UART sungguhan: `/dev/ttyS1` (reader?) & `/dev/ttyS2`
+     * (**relay palang**, default vendor) ⇒ ttyS2 dikecualikan supaya reader
+     * dan palang tidak berebut port.
+     *
+     * @param root folder device (default `/dev`).
+     * @param exclude path yang bukan reader (default: port relay vendor).
+     */
+    fun readerUartPaths(
+        root: File = File("/dev"),
+        exclude: Set<String> = setOf("/dev/ttyS2", "/dev/ttyHSL0"),
+    ): List<String> {
+        val files = runCatching { root.listFiles() }.getOrNull() ?: return emptyList()
+        return files
+            .map { it.absolutePath }
+            .filter { p -> p.startsWith("/dev/ttyS") || p.startsWith("/dev/ttyHSL") }
+            .filterNot { p -> p in exclude }
+            .filter { p -> runCatching { File(p).canRead() }.getOrDefault(false) }
+            .sorted()
+    }
+
+    /**
      * ⭐ Kandidat **node reader board** (SPI/UART DECARD) untuk mode `COM`.
      *
      * Di Gate asli node reader ≈ `/dev/dc_spi32765.0` ⇒ pola `dc_` / `dcspi`.

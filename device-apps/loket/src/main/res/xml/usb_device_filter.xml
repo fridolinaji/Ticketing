@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    ⭐⭐ F8.2b — DeviceFilter reader DECARD (vendor DC.Ltd).
+    ⭐⭐⭐ DeviceFilter reader — DECARD USB **dan** NXP NFC on-board.
 
+    ── (1) DECARD USB (reader produksi di tablet uji / kasir) ──────────────
     Nilai diambil dari `dumpsys usb` di SUNMI D2 Mini (26 Nov 2026):
         mVendorId=9595  (0x257B)
         mProductId=40961 (0xA001)
@@ -12,6 +13,25 @@
     ⚠️ class/subclass/protocol sengaja 0 (tidak 11) — sama persis dengan
     entri DeviceFilter milik vendor app `com.mdd.dolan_tablet` yang sudah
     terbukti bekerja di device ini.
+
+    ── (2) ⭐⭐⭐ NXP NFC on-board — reader ASLI Gate asli (Decard P18Q) ──────
+    30 Des 2026 — rekon device Gate asli (vendor `decard`, model
+    `p18q_dual_extend`, Android 9, armeabi-v7a). Driver
+    `libdc_mobile_mate.so` mencoba membuka chip reader berikut (string
+    VID:PID di log driver):
+
+        UsbPortCManage Open --> VidPid : 0471:A112:control:control:32:32
+        UsbPortCManage Open --> VidPid : 0471:A12A:control:control:32:32
+        UsbPortCManage Open --> VidPid : 0471:A133:control:control:32:32
+        UsbPortCManage Open --> VidPid : 0471:7002:interrupt:control:64:64
+
+    ⭐ VID 0x0471 = NXP Semiconductors:
+        A112 = PN512 · A12A = PN5180 · A133 = PN7160 · 7002 = PN7002
+    ⇒ reader on-board P18Q adalah **chip NFC NXP di bus USB internal**.
+
+    ⛔ Tanpa entri ini, Android TIDAK memberi izin USB ke app kita untuk
+    reader tersebut ⇒ driver DECARD menulis "Could not grant permissions
+    to USB" ⇒ reader mustahil dibuka.
 -->
 <resources>
     <usb-device
@@ -22,4 +42,16 @@
         protocol="0"
         manufacturer-name="DC.Ltd"
         product-name="Smart Card Reader" />
+
+    <usb-device
+        vendor-id="9595"
+        product-id="40963"
+        class="0"
+        subclass="0"
+        protocol="0" />
+
+    <usb-device vendor-id="1137" product-id="41234" class="0" subclass="0" protocol="0" />
+    <usb-device vendor-id="1137" product-id="41258" class="0" subclass="0" protocol="0" />
+    <usb-device vendor-id="1137" product-id="41267" class="0" subclass="0" protocol="0" />
+    <usb-device vendor-id="1137" product-id="28674" class="0" subclass="0" protocol="0" />
 </resources>
