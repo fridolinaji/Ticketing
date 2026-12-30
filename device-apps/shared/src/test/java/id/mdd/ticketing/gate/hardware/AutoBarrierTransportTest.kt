@@ -129,8 +129,25 @@ class AutoBarrierTransportTest {
         assertEquals(1, kedua.probeCalls)
     }
 
+    /**
+     * ⭐⭐⭐ 30 Des 2026 — kontrak berubah (berbasis bukti device).
+     *
+     * Gejala di Gate asli Decard P18Q (20:56 WIB): **"Gerbang tidak
+     * merespons dalam 1200 ms — palang TIDAK dibuka"**.
+     *
+     * Penyebabnya (terbukti dari source, bukan asumsi): `SerialBarrierTransport`
+     * menutup port begitu respons `null` ⇒ percobaan berikutnya membuka port
+     * BARU ⇒ papan relay tak pernah "dengar" perintah di port yang sama ⇒
+     * gagal tanpa akhir. Jawaban yang datang telat juga ikut terbuang.
+     *
+     * Kontrak baru:
+     *  · timeout **pertama** ⇒ kandidat **dipertahankan** (port masih hidup,
+     *    reader thread masih menyalin balasan telat ke buffer),
+     *  · timeout **kedua berturut-turut** ⇒ kandidat dicoret & kandidat lain
+     *    dicoba (fail-safe: kandidat benar-benar mati tak dipakai selamanya).
+     */
     @Test
-    fun `kandidat yang tidak menjawab dibuang dan diganti`() {
+    fun `kandidat yang tidak menjawab dipertahankan sekali lalu dicoret`() {
         val bisu = FakeTransport(probeResponse = "OUTPUT OFF OK", sendResponse = null)
         val healthy = FakeTransport(probeResponse = "OUTPUT OFF OK")
         val transport = AutoBarrierTransport(candidates = { listOf(bisu, healthy) })
@@ -138,10 +155,19 @@ class AutoBarrierTransportTest {
         // Percobaan 1: kandidat bisu (probe OK tapi respons perintah null)
         val hasil1 = transport.send("*OUT1ON#")
         assertNull("respons null harus dianggap gagal", hasil1)
+        assertEquals(
+            "timeout pertama harus mempertahankan kandidat (belum dicoret)",
+            1, bisu.probeCalls,
+        )
 
-        // Percobaan 2: kandidat bisu dibuang => pindah ke kandidat kedua
+        // Percobaan 2: timeout kedua berturut-turut => kandidat bisu dicoret
         val hasil2 = transport.send("*OUT1ON#")
-        assertEquals("OUTPUT ON OK", hasil2)
+        assertNull("kandidat bisu masih tidak menjawab", hasil2)
+
+        // Percobaan 3: kandidat bisu sudah dicoret => pindah ke kandidat kedua
+        val hasil3 = transport.send("*OUT1ON#")
+        assertEquals("OUTPUT ON OK", hasil3)
+        assertEquals("kandidat kedua harus dipakai", 1, healthy.probeCalls)
     }
 
     // ── 4. Fail-closed ───────────────────────────────────────────────

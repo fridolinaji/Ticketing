@@ -15,6 +15,7 @@ use App\Models\TerminalType;
 use Database\Seeders\ReferenceDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 /**
@@ -59,7 +60,7 @@ class GateRevenueReportTest extends TestCase
     {
         $type = TerminalType::where('code', '2')->firstOrFail();
 
-        return Terminal::updateOrCreate(
+        $terminal = Terminal::updateOrCreate(
             ['merchant_id' => $this->merchant->id, 'terminal_code' => $code],
             [
                 'terminal_type_id' => $type->id,
@@ -71,6 +72,38 @@ class GateRevenueReportTest extends TestCase
                 'active'           => true,
             ]
         );
+
+        // ⭐⭐⭐ 30 Des 2026 — device WAJIB terdaftar di terminal yang ia pakai.
+        //
+        // Kenapa test ini perlu kredensial: sejak terminal wajib berasal dari
+        // kredensial device (lihat `DeviceTerminalBindingTest`), device yang
+        // memakai token kredensial terminal **A** TIDAK BOLEH mengklaim
+        // terminal **B** — itu persis celah lintas-terminal yang ditutup.
+        //
+        // Realitas lapangan: satu perangkat gate bisa terdaftar ke beberapa
+        // terminal (contoh produksi: Gate P18Q ⇒ `GATE-01` id 18 + `GTE-03`
+        // id 21, SN sama) — dan `last_seen_at` membuktikan perangkat itu
+        // mengautentikasi sebagai kredensial terminal yang diklaimnya.
+        $sn = DB::table('device_credentials')
+            ->where('terminal_code', 'pos-taman-kyai-langgeng-1-0051')
+            ->value('sn');
+
+        DB::table('device_credentials')->updateOrInsert(
+            ['merchant_id' => $this->merchant->id, 'terminal_code' => $code],
+            [
+                'terminal_id'      => $terminal->id,
+                'token_hash'       => Hash::make((string) env('SEED_DEVICE_TOKEN')),
+                'debug_token_hash' => Hash::make((string) env('SEED_DEVICE_TOKEN')),
+                'debug_token'      => null,
+                'sn'               => $sn,
+                'imei'             => '000000000000000',
+                'enable_mdd_card'  => true,
+                'created_at'       => now(),
+                'updated_at'       => now(),
+            ]
+        );
+
+        return $terminal;
     }
 
     /** Wahana + sektor + harga default + mapping terminal. */

@@ -27,3 +27,35 @@ fun interface BarrierTransport {
      */
     fun send(command: String): String?
 }
+
+/**
+ * ⭐⭐⭐ TRANSPORT YANG BISA DI-PROBE DENGAN TIMEOUT LEBIH SINGKAT.
+ *
+ * 30 Des 2026 — temuan dari DEX app vendor DECARD (`co.id.mdd.gatep18q`):
+ * palang di Gate P18Q dikendalikan lewat **preference operator**:
+ *
+ * | key SharedPreferences vendor      | arti                                   |
+ * |:----------------------------------|:---------------------------------------|
+ * | `GATE_INTERFACE_PORT`             | device node palang (default `/dev/ttyS2`) |
+ * | `GATE_INTERFACE_IN`               | channel **masuk** (default `1`)        |
+ * | `GATE_INTERFACE_OUT`              | channel **keluar** (default `1`)       |
+ * | `GATE_INTERFACE_WAIT_INPUT`       | timeout tunggu balasan (default `0`)   |
+ *
+ * ⭐ `GATE_INTERFACE_OUT` di-bind ke **Spinner** (`spGateOutputChannel`)
+ * ⇒ teknisi di lapangan bisa mengubah channel palang ke 2 / 3.
+ * ⇒ App yang **hardcode** channel 1 tidak akan pernah membuka palang
+ *   di perangkat yang disetel operator ke channel lain.
+ *
+ * ⇒ Karena itu: (1) channel diprobe di semua kandidat, dan (2) probe memakai
+ *   timeout **pendek** supaya pemindaian (port × baud × channel) tetap cepat.
+ */
+interface ProbeableBarrierTransport {
+
+    /**
+     * Kirim perintah dengan deadline **pendek** (untuk pemindaian kandidat).
+     *
+     * @param command perintah mis. `*OUT1OFF#`
+     * @return respons mentah, atau `null` kalau tidak ada respons
+     */
+    fun probe(command: String): String?
+}

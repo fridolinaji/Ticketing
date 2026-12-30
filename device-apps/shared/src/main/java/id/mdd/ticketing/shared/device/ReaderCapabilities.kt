@@ -248,7 +248,17 @@ data class ReaderCapabilities(
         usbControllerState?.let { st ->
             appendLine("controller USB (sys.usb.state): $st" +
                 (if (st == "adb" || st == "configured") {
-                    "  ⛔ GADGET ⇒ bus host mati ⇒ CABUT KABEL USB"
+                    // ⭐⭐⭐ 30 Des 2026 — instruksi LAMA ("CABUT KABEL USB")
+                    // menyesatkan: pada Gate asli Decard P18Q, mencabut kabel
+                    // **tidak** mengembalikan bus host internal selama tablet
+                    // masih dalam mode gadget (`sys.usb.state=adb`) — dan
+                    // `sys.usb.state` **tidak** kembali ke normal dengan
+                    // sendirinya setelah kabel dicabut.
+                    //
+                    // ✅ Yang benar: **REBOOT perangkat** (mode gadget hilang
+                    // ⇒ bus host hidup ⇒ reader USB on-board ter-enumerate),
+                    // lalu **test tanpa kabel & tanpa ADB**.
+                    "  ⛔ GADGET ⇒ bus host mati ⇒ REBOOT perangkat, lalu test tanpa kabel & tanpa ADB"
                 } else {
                     ""
                 }))

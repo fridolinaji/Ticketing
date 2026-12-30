@@ -380,6 +380,14 @@ class GateViewModel(
         } else {
             "Palang GAGAL dibuka manual: ${GateBarrierController.lastError ?: "alasan tidak diketahui"}"
         }
+        // ⭐⭐⭐ 30 Des 2026 — tampilkan respons mentah papan relay di LAYAR.
+        // Tanpa ADB, layar = satu-satunya kanal bukti untuk teknisi.
+        val raw = GateBarrierController.lastRawResponse?.trim()
+        val pesanRaw = if (raw.isNullOrEmpty()) {
+            ""
+        } else {
+            "\nBalasan gerbang: [" + raw + "]"
+        }
 
         val jejak = repository.barrierEvent(
             terminal = terminal,
@@ -392,7 +400,7 @@ class GateViewModel(
             is GateResult.Failure -> " ⚠️ Jejak BELUM terkirim ke server (${jejak.message})."
         }
 
-        return pesanPalang + pesanJejak
+        return pesanPalang + pesanRaw + pesanJejak
     }
 
     /**
@@ -411,10 +419,14 @@ class GateViewModel(
             ok = ok,
         )
 
+        val raw = GateBarrierController.lastRawResponse?.trim()
+        val pesanRaw = if (raw.isNullOrEmpty()) "" else
+            "\nBalasan gerbang: [" + raw + "]"
+
         return if (ok) {
-            "Tes berhasil — ${hasil.message}"
+            "Tes berhasil — ${hasil.message}" + pesanRaw
         } else {
-            "Tes GAGAL — ${hasil.message}"
+            "Tes GAGAL — ${hasil.message}" + pesanRaw
         }
     }
 }

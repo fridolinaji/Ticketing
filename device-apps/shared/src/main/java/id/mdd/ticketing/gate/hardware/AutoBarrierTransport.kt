@@ -89,6 +89,22 @@ class AutoBarrierTransport(
      */
     private val failures = IdentityHashMap<BarrierTransport, Long>()
 
+    /**
+     * ⭐⭐⭐ Jumlah timeout **berturut-turut** per kandidat (30 Des 2026).
+     *
+     * Bug lama: begitu respons `null`, kandidat langsung di-`markFailed` +
+     * `dropActive()` ⇒ percobaan berikutnya memilih ulang kandidat (port
+     * baru) ⇒ papan relay tak pernah "dengar" perintah di port yang sama,
+     * dan jawaban yang datang telat jadi terlantar.
+     *
+     * Fix: timeout **pertama** tetap memakai kandidat yang sama (port masih
+     * hidup, reader thread masih menyalin balasan telat ke buffer) ⇒
+     * percobaan berikutnya langsung menemukan jawabannya. Baru setelah
+     * [MAX_CONSECUTIVE_TIMEOUTS] timeout berturut-turut kandidat dicoret dan
+     * transport lain dicoba.
+     */
+    private val timeoutRuns = IdentityHashMap<BarrierTransport, Int>()
+
     /** Pesan error terakhir — dibaca UI & ditulis ke log. */
     @Volatile
     var lastError: String? = null
@@ -124,13 +140,30 @@ class AutoBarrierTransport(
         }
 
         if (respons == null) {
-            // Perangkat tidak menjawab ⇒ kandidat ini dicoret, pilih ulang
-            // pada percobaan berikutnya.
-            lastError = "Gerbang tidak menjawab perintah \"$command\" — kandidat dicoret"
-            markFailed(winner)
-            dropActive()
+            // ⭐⭐⭐ Timeout (30 Des 2026): JANGAN langsung coret kandidat.
+            //
+            // Port masih hidup + reader thread masih berjalan ⇒ balasan yang
+            // datang telat tetap masuk buffer ⇒ percobaan berikutnya
+            // langsung menemukannya (board lambat tetap bisa buka palang).
+            //
+            // Baru setelah beberapa timeout berturut-turut kandidat dicoret
+            // dan transport lain dicoba.
+            val jumlah = (timeoutRuns[winner] ?: 0) + 1
+            timeoutRuns[winner] = jumlah
+            if (jumlah >= MAX_CONSECUTIVE_TIMEOUTS) {
+                lastError = "Gerbang tidak menjawab perintah \"$command\" " +
+                    "(${jumlah}x berturut-turut) — kandidat dicoret"
+                markFailed(winner)
+                dropActive()
+            } else {
+                lastError = "Gerbang tidak menjawab perintah \"$command\" " +
+                    "($jumlah) — menunggu balasan, kandidat dipertahankan"
+            }
             return null
         }
+
+        // ⭐ Respons diterima ⇒ reset counter timeout kandidat ini.
+        timeoutRuns.remove(winner)
 
         lastSuccessAt = System.currentTimeMillis()
         return respons
@@ -214,6 +247,18 @@ class AutoBarrierTransport(
          * wake up", tanpa membuat operator menunggu terlalu lama.
          */
         const val RETRY_COOLDOWN_MS = 30_000L
+
+        /**
+         * ⭐⭐⭐ Berapa timeout berturut-turut sebelum kandidat palang dicoret
+         * (30 Des 2026).
+         *
+         * 2: timeout pertama **pertahankan** kandidat (port masih hidup,
+         * reader thread masih menyalin balasan telat ke buffer) ⇒ percobaan
+         * berikutnya di transport yang sama bisa menemukan jawabannya.
+         * Timeout kedua = kandidat benar-benar tidak responsif ⇒ coret &
+         * coba kandidat lain.
+         */
+        const val MAX_CONSECUTIVE_TIMEOUTS = 2
 
         /**
          * ⭐ Probe default: kirim perintah **tutup** relay & cek responsnya.

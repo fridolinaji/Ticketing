@@ -65,14 +65,14 @@ class BarrierTransportFactoryTest {
         val candidates = BarrierTransportFactory.candidates(cfg, discoveryRoot = tempDev())
 
         assertTrue(candidates.isNotEmpty())
-        val first = candidates.first() as SerialBarrierTransport
+        val first = candidates.first() as ChannelBoundTransport
         assertEquals("/dev/ttyHSL2", first.port)
     }
 
     @Test
     fun `tanpa profil tetap dipakai default vendor ttyS2`() {
         val candidates = BarrierTransportFactory.candidates(null, discoveryRoot = tempDev())
-        val first = candidates.first() as SerialBarrierTransport
+        val first = candidates.first() as ChannelBoundTransport
         assertEquals("/dev/ttyS2", first.port)
     }
 
@@ -83,8 +83,84 @@ class BarrierTransportFactoryTest {
         )!!.barrier!!
         val candidates = BarrierTransportFactory.candidates(cfg, discoveryRoot = tempDev())
         assertTrue(candidates.isNotEmpty())
-        val first = candidates.first() as SerialBarrierTransport
+        val first = candidates.first() as ChannelBoundTransport
         assertEquals("/dev/ttyS3", first.port)
+        // ⭐ Baud dari profil harus dicoba pertama.
+        assertEquals(19200, first.baud)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    //  ⭐⭐⭐ 30 Des 2026 — kandidat matriks port × baud × channel.
+    //
+    //  Bukti DEX vendor `co.id.mdd.gatep18q`: channel palang =
+    //  preference `GATE_INTERFACE_OUT` (Spinner `spGateOutputChannel`)
+    //  ⇒ teknisi bisa menyetel channel 1/2/3 ⇒ app yang hardcode 1
+    //  tidak akan pernah membuka palang di perangkat lain.
+    // ─────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `matriks kandidat memuat semua channel relay`() {
+        val candidates = BarrierTransportFactory.candidates(null, discoveryRoot = tempDev())
+        val channels = candidates
+            .filterIsInstance<ChannelBoundTransport>()
+            .map { it.channel }
+            .distinct()
+            .sorted()
+
+        assertEquals(
+            "channel 1..3 harus semuanya dicoba",
+            listOf(1, 2, 3),
+            channels,
+        )
+    }
+
+    @Test
+    fun `kandidat pertama memakai port vendor baud vendor channel 1`() {
+        val candidates = BarrierTransportFactory.candidates(null, discoveryRoot = tempDev())
+        val first = candidates.first() as ChannelBoundTransport
+
+        assertEquals("/dev/ttyS2", first.port)
+        assertEquals(9600, first.baud)
+        assertEquals(1, first.channel)
+    }
+
+    @Test
+    fun `port firmware ttyHSL tidak dipakai sebagai palang`() {
+        val candidates = BarrierTransportFactory.candidates(null, discoveryRoot = tempDev())
+        val ports = candidates.filterIsInstance<ChannelBoundTransport>().mapNotNull { it.port }
+
+        // ⭐ Di DEX vendor, ttyHSL1 dipakai FirmwareUpgrade.StartUpgrade
+        assertFalse("ttyHSL tidak boleh jadi kandidat palang", ports.any { it.contains("ttyHSL") })
+    }
+
+    @Test
+    fun `perintah ditulis ulang ke channel kandidat`() {
+        val inner = RecordingTransport("OUTPUT OFF OK")
+        val bound = ChannelBoundTransport(inner, channel = 2)
+
+        bound.send(GateBarrierProtocol.openCommand(1))
+
+        assertEquals("*OUT2ON#", inner.sent.last())
+    }
+
+    @Test
+    fun `probe memakai channel kandidat`() {
+        val inner = RecordingTransport("OUTPUT OFF OK")
+        val bound = ChannelBoundTransport(inner, channel = 3)
+
+        val ok = BarrierTransportFactory.probeWith(bound, null, 1)
+
+        assertTrue("kandidat yang menjawab harus lolos probe", ok)
+        assertEquals("*OUT3OFF#", inner.sent.last())
+    }
+
+    /** ⭐ Transport palsu yang mencatat perintah + mengembalikan respons tetap. */
+    private class RecordingTransport(private val response: String?) : BarrierTransport {
+        val sent = mutableListOf<String>()
+        override fun send(command: String): String? {
+            sent += command
+            return response
+        }
     }
 
     @Test

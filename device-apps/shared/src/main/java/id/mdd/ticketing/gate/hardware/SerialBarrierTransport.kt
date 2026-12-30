@@ -31,14 +31,26 @@ class SerialBarrierTransport(
     private val portPath: String,
     private val baud: Int = 9_600,
     private val timeoutMs: Long = 1_200L,
+    /**
+     * ⭐⭐⭐ Deadline **pendek** untuk probe/pemindaian kandidat.
+     *
+     * 30 Des 2026: karena channel palang bisa 1/2/3 dan baud bisa berbeda,
+     * kandidat yang diprobe bertambah banyak. Probe tidak butuh jawaban
+     * lengkap — cukup tahu "port ini hidup di baud ini". 400 ms cukup
+     * untuk board yang sehat, dan membuat pemindaian penuh tetap cepat.
+     */
+    private val probeTimeoutMs: Long = 400L,
     /** ⭐ Injeksi untuk test JVM (default = mekanisme nyata). */
     private val opener: (String, Int, Long) -> SerialPortHandle? = { p, b, t ->
         openBestEffort(p, b, t)
     },
-) : BarrierTransport {
+) : BarrierTransport, ProbeableBarrierTransport {
 
     /** ⭐ Port device node (untuk diagnostik). */
     val port: String get() = portPath
+
+    /** ⭐ Baud rate yang dipakai (untuk diagnostik). */
+    val baudRate: Int get() = baud
 
     /** ⭐ Mekanisme yang berhasil dipakai (null = belum ada). */
     @Volatile
@@ -48,15 +60,34 @@ class SerialBarrierTransport(
     @Volatile
     private var handle: SerialPortHandle? = null
 
-    override fun send(command: String): String? {
+    override fun send(command: String): String? = exchange(command, timeoutMs)
+
+    /**
+     * ⭐ Probe dengan deadline pendek — untuk memindai kandidat (port × baud ×
+     * channel) tanpa menunggu terlalu lama per kandidat.
+     */
+    override fun probe(command: String): String? = exchange(command, probeTimeoutMs)
+
+    /** ⭐ Tukar perintah & baca balasan dengan deadline tertentu. */
+    private fun exchange(command: String, waitMs: Long): String? {
         val h = handle ?: opener(portPath, baud, timeoutMs)?.also {
             handle = it
             mechanism = it.mechanism
         } ?: return null
         return try {
             h.write(command)
-            val raw = h.readUntil(TcpBarrierTransport.TERMINATORS, timeoutMs)
-            if (raw == null) closeQuietly()
+            val raw = h.readUntil(TcpBarrierTransport.TERMINATORS, waitMs)
+            // ⭐⭐⭐ 30 Des 2026 — JANGAN tutup port saat respons null.
+            //
+            // Bug lama: `if (raw == null) closeQuietly()` ⇒ setiap percobaan
+            // membuka port BARU dari nol ⇒ papan relay tak pernah "dengar"
+            // perintah di port yang sama ⇒ gagal tanpa akhir.
+            //
+            // Sekarang: port tetap terbuka + reader thread tetap hidup ⇒
+            // jawaban yang datang telat tetap di buffer ⇒ percobaan berikutnya
+            // langsung menemukannya.
+            //
+            // ⚠️ Port hanya ditutup kalau `write`/`read` melempar exception.
             raw
         } catch (e: Exception) {
             closeQuietly()
@@ -131,6 +162,11 @@ object PlatformSerialPort {
         object : SerialPortHandle {
             override val mechanism: String = "platform_serialport"
 
+            /** ⭐⭐⭐ Reader thread + buffer persisten (30 Des 2026). */
+            private val lock = Object()
+            private val buffer = StringBuilder()
+            private var readerStarted = false
+
             override fun write(text: String) {
                 val bytes = text.toByteArray(Charsets.UTF_8)
                 val m = instance.javaClass.methods.firstOrNull { it.name == "write" && it.parameterCount == 1 }
@@ -138,22 +174,69 @@ object PlatformSerialPort {
                 m.invoke(instance, bytes)
             }
 
+            /**
+             * ⭐⭐⭐ Tunggu balasan **tanpa memblokir lebih lama dari deadline**.
+             *
+             * ⚠️ Bug lama (30 Des 2026): `read(byte[])` library
+             * `android.serialport` itu **BLOCKING tanpa timeout** ⇒
+             * `while (now < deadline)` tidak pernah sempat di-break ⇒ read
+             * menggantung selamanya ⇒ controller dipotong di 1200 ms ⇒
+             * **"Gerbang tidak merespons dalam 1200 ms"** di Gate asli
+             * Decard P18Q (20:56 WIB).
+             *
+             * ✅ Fix: `read()` dipindah ke **thread background** (pola yang
+             * sama dipakai app vendor DECARD: `SerialDevice.f$0/f$1` →
+             * `onSerialRead`). `readUntil` hanya **menunggu** baris di buffer
+             * sampai deadline.
+             *
+             * ⭐ Jawaban yang datang **setelah deadline TIDAK dibuang** — tetap
+             * di buffer ⇒ percobaan berikutnya langsung menemukannya ⇒ board
+             * yang lambat tetap bisa membuka palang.
+             */
             override fun readUntil(terminators: Set<Char>, timeoutMs: Long): String? {
-                val read = instance.javaClass.methods.firstOrNull { it.name == "read" && it.parameterCount == 1 }
-                    ?: return null
-                val buffer = ByteArray(256)
-                val sb = StringBuilder()
+                startReader(terminators)
                 val deadline = System.currentTimeMillis() + timeoutMs
-                while (System.currentTimeMillis() < deadline) {
-                    val n = read.invoke(instance, buffer) as? Int ?: break
-                    if (n <= 0) continue
-                    for (i in 0 until n) {
-                        val ch = buffer[i].toInt().toChar()
-                        sb.append(ch)
-                        if (terminators.contains(ch)) return sb.toString()
+                synchronized(lock) {
+                    while (true) {
+                        val idx = buffer.indexOfFirst { terminators.contains(it) }
+                        if (idx >= 0) {
+                            val out = buffer.substring(0, idx + 1)
+                            buffer.delete(0, idx + 1)
+                            return out
+                        }
+                        val sisa = deadline - System.currentTimeMillis()
+                        if (sisa <= 0L) return null
+                        lock.wait(sisa)
                     }
                 }
-                return sb.toString().takeIf { it.isNotBlank() }
+            }
+
+            /** ⭐ Mulai thread pembaca (hanya sekali per handle). */
+            private fun startReader(terminators: Set<Char>) {
+                synchronized(lock) {
+                    if (readerStarted) return
+                    readerStarted = true
+                }
+                val read = instance.javaClass.methods.firstOrNull { it.name == "read" && it.parameterCount == 1 }
+                    ?: return
+                Thread({
+                    val buf = ByteArray(256)
+                    try {
+                        while (true) {
+                            val n = read.invoke(instance, buf) as? Int ?: break
+                            if (n <= 0) continue
+                            synchronized(lock) {
+                                for (i in 0 until n) buffer.append(buf[i].toInt().toChar())
+                                lock.notifyAll()
+                            }
+                        }
+                    } catch (_: Throwable) {
+                        // port ditutup / error ⇒ thread berhenti (fail-closed)
+                    }
+                }, "barrier-serial-reader").apply {
+                    isDaemon = true
+                    start()
+                }
             }
 
             override fun close() {
@@ -181,25 +264,64 @@ object RawFileSerialPort {
         object : SerialPortHandle {
             override val mechanism: String = "raw_file"
 
+            /** ⭐⭐⭐ Reader thread + buffer persisten (30 Des 2026). */
+            private val lock = Object()
+            private val buffer = StringBuilder()
+            private var readerStarted = false
+
             override fun write(text: String) {
                 output.write(text.toByteArray(Charsets.UTF_8))
                 output.flush()
             }
 
+            /**
+             * ⭐⭐⭐ Sama seperti versi platform API: `InputStream.read()` itu
+             * **BLOCKING** ⇒ deadline tidak bisa memutus ⇒ port menggantung.
+             * Fix: baca di thread background, tunggu baris di buffer sampai
+             * deadline, dan **jangan buang** jawaban yang datang telat.
+             */
             override fun readUntil(terminators: Set<Char>, timeoutMs: Long): String? {
-                val buffer = ByteArray(256)
-                val sb = StringBuilder()
+                startReader()
                 val deadline = System.currentTimeMillis() + timeoutMs
-                while (System.currentTimeMillis() < deadline) {
-                    val n = input.read(buffer)
-                    if (n <= 0) continue
-                    for (i in 0 until n) {
-                        val ch = buffer[i].toInt().toChar()
-                        sb.append(ch)
-                        if (terminators.contains(ch)) return sb.toString()
+                synchronized(lock) {
+                    while (true) {
+                        val idx = buffer.indexOfFirst { terminators.contains(it) }
+                        if (idx >= 0) {
+                            val out = buffer.substring(0, idx + 1)
+                            buffer.delete(0, idx + 1)
+                            return out
+                        }
+                        val sisa = deadline - System.currentTimeMillis()
+                        if (sisa <= 0L) return null
+                        lock.wait(sisa)
                     }
                 }
-                return sb.toString().takeIf { it.isNotBlank() }
+            }
+
+            /** ⭐ Mulai thread pembaca (hanya sekali per handle). */
+            private fun startReader() {
+                synchronized(lock) {
+                    if (readerStarted) return
+                    readerStarted = true
+                }
+                Thread({
+                    val buf = ByteArray(256)
+                    try {
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) continue
+                            synchronized(lock) {
+                                for (i in 0 until n) buffer.append(buf[i].toInt().toChar())
+                                lock.notifyAll()
+                            }
+                        }
+                    } catch (_: Throwable) {
+                        // port ditutup / error ⇒ thread berhenti (fail-closed)
+                    }
+                }, "barrier-serial-reader").apply {
+                    isDaemon = true
+                    start()
+                }
             }
 
             override fun close() {

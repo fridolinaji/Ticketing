@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import id.mdd.ticketing.bridge.gate.BarrierService
 import id.mdd.ticketing.gate.hardware.BarrierTransport
+import id.mdd.ticketing.gate.hardware.GateBarrierProtocol
 import id.mdd.ticketing.gate.hardware.BarrierTransportHolder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,12 +69,54 @@ object GateBarrierController {
     /**
      * ⭐ Batas keras satu operasi palang (buka/tutup) — **dalam milidetik**.
      *
-     * Alasannya: 9600 baud, perintah ~10 byte + respons ~12 byte ⇒ transfer
-     * sendiri < 50 ms. 1200 ms memberi ruang ~20x tanpa membuat operator
-     * menunggu lama. Lewat dari ini ⇒ perangkat dianggap tidak merespons ⇒
-     * palang **tidak** dibuka (fail-closed) ⇒ coordinator rollback ke server.
+     * ⭐⭐⭐ 30 Des 2026 — **1200 ms → 3000 ms** (diperbaiki setelah uji di
+     * Gate asli Decard P18Q).
+     *
+     * Bukti (dari APK vendor DECARD `co.id.mdd.gatep18q` v1.62, dibedah dari
+     * dex — kelas `co.id.mdd.p18qlib.gate.GateInterface`):
+     *  · vendor memakai library `android.serialport.SerialPort` yang
+     *    **tidak punya parameter timeout** sama sekali,
+     *  · dan `SerialDevice` punya **reader thread background**
+     *    (`f$0`/`f$1` → `run` → `onSerialRead`) ⇒ vendor **menunggu respons
+     *    tanpa batas waktu**.
+     *
+     * ⇒ Batas 1200 ms kita **terlalu pendek** untuk papan relay yang
+     *   menjawab lambat (MCU bangun, antrean perintah, atau board yang
+     *   baru "di-fresh-kan" setelah app start).
+     * Gejala di device: **"Gerbang tidak merespons dalam 1200 ms — palang
+     * TIDAK dibuka"** (jam 20:56, Gate asli, kabel USB dicabut).
+     *
+     * ⭐⭐⭐ **Anggaran waktu TOTAL satu operasi palang** = 2600 ms
+     * (30 Des 2026, setelah uji di Gate asli Decard P18Q).
+     *
+     * ⚠️ PENTING: ini **batas luar** (mencakup seluruh percobaan), bukan
+     * batas per percobaan. Batas per percobaan tetap 1200 ms
+     * (`BarrierConfig.timeoutMs`) ⇒ 2 percobaan = 2400 ms + margin 200 ms.
+     *
+     * Bukti device (20:56 WIB, 30 Des 2026): **"Gerbang tidak merespons
+     * dalam 1200 ms — palang TIDAK dibuka"** ⇒ satu percobaan 1200 ms
+     * TIDAK cukup untuk papan relay ini.
+     *
+     * Ruang tambahan diberikan lewat **2 percobaan** + **reader thread &
+     * buffer persisten** di `SerialBarrierTransport` (balasan yang datang
+     * telat tidak dibuang ⇒ percobaan kedua langsung menemukannya), BUKAN
+     * lewat memperpanjang blokir tanpa batas.
+     *
+     * Fail-closed tetap berlaku (lewat 2600 ms ⇒ palang TIDAK dibuka ⇒
+     * saldo di-rollback). 2600 ms tetap jauh di bawah batas ANR.
      */
-    const val IO_TIMEOUT_MS = 1200L
+     const val IO_TIMEOUT_MS = 2_600L
+
+    /**
+     * ⭐⭐⭐ Jumlah percobaan ulang bila balasan tak datang dalam
+     * [IO_TIMEOUT_MS] (30 Des 2026).
+     *
+     * 1x percobaan ulang: papan relay kadang diam pada perintah pertama
+     * (terutama tepat setelah app start / setelah probe CLOSE), lalu
+     * menjawabnormal pada perintah berikutnya. Fail-closed tetap: kalau
+     * seluruh percobaan gagal ⇒ palang TIDAK dibuka ⇒ rollback.
+     */
+    const val IO_RETRY_COUNT = 2
 
     /** Durasi default palang tetap terbuka sebelum ditutup otomatis (ms). */
     const val DEFAULT_OPEN_HOLD_MS = 5_000L
@@ -120,6 +163,20 @@ object GateBarrierController {
      */
     @Volatile
     var lastError: String? = null
+
+    /**
+     * ⭐⭐⭐ **Respons mentah** dari papan relay (30 Des 2026).
+     *
+     * Kenapa perlu: tanpa ADB, satu-satunya cara teknisi memberi bukti
+     * adalah **layar**. Tanpa respons mentah, operator hanya melihat
+     * "tidak merespons dalam X ms" dan tidak bisa membedakan:
+     *  · board **diam total** (tidak ada balasan sama sekali),
+     *  · board **balas tapi formatnya beda** (mis. `"OUTPUT1 ON OK"`).
+     *
+     * Diisi oleh [kirimPalang] setiap kali ada balasan apa pun.
+     */
+    @Volatile
+    var lastRawResponse: String? = null
 
     /** Scope internal untuk penjadwalan auto-close. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -188,12 +245,12 @@ object GateBarrierController {
                 Log.i(TAG, "buka palang channel=$channel -> true")
                 true
             } else {
-                lastError = "Respons gerbang tidak dikenali (channel $channel) — palang TIDAK dibuka"
+                lastError = "Respons gerbang tidak dikenali (channel $channel) — palang TIDAK dibuka" + balasMentah()
                 Log.w(TAG, lastError!!)
                 false
             }
             IoOutcome.TimedOut -> {
-                lastError = "Gerbang tidak merespons dalam ${IO_TIMEOUT_MS} ms — palang TIDAK dibuka"
+                lastError = "Gerbang tidak merespons dalam ${IO_TIMEOUT_MS} ms — palang TIDAK dibuka" + balasMentah()
                 Log.w(TAG, lastError!!)
                 false
             }
@@ -252,23 +309,75 @@ object GateBarrierController {
         }
     }
 
-    /** Menjalankan perintah buka (blocking) — dipanggil di thread I/O. */
-    private fun blockingOpen(tr: BarrierTransport, channel: Int): Boolean =
-        try {
-            BarrierService(tr).open(channel)
+    /**
+     * ⭐⭐⭐ Tambahkan respons mentah mentah ke pesan error (30 Des 2026).
+     *
+     * Tujuannya: **layar jadi alat bukti**. Tanpa ini, teknisi yang tidak
+     * punya ADB hanya melihat "tidak merespons dalam X ms" dan tidak bisa
+     * memastikan apakah board diam total atau membalas dengan format lain.
+     */
+    private fun balasMentah(): String {
+        val raw = lastRawResponse ?: return ""
+        return " ⓘ balasan terakhir: [" + raw.trim() + "]"
+    }
+
+    /**
+     * ⭐⭐⭐ Menjalankan perintah buka (blocking) — dipanggil di thread I/O.
+     *
+     * 30 Des 2026 — + **1x percobaan ulang** + **log respons mentah**.
+     *
+     * Log respons mentah WAJIB ada: tanpa itu, di device kita hanya tahu
+     * "tidak merespons dalam X ms" tanpa tahu **apa** yang sebenarnya
+     * dibalas board (mis. `"OUTPUT1 ON OK"` vs `"OUTPUT ON OK"` vs kosong).
+     */
+    private fun blockingOpen(tr: BarrierTransport, channel: Int): Boolean {
+        return try {
+            kirimPalang(tr, GateBarrierProtocol.openCommand(channel), "buka")
         } catch (t: Throwable) {
             Log.e(TAG, "gagal buka palang: ${t.javaClass.simpleName}: ${t.message}")
             false
         }
+    }
 
-    /** Menjalankan perintah tutup (blocking) — dipanggil di `Dispatchers.IO`. */
-    private fun blockingClose(tr: BarrierTransport, channel: Int): Boolean =
-        try {
-            BarrierService(tr).close(channel)
+    /**
+     * ⭐⭐⭐ Kirim satu perintah palang + tunggu respons, dengan **1x percobaan
+     * ulang** dan **log respons mentah** (30 Des 2026).
+     *
+     * @param label `buka` atau `tutup` — hanya untuk log.
+     */
+    private fun kirimPalang(tr: BarrierTransport, perintah: String, label: String): Boolean {
+        var percobaan = 0
+        while (percobaan < IO_RETRY_COUNT) {
+            percobaan++
+            val mulai = System.currentTimeMillis()
+            val respons = tr.send(perintah)
+            val durasi = System.currentTimeMillis() - mulai
+            val teks = respons ?: "NULL"
+            lastRawResponse = respons
+            Log.i(TAG, "palang $label percobaan=" + percobaan + " perintah=" + perintah + " durasi=" + durasi + "ms respons=[" + teks + "]")
+            if (GateBarrierProtocol.isSuccess(respons)) return true
+            // Ada jawaban tapi tidak dikenali ⇒ jangan ulangi (fail-closed).
+            if (respons != null) return false
+            // Board diam ⇒ coba sekali lagi.
+            Log.w(TAG, "palang $label tidak dijawab (percobaan " + percobaan + ") — ulangi")
+        }
+        return false
+    }
+
+    /**
+     * ⭐⭐⭐ Menjalankan perintah tutup (blocking) — dipanggil di thread I/O.
+     *
+     * 30 Des 2026 — + **1x percobaan ulang** + **log respons mentah**
+     * (sama seperti [blockingOpen]).
+     */
+    private fun blockingClose(tr: BarrierTransport, channel: Int): Boolean {
+        return try {
+            kirimPalang(tr, GateBarrierProtocol.closeCommand(channel), "tutup")
         } catch (t: Throwable) {
             Log.e(TAG, "gagal tutup palang: ${t.javaClass.simpleName}: ${t.message}")
             false
         }
+    }
 
     /**
      * ⭐ Jadwalkan penutupan otomatis setelah [openHoldMs].

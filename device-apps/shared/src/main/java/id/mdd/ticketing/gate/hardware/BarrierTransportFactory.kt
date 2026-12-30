@@ -162,9 +162,41 @@ object BarrierTransportFactory {
                 // ⭐ Hint vendor (device Gate asli) — kalau belum ada di daftar.
                 seen += DEFAULT_VENDOR_PORTS
                 // ⭐ Hasil discovery — hanya yang bisa read+write.
+                //    ⭐ `ttyHSL*` DICUCUKI: di DEX vendor path itu dipakai
+                //    `FirmwareUpgrade.StartUpgrade` ⇒ port firmware, bukan
+                //    palang. Menulis ke sana berisiko merusak perangkat.
                 seen += SerialPortDiscovery.candidates(discoveryRoot, exclude)
-                seen.forEach { path ->
-                    add(SerialBarrierTransport(path, cfg.baud, cfg.timeoutMs))
+                    .filterNot { it.contains("ttyHSL") }
+
+                // ⭐⭐⭐ MATRIKS KANDIDAT: port × baud × channel.
+                //
+                // Alasan (30 Des 2026, bukti DEX vendor `co.id.mdd.gatep18q`):
+                //  · port palang  = preference `GATE_INTERFACE_PORT`
+                //  · channel palang = preference `GATE_INTERFACE_OUT`
+                //    (di-bind ke Spinner ⇒ teknisi bisa mengubahnya)
+                //  · keduanya bisa berbeda dari default vendor ⇒ palang
+                //    **mustahil** terbuka kalau app cuma menebak satu.
+                //
+                // Urutan = paling mungkin dulu: port vendor + baud vendor +
+                // channel 1, lalu channel 2/3, lalu baud lain, lalu port lain.
+                val ports = seen.toList()
+                // ⭐ Baud dari profil selalu dicoba PERTAMA (kalau diisi server).
+                val bauds = (listOf(cfg.baud) + BAUD_CANDIDATES).distinct()
+                for (port in ports) {
+                    for (baud in bauds) {
+                        for (ch in CHANNEL_CANDIDATES) {
+                            add(
+                                ChannelBoundTransport(
+                                    SerialBarrierTransport(
+                                        portPath = port,
+                                        baud = baud,
+                                        timeoutMs = cfg.timeoutMs,
+                                    ),
+                                    channel = ch,
+                                ),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -205,8 +237,18 @@ object BarrierTransportFactory {
      * standar `GateBarrierProtocol` (`OUTPUT OFF OK`).
      */
     fun probeWith(transport: BarrierTransport, config: BarrierConfig?, channel: Int): Boolean {
-        val command = config?.closeCommand ?: GateBarrierProtocol.closeCommand(channel)
-        val response = transport.send(command)
+        // ⭐⭐⭐ Channel yang diuji = channel milik kandidat itu sendiri.
+        // Kalau kandidat terikat channel (port × baud × channel), perintah
+        // probe otomatis ditulis ulang ke channel kandidat ⇒ board yang
+        // disetel operator ke channel 2/3 tetap terbaca.
+        val effectiveChannel = (transport as? ChannelBoundTransport)?.channel ?: channel
+        val command = config?.closeCommand ?: GateBarrierProtocol.closeCommand(effectiveChannel)
+        // ⭐ Probe = timeout pendek supaya pemindaian kandidat cepat.
+        val response = if (transport is ProbeableBarrierTransport) {
+            transport.probe(command)
+        } else {
+            transport.send(command)
+        }
         val expect = config?.expectClose
         return if (!expect.isNullOrBlank()) {
             response?.trim()?.uppercase()?.contains(expect.trim().uppercase()) == true
@@ -217,6 +259,22 @@ object BarrierTransportFactory {
 
     /** ⭐ Port default vendor (`GATE_INTERFACE_PORT` di tablet Gate asli). */
     val DEFAULT_VENDOR_PORTS: List<String> = listOf("/dev/ttyS2")
+
+    /**
+     * ⭐⭐⭐ Kandidat **baud rate** palang (30 Des 2026).
+     *
+     * Vendor memakai 9600 (default), tapi baud bisa berbeda di board lain
+     * ⇒ dicoba berurutan dari yang paling mungkin.
+     */
+    val BAUD_CANDIDATES: List<Int> = listOf(9_600, 115_200, 19_200)
+
+    /**
+     * ⭐⭐⭐ Kandidat **channel relay** palang (30 Des 2026).
+     *
+     * Bukti: preference vendor `GATE_INTERFACE_OUT` (default `1`) di-bind
+     * ke Spinner `spGateOutputChannel` ⇒ operator bisa menyetel 1/2/3.
+     */
+    val CHANNEL_CANDIDATES: List<Int> = listOf(1, 2, 3)
 
     /**
      * ⭐ Profil default aman (dipakai kalau server tidak mengirim profil).
@@ -234,6 +292,16 @@ object BarrierTransportFactory {
         closeCommand = null,
         expectOpen = null,
         expectClose = null,
+        // ⭐⭐⭐ 30 Des 2026 — tetap 1200 ms, SAMA dengan
+        // `GateBarrierController.IO_TIMEOUT_MS`.
+        //
+        // ⚠️ Timeout DALAM (ini) harus SAMA dengan timeout LUAR (controller),
+        //    kalau tidak, timeout dalam memotong lebih dulu.
+        //
+        // Ruang untuk "board lambat" TIDAK lewat memperpanjang timeout,
+        // tapi lewat **reader thread + buffer persisten** di
+        // `SerialBarrierTransport`: jawaban yang datang telat tetap
+        // tersimpan ⇒ percobaan berikutnya langsung menemukannya.
         timeoutMs = 1_200,
-    )
+        )
 }

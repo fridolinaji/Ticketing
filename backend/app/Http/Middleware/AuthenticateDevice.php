@@ -24,6 +24,17 @@ class AuthenticateDevice
 {
     public function __construct(private readonly DebugTokenHasher $hasher) {}
 
+    /**
+     * ⭐⭐⭐ Status verifikasi token pada kredensial hasil resolusi (30 Des 2026).
+     *
+     * `null`  = token tidak dikirim (permintaan tidak wajib auth token).
+     * `true`  = token SUDAH diverifikasi terhadap kredensial tersebut.
+     * `false` = kredensial diambil dari fallback (SN/terminal) tanpa token
+     *            yang cocok ⇒ alasan penolakan yang benar adalah
+     *            **token tidak valid**, BUKAN "terminal tidak cocok".
+     */
+    private ?bool $tokenVerified = null;
+
     public function handle(Request $request, Closure $next): Response
     {
         $token        = $this->resolveToken($request);
@@ -32,8 +43,62 @@ class AuthenticateDevice
         /** @var DeviceCredential|null $credential */
         $credential = $this->resolveCredential($request, $token, $terminalCode);
 
-        if ($credential && ! $terminalCode) {
-            $terminalCode = $credential->terminal_code;
+        // ⭐⭐⭐ TERMINAL WAJIB DARI KREDENTIAL (30 Des 2026, 21:00).
+        //
+        // SEBELUMNYA: terminal diambil dari **payload** request
+        // (`Terminal::where('terminal_code', $terminalCode)`), dan kredensial
+        // hanya dipakai kalau payload TIDAK mengirim terminal. Konsekuensinya:
+        // device boleh Claim/ deduct ke **terminal lain** ⇒
+        //  · bucket saldo salah ⇒ "saldo tidak cukup" ⇒ **palang tidak buka**
+        //    (terbukti: Gate P18Q punya kredensial id 18 `GATE_01` + id 21
+        //    `GTE-03`; kartu saldonya di bucket `kode_gate=13` = GTE-03),
+        //  · **celah lintas-tenant** (payload ≠ kredensial).
+        //
+        // SEKARANG: kalau kredensial ditemukan ⇒ terminal **selalu** dari
+        // kredensial; kalau payload menyebut terminal lain ⇒ **DITOLAK**
+        // (fail-closed) ⇒ tidak pernah ada deduct ke gerbang yang salah.
+        if ($credential) {
+            // ⭐⭐⭐ SN PERANGKAT WAJIB COCOK DENGAN KREDENSIAL (30 Des 2026).
+            //
+            // Device mengirim `sn` sebagai identitas dirinya. Kalau SN yang
+            // dikirim tidak cocok dengan SN kredensial yang dipakai ⇒ request
+            // tidak konsisten: entah token device-nya milik perangkat lain,
+            // entah SN perangkat berubah setelah pairing. Dua-duanya →
+            // **fail-closed** (401).
+            //
+            // Ini yang menutup lubang "token perangkat A dipakai untuk
+            //.sn perangkat B": sebelumnya `wide scan` bisa menyelamatkan
+            // permintaan seperti itu (dan butuh 10 detik).
+            //
+            // ⚠️ Perbandingan CASE-INSENSITIVE: APK Gate mengirim SN
+            //    lowercase, APK Loket uppercase (keduanya dari ANDROID_ID) —
+            //    dan server sendiri menyimpan SN dengan kapitalisasi
+            //    berbeda untuk device yang sama (terbukti di DB produksi).
+            $reqSn = $request->input('sn');
+            if (is_string($reqSn) && $reqSn !== ''
+                && ! $this->allowsSnDeclaration($request)) {
+                $credSn = (string) ($credential->sn ?? '');
+                if ($credSn !== '' && strcasecmp($credSn, $reqSn) !== 0) {
+                    $this->auditRejection($request, 'sn_mismatch', null, $terminalCode);
+
+                    return DolanResponse::protocol(401, 'Invalid device token');
+                }
+            }
+
+            $credCode = (string) ($credential->terminal_code ?? '');
+            if ($credCode !== '') {
+                if ($terminalCode !== null && $terminalCode !== ''
+                    && strcasecmp($credCode, $terminalCode) !== 0) {
+                    // ⭐⭐⭐ Pesan "terminal tidak cocok" dipilih karena itu fakta
+                    //   yang AKTIF: kredensial yang dikenali terdaftar di
+                    //   terminal lain. Ini actionable — teknisi tahu device-nya
+                    //   terdaftar di terminal mana.
+                    $this->auditRejection($request, 'terminal_mismatch', null, $terminalCode);
+
+                    return DolanResponse::protocol(401, 'Terminal does not match device credential');
+                }
+                $terminalCode = $credCode;
+            }
         }
 
         if ($terminalCode === null || $terminalCode === '') {
@@ -149,8 +214,32 @@ class AuthenticateDevice
     }
 
     /** Cari kredensial device berdasarkan debug_token, lalu sn, lalu terminal_code. */
+    /**
+     * ⭐⭐⭐ Apakah endpoint ini **mendeklarasikan SN** perangkat? (30 Des 2026)
+     *
+     * `key-ceremony` & `device/claim` tugasnya(device) adalah mendeklarasikan
+     * SN-nya sendiri (baru / berubah / berbeda kapitalisasi) dan server
+     * menyimpannya ke kredensial. SN di request itu BELUM tentu sama dengan
+     * SN yang tersimpan ⇒ cek "SN harus cocok" TIDAK boleh dipakai di endpoint
+     * ini (akan menolak key-ceremony yang sah).
+     *
+     * ⭐ Justru di endpoint inilah server punya guard sendiri: SN yang sudah
+     * dipakai device lain ⇒ **409** (lihat controller key-ceremony).
+     */
+    private function allowsSnDeclaration(Request $request): bool
+    {
+        $path = '/'.ltrim($request->path(), '/');
+
+        return str_ends_with($path, '/key-ceremony')
+            || str_ends_with($path, '/device/claim');
+    }
+
     private function resolveCredential(Request $request, ?string $token, ?string $terminalCode): ?DeviceCredential
     {
+        // ⭐ SN diambil sekali di awal supaya bisa dipakai untuk deciding
+        //   apakah pemindaian lebar (wide scan) perlu dilakukan.
+        $sn = $request->input('sn');
+
         if ($token !== null && $token !== '') {
             // ⭐ F6.7 — device LEGACY: `debug_token` masih plaintext (belum di-backfill).
             //   Ditemukan lalu LANGSUNG di-upgrade ke hash (lazy re-hash) supaya
@@ -165,6 +254,8 @@ class AuthenticateDevice
             // ⭐ Device dengan token ter-hash → kandidat dicocokkan lalu dicek bcrypt.
             foreach ($this->debugTokenCandidates($request, $terminalCode) as $candidate) {
                 if ($candidate->verifyDebugToken($token)) {
+                    $this->tokenVerified = true;
+
                     return $candidate;
                 }
             }
@@ -177,6 +268,8 @@ class AuthenticateDevice
             //  Dicoba SETELAH jalur debug token ⇒ perilaku lama utuh.
             foreach ($this->deviceTokenCandidates($request, $terminalCode) as $candidate) {
                 if ($candidate->verifyToken($token)) {
+                    $this->tokenVerified = true;
+
                     return $candidate;
                 }
             }
@@ -191,8 +284,32 @@ class AuthenticateDevice
             //
             // ⇒ Kalau kandidat sempit GAGAL, cek juga seluruh device yang
             //   punya hash (dibatasi). Token yang sah pasti ketemu.
+            // ⭐⭐⭐ WIDE SCAN (30 Des 2026, 21:45 — dikembalikan).
+            //
+            // Alasan KEMBALI: alur **key-ceremony / claim** mengirim
+            // `debug_token` + `sn` **tanpa terminal**, dan `sn` itu boleh
+            // **BARU** (device baru claim) atau milik device lain. Kredensial
+            // yang sah identified oleh TOKEN, bukan SN ⇒ tanpa pemindaian
+            // lebar, key-ceremony selalu 401 (3 test regresi).
+            //
+            // ⭐ Dan pemindaian lebar ini **BUKAN** lubang keamanan: ia
+            // mencari kredensial **pemilik token yang sah** (bukan memakai
+            // kredensial orang lain). Lubang yang sebenarnya — terminal
+            // diambil dari PAYLOAD — sudah ditutup oleh:
+            //   · terminal wajib dari kredensial (mismatch ⇒ 401),
+            //   · SN request wajib cocok dengan SN kredensial,
+            //   · kandidat diiris SN ∩ terminal.
+            //
+            // ⭐⚠️ Catatan performa: pemindaian lebar = s/d 50 bcrypt ⇒
+            //   ~10 detik. Ini hanya terjadi bila token TIDAK cocok dengan
+            //   kandidat sempit ⇒ jadi pada **permintaan yang salah** atau
+            //   key-ceremony (jarang, sekali per pairing). Pada hot path
+            //   kartu (APK v0.3.8 mengirim `sn` + `terminal`) kandidat sempit
+            //   langsung cocok ⇒ pemindaian lebar tidak dijalankan.
             foreach ($this->wideTokenCandidates() as $candidate) {
                 if ($candidate->verifyDebugToken($token) || $candidate->verifyToken($token)) {
+                    $this->tokenVerified = true;
+
                     return $candidate;
                 }
             }
@@ -208,7 +325,9 @@ class AuthenticateDevice
             //    required" ⇒ alasan penolakan jadi kabur.
         }
 
-        $sn = $request->input('sn');
+        // ⭐⭐⭐ Kredensial dari FALLBACK ⇒ token BELUM terverifikasi (30 Des 2026).
+        $this->tokenVerified = false;
+
         if (is_string($sn) && $sn !== '') {
             // ⭐ Case-insensitive: APK Gate mengirim SN lowercase, APK Loket
             //   uppercase (keduanya dari ANDROID_ID). Pencocokan exact
@@ -240,6 +359,8 @@ class AuthenticateDevice
     {
         $sn = $request->input('sn');
 
+        $hasTerminal = $terminalCode !== null && $terminalCode !== '';
+
         if (is_string($sn) && $sn !== '') {
             // ⭐⭐⭐ CASE-INSENSITIVE (30 Des 2026).
             //
@@ -248,13 +369,34 @@ class AuthenticateDevice
             // uppercase. `where('sn', $sn)` tidak akan match ⇒ kandidat
             // sempit kosong ⇒ jatuh ke pemindaian 50 device (50 bcrypt,
             // lambat). Upper(sn)=upper(?) cocok untuk keduanya.
-            $bySn = DeviceCredential::whereRaw('upper(sn) = upper(?)', [$sn])->get();
+            //
+            // ⭐⭐⭐ IRIS DENGAN TERMINAL (30 Des 2026, 21:00).
+            //
+            // Di DB ada kredensial **duplikat per device**: device yang sama
+            // terdaftar ke 2 terminal (mis. Gate P18Q = `ANDROID-3C9B993865BF28FB`
+            // → id 18 `GATE_01` + id 21 `GTE-03`). `upper(sn)=upper(?)` match
+            // KEDUANYA ⇒ 2 bcrypt per request (device token) ⇒ **3,5–4,2 detik**
+            // per request kartu (terukur di access log IIS) + resolve terminal
+            // bisa ambigu.
+            //
+            // ⇒ Iriskan dengan `terminal_code` ⇒ biasanya **1 kandidat** ⇒
+            //   1 bcrypt (≈1,7 detik) dan terminal pasti benar.
+            $query = DeviceCredential::whereRaw('upper(sn) = upper(?)', [$sn]);
+
+            if ($hasTerminal) {
+                $both = (clone $query)->where('terminal_code', $terminalCode)->get();
+                if ($both->isNotEmpty()) {
+                    return $both->all();
+                }
+            }
+
+            $bySn = $query->get();
             if ($bySn->isNotEmpty()) {
                 return $bySn->all();
             }
         }
 
-        if ($terminalCode !== null && $terminalCode !== '') {
+        if ($hasTerminal) {
             $byTerminal = DeviceCredential::where('terminal_code', $terminalCode)->get();
             if ($byTerminal->isNotEmpty()) {
                 return $byTerminal->all();
@@ -287,7 +429,22 @@ class AuthenticateDevice
             // ⭐⭐⭐ CASE-INSENSITIVE — lihat catatan di
             //    deviceTokenCandidates(). SN kanonik (uppercase) vs request
             //    lowercase dari APK Gate.
-            $bySn = DeviceCredential::whereRaw('upper(sn) = upper(?)', [$sn])->get();
+            //
+            // ⭐⭐⭐ IRIS DENGAN TERMINAL (30 Des 2026, 21:40).
+            //
+            // Tanpa irisan ini: satu perangkat Gate terdaftar ke 2 terminal
+            // ⇒ 2 kredensial cocok SN ⇒ 2 bcrypt untuk debug token DAN
+            // 2 bcrypt lagi untuk device token ⇒ request lambat.
+            $query = DeviceCredential::whereRaw('upper(sn) = upper(?)', [$sn]);
+
+            if ($terminalCode !== null && $terminalCode !== '') {
+                $both = (clone $query)->where('terminal_code', $terminalCode)->get();
+                if ($both->isNotEmpty()) {
+                    return $both->all();
+                }
+            }
+
+            $bySn = $query->get();
             if ($bySn->isNotEmpty()) {
                 return $bySn->all();
             }

@@ -18,8 +18,8 @@ android {
                 // ⭐ Fix pairing huruf besar (kode ditolak padahal baru).
         // ⭐⭐ 30 Des 2026 — naikkan ke 8/0.3.6: build 7/0.3.5 sudah dipakai
         // (terpasang di tablet uji & dikirim ke klien) ⇒ versi wajib beda.
-        versionCode = 8
-        versionName = "0.3.6"
+        versionCode = 10
+        versionName = "0.3.8"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // ⭐⭐⭐ ABI — WAJIB hanya armeabi-v7a.

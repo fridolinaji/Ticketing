@@ -18,7 +18,9 @@ import java.util.concurrent.CopyOnWriteArrayList
  *
  * Yang diuji di sini:
  *  1. **Timeout keras** — `send()` yang macet (kabel putus / controller mati)
- *     TIDAK BOLEH menggantung palang. Batas keras `IO_TIMEOUT_MS` (1200 ms).
+ *     TIDAK BOLEH menggantung palang. Anggaran keras `IO_TIMEOUT_MS`
+ *     (2600 ms = 2 percobaan x 1200 ms; 30 Des 2026 — lihat catatan pada
+ *     test `transport macet ...` untuk bukti device yang mengubah angka ini).
  *  2. **Tidak ada I/O blocking di thread UI** — `open()`/`close()` suspending,
  *     kerja blocking dipindah ke `Dispatchers.IO`.
  *  3. **Auto-close** — palang yang berhasil dibuka menutup otomatis setelah
@@ -112,7 +114,7 @@ class GateBarrierControllerTest {
 
     @Test
     fun `transport macet membuat palang gagal dalam batas timeout`() = runBlocking {
-        // Fake memblokir 3 detik — jauh di atas batas keras 1200 ms.
+        // Fake memblokir 3 detik — jauh di atas batas keras (2 x 1200 ms).
         GateBarrierController.transport = FakeTransport(delayMs = 3_000L)
 
         val mulai = System.currentTimeMillis()
@@ -122,7 +124,13 @@ class GateBarrierControllerTest {
         assertFalse("palang harus gagal", ok)
         assertTrue(
             "timeout harus turun lebih dulu dari delay fake (durasi=$durasi ms)",
-            durasi < 2_500L,
+            // ⭐⭐⭐ 30 Des 2026 — anggaran total operasi 2600 ms (2 percobaan
+            // x 1200 ms + margin). Sebelumnya 2500 ms, karena satu percobaan
+            // 1200 ms proved BATAS dengan bukti device: "Gerbang tidak
+            // merespons dalam 1200 ms — palang TIDAK dibuka" (Gate asli
+            // Decard P18Q, 20:56 WIB). Anti-ANR tetap dijaga: 2600 ms jauh
+            // di bawah batas ANR Android.
+            durasi < 3_000L,
         )
         assertTrue("durasi harus >= batas timeout (durasi=$durasi ms)", durasi >= 1_000L)
         assertNotNull(GateBarrierController.lastError)
