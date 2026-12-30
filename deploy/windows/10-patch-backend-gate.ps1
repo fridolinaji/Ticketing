@@ -20,7 +20,12 @@ param(
   [string]$Root     = "D:\Aplikasi\Ticketing",
   [string]$AppDir   = "",
   [string]$PoolName = "TicketingAppPool",
-  [string]$SiteUrl  = "https://ticketing.onsite.local"
+  # ⭐ WAJIB `https://localhost`, BUKAN `https://ticketing.onsite.local`.
+  # DNS `ticketing.onsite.local` TIDAK resolve dari dalam server (hanya dari
+  # luar lewat Tailscale) ⇒ `Invoke-WebRequest` di langkah verifikasi GAGAL
+  # ⇒ skrip think "verifikasi gagal" ⇒ ROLLBACK PADAHAL patch-nya benar.
+  # Site "Ticketing" punya binding `https/*:443:` (tanpa host) ⇒ localhost aman.
+  [string]$SiteUrl  = "https://localhost"
 )
 
 $ErrorActionPreference = "Continue"
