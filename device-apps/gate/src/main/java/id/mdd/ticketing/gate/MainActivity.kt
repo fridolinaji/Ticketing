@@ -414,7 +414,13 @@ private class GateViewModelFactory(
                 // ⭐⭐⭐ FAIL-CLOSED: palang hanya boleh terbuka kalau kunci
                 // perangkat terverifikasi (parity device = server).
                 deviceReady = { keyReadiness?.isVerified == true },
-            )
+                // ⭐⭐⭐ Identitas terminal — WAJIB pada request kartu.
+                // Tanpa ini backend `device.auth` brute-force bcrypt semua
+                // kredensial (±11 kandidat ⇒ ±17 detik) & bisa resolve ke
+                // device lain (audit Gate asli Decard P18Q, 30 Des 2026).
+                terminalCode = settings.tid,
+                deviceSn = settings.sn,
+                )
         }.onFailure {
             Log.e(
                 "GateFactory",

@@ -273,12 +273,32 @@ data class ValidationCardData(
 data class GateCardInquiryRequest(
     @SerialName("card_uid") val cardUid: String,
     @SerialName("tid") val tid: String = "",
+    /**
+     * ⭐⭐⭐ Kode terminal/gerbang — WAJIB diisi (30 Des 2026).
+     *
+     * Backend `AuthenticateDevice::resolveTerminalCode()` membaca
+     * `terminal` → `gate_id` → `terminal_code` → `tid`. Tanpa field ini
+     * (dan `tid` pun kosong) ⇒ terminal code = null ⇒
+     * `deviceTokenCandidates()` tidak bisa menyempitkan kredensial ⇒
+     * server harus **bcrypt-check semua kredensial** (±11 kandidat, ±17 detik!)
+     * dan berisiko resolve ke device lain.
+     *
+     * Bukti: `ticket/inquiry` (QR) sudah kirim `terminal` ⇒ cepat & tepat;
+     * `card/inquiry|deduct|rollback` tidak ⇒ lambat & ambigu.
+     */
+    @SerialName("terminal") val terminal: String = "",
+    /** ⭐⭐⭐ SN device — penyempit kedua (sama dengan `terminal`). */
+    @SerialName("sn") val sn: String = "",
 )
 
 @Serializable
 data class GateCardDeductRequest(
     @SerialName("card_uid") val cardUid: String,
     @SerialName("reff_no") val reffNo: String,
+    /** ⭐⭐⭐ Kode terminal — WAJIB (lihat [GateCardInquiryRequest.terminal]). */
+    @SerialName("terminal") val terminal: String = "",
+    /** ⭐⭐⭐ SN device — WAJIB (lihat [GateCardInquiryRequest.sn]). */
+    @SerialName("sn") val sn: String = "",
     /**
      * ⭐ Sesi tap. Device mengirim ulang `session_id` yang SAMA kalau
      * retry ⇒ server memperlakukannya sebagai replay (bukan tap ganda).
@@ -291,6 +311,10 @@ data class GateCardDeductRequest(
 data class GateCardRollbackRequest(
     @SerialName("card_uid") val cardUid: String,
     @SerialName("reff_no") val reffNo: String,
+    /** ⭐⭐⭐ Kode terminal — WAJIB (lihat [GateCardInquiryRequest.terminal]). */
+    @SerialName("terminal") val terminal: String = "",
+    /** ⭐⭐⭐ SN device — WAJIB (lihat [GateCardInquiryRequest.sn]). */
+    @SerialName("sn") val sn: String = "",
     @SerialName("session_id") val sessionId: String = "",
     @SerialName("tid") val tid: String = "",
 )

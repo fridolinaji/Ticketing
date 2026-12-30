@@ -49,6 +49,34 @@ object GateBarrierProtocol {
      *
      * Known-good: `OUTPUT ON OK` / `OUTPUT OFF OK` / `TRIGGER OK`.
      * Response lain (atau kosong) = gagal.
+     *
+     * ⭐⭐⭐ 30 Des 2026 — **DIVERIFIKASI DI DEVICE ASLI** (Gate P18Q):
+     * parser **tetap strict (exact match)**, sengaja.
+     *
+     * Bukti 1 — kontrak dari vendor DECARD (`co.id.mdd.p18qlib.gate.GateInterface`,
+     * dibedah dari APK `co.id.mdd.gatep18q` v1.62):
+     * ```
+     * on      : "*OUT" + <ch> + "ON#"
+     * off     : "*OUT" + <ch> + "OFF#"
+     * trigger : "*TRIG" + <ch> + "#"
+     * baud    : 9600 (const/16 v2, #int 9600 di GateInterface.open)
+     * port    : /dev/ttyS2 (key "GATE_INTERFACE_PORT")
+     * ```
+     * ⇒ perintah & baud kita **cocok persis** dengan vendor.
+     *
+     * Bukti 2 — vendor mem-*parse* respons dengan **substring**
+     * (`contains("OUT") && contains("ON") && contains("OK")`), sedangkan kita
+     * strict. Ini **sengaja dibiarkan strict**, alasannya:
+     * · Di device asli, `AutoBarrierTransport.select()` hanya mengembalikan
+     *   transport bila **probe sukses** ⇒ UI Gate menampilkan
+     *   **"Palang: siap (ch 1)"** ⇒ device P18Q membalas `"OUTPUT OFF OK"`
+     *   **persis** ⇒ strict terbukti jalan di hardware yang dipakai klien.
+     * · Strict = fail-closed: respons tak terduga (mis. `"OUTPUT1 ON OK"`)
+     *   DITOLAK ⇒ palang dianggap gagal ⇒ saldo di-rollback, gerbang tetap
+     *   tertutup. Itu lebih aman daripada membuka gerbang karena respons
+     *   ambigu.
+     * · Parser vendor juga punyacabang `INPUT ON/OFF OK` (sensor input),
+     *   yang **tidak relevan** untuk palang ⇒ tidak perlu diimiter.
      */
     fun isSuccess(response: String?): Boolean {
         val r = response?.trim()?.uppercase() ?: return false

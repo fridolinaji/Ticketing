@@ -46,6 +46,10 @@ class GateCardCoordinatorTest {
         var lastReffNo: String? = null
         var lastSessionId: String? = null
         var lastRollbackReffNo: String? = null
+        // ⭐⭐⭐ 30 Des 2026 — tangkap identitas terminal untuk regresi.
+        var lastTerminal: String? = null
+        var lastSn: String? = null
+        var lastRollbackTerminal: String? = null
 
         override suspend fun cardInquiry(body: GateCardInquiryRequest): ApiEnvelope<GateCardData> {
             inquiryCalls++
@@ -58,6 +62,8 @@ class GateCardCoordinatorTest {
             lastCardUid = body.cardUid
             lastReffNo = body.reffNo
             lastSessionId = body.sessionId
+            lastTerminal = body.terminal
+            lastSn = body.sn
             failWith?.let { throw it }
             return ApiEnvelope(data = deductData)
         }
@@ -65,6 +71,7 @@ class GateCardCoordinatorTest {
         override suspend fun cardRollback(body: GateCardRollbackRequest): ApiEnvelope<GateCardData> {
             rollbackCalls++
             lastRollbackReffNo = body.reffNo
+            lastRollbackTerminal = body.terminal
             failWith?.let { throw it }
             return ApiEnvelope(data = deductData)
         }
@@ -91,6 +98,8 @@ class GateCardCoordinatorTest {
         api: FakeGateCardApi = FakeGateCardApi(),
         reader: FakeUidReader = FakeUidReader(),
         deviceReady: Boolean = true,
+        terminalCode: String = "GATE-01",
+        deviceSn: String = "SN-TEST-001",
     ): GateCardCoordinator {
         barrierOpened = false
         return GateCardCoordinator(
@@ -101,7 +110,48 @@ class GateCardCoordinatorTest {
                 true
             },
             deviceReady = { deviceReady },
+            terminalCode = terminalCode,
+            deviceSn = deviceSn,
         )
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // ⭐⭐⭐ IDENTITAS TERMINAL WAJIB pada request kartu (30 Des 2026)
+    //
+    // Backend `AuthenticateDevice::resolveTerminalCode()` membaca
+    // `terminal` → `gate_id` → `terminal_code` → `tid`. Kalau semua kosong,
+    // terminal code = null ⇒ `deviceTokenCandidates()` tak bisa menyempitkan
+    // kredensial ⇒ server harus bcrypt-check SEMUA kredensial (±11 kandidat
+    // ⇒ ±17 detik!) dan berisiko resolve ke device lain.
+    // Endpoint QR (`ticket/inquiry`) sudah kirim `terminal` ⇒ cepat & tepat.
+    // ═══════════════════════════════════════════════════════════════════
+
+    @Test
+    fun `deduct mengirim terminal dan sn ke server`() {
+        val api = FakeGateCardApi()
+
+        runBlocking { coordinator(api).processTap() }
+
+        assertEquals("GATE-01", api.lastTerminal)
+        assertEquals("SN-TEST-001", api.lastSn)
+    }
+
+    @Test
+    fun `rollback juga mengirim terminal - palang gagal bukan jalur tanpa identitas`() {
+        val api = FakeGateCardApi()
+        val coordinator = GateCardCoordinator(
+            uidReader = FakeUidReader(),
+            gateApi = api,
+            openBarrier = { false },
+            deviceReady = { true },
+            terminalCode = "GATE-01",
+            deviceSn = "SN-TEST-001",
+        )
+
+        runBlocking { coordinator.processTap() }
+
+        assertEquals(1, api.rollbackCalls)
+        assertEquals("GATE-01", api.lastRollbackTerminal)
     }
 
     // ═══════════════════════════════════════════════════════════════════

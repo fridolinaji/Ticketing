@@ -53,6 +53,18 @@ class GateCardCoordinator(
      */
     private val openBarrier: suspend () -> Boolean,
     /**
+     * ⭐⭐⭐ Kode terminal/gerbang device (mis. `GATE-01`).
+     *
+     * 30 Des 2026 — audit Gate asli (Decard P18Q): request `card/inquiry`,
+     * `card/deduct`, `card/rollback` TIDAK mengirim identitas terminal ⇒
+     * backend `AuthenticateDevice` harus brute-force bcrypt semua
+     * kredensial (±11 kandidat ⇒ ±17 detik) dan bisa resolve ke device lain.
+     * Endpoint QR (`ticket/inquiry`) sudah aman karena kirim `terminal`.
+     */
+    private val terminalCode: String = "",
+    /** ⭐⭐⭐ SN device (penyempit kedua untuk resolve credential). */
+    private val deviceSn: String = "",
+    /**
      * ⭐⭐⭐ **FAIL-CLOSED** — apakah kunci perangkat sudah terverifikasi?
      *
      * ⭐ **Default = `{ false }` (menolak)** — disengaja:
@@ -149,6 +161,8 @@ class GateCardCoordinator(
                     cardUid = uid,
                     reffNo = reffNo,
                     sessionId = sessionId,
+                    terminal = terminalCode,
+                    sn = deviceSn,
                 )
             )
         } catch (e: Exception) {
@@ -202,6 +216,8 @@ class GateCardCoordinator(
                         cardUid = uid,
                         reffNo = reffNo,
                         sessionId = sessionId,
+                        terminal = terminalCode,
+                        sn = deviceSn,
                     )
                 )
             } catch (e: Exception) {
