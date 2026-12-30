@@ -16,8 +16,10 @@ android {
         minSdk = 24
         targetSdk = 35
                 // ⭐ Fix pairing huruf besar (kode ditolak padahal baru).
-        versionCode = 7
-        versionName = "0.3.5"
+        // ⭐⭐ 30 Des 2026 — naikkan ke 8/0.3.6: build 7/0.3.5 sudah dipakai
+        // (terpasang di tablet uji & dikirim ke klien) ⇒ versi wajib beda.
+        versionCode = 8
+        versionName = "0.3.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // ⭐⭐⭐ ABI — WAJIB hanya armeabi-v7a.

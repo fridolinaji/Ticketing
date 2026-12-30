@@ -20,10 +20,10 @@
     `libdc_mobile_mate.so` mencoba membuka chip reader berikut (string
     VID:PID di log driver):
 
-        UsbPortCManage Open --> VidPid : 0471:A112:control:control:32:32
-        UsbPortCManage Open --> VidPid : 0471:A12A:control:control:32:32
-        UsbPortCManage Open --> VidPid : 0471:A133:control:control:32:32
-        UsbPortCManage Open --> VidPid : 0471:7002:interrupt:control:64:64
+        UsbPortCManage Open -&gt; VidPid : 0471:A112:control:control:32:32
+        UsbPortCManage Open -&gt; VidPid : 0471:A12A:control:control:32:32
+        UsbPortCManage Open -&gt; VidPid : 0471:A133:control:control:32:32
+        UsbPortCManage Open -&gt; VidPid : 0471:7002:interrupt:control:64:64
 
     ⭐ VID 0x0471 = NXP Semiconductors:
         A112 = PN512 · A12A = PN5180 · A133 = PN7160 · 7002 = PN7002

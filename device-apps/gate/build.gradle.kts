@@ -20,8 +20,12 @@ android {
         // ⭐ 30 Des 2026 — bump 7→8: diagnosa reader benar-benar membuka
         //   reader (SPI/board + USB), laporkan node board/SPI & port hantu,
         //   dan deklarasikan `uses-feature android.hardware.usb.host`.
-        versionCode = 9
-        versionName = "0.3.6"
+        // ⭐⭐ 30 Des 2026 — naikkan ke 10/0.3.7: build 9/0.3.6 SUDAH terpasang
+        // di Gate asli (Decard P18Q) — build ini beda isi (reader NXP 0471 +
+        // request kartu kirim terminal/sn) ⇒ versi wajib beda supaya jelas
+        // mana yang terpasang di lapangan.
+        versionCode = 10
+        versionName = "0.3.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // ⭐⭐⭐ ABI — WAJIB hanya armeabi-v7a.
